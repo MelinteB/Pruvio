@@ -1,8 +1,9 @@
-import React,{useState} from 'react';
-import {Gift,PencilLine,PauseCircle,PlayCircle,Check,X,ShieldCheck,Copy,Trash2,Archive,RotateCcw} from 'lucide-react';
+import React,{useEffect,useState} from 'react';
+import {Gift,PencilLine,PauseCircle,PlayCircle,Check,X,ShieldCheck,Copy,Trash2,Archive,RotateCcw,MapPin,Sparkles,ExternalLink,AlertTriangle,ChevronRight} from 'lucide-react';
 import ActivationPanel from './ActivationPanel.jsx';
 import {useBusinessLanguage} from './i18n.jsx';
 import './business-management-v073.css';
+import './loyalty-management-v074.css';
 
 const API=(import.meta.env.VITE_API_BASE||'').replace(/\/$/,'');
 const statuses=['draft','published','paused','archived'];
@@ -12,7 +13,7 @@ async function changeProgram(path,token,method='POST',body){
   const res=await fetch(API+path,{method,headers:{Authorization:'Bearer '+token,
     'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json().catch(()=>({}));
-  if(!res.ok)throw Error(data.detail||'Could not update loyalty program');
+  if(!res.ok){const detail=data.detail;const error=new Error(typeof detail==='string'?detail:(detail?.message||'Could not update loyalty program'));error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;}
   return data;
 }
 function criteriaFrom(p){
@@ -20,9 +21,9 @@ function criteriaFrom(p){
     stamps_required:p.stamps_required,min_purchase_minor:p.min_purchase_minor,
     reward_minor:p.reward_minor};
 }
-export default function ProgramManager({programs=[],stores=[],token,onRefresh,notify,onAddStore,onCreateProgram,onVerifyPurchases,canManage=true}){
+export default function ProgramManager({programs=[],stores=[],campaigns=[],token,onRefresh,notify,onAddStore,onCreateProgram,onVerifyPurchases,canManage=true,focusProgramId='',onFocusHandled,onOpenLocation,onOpenProgram,onOpenCampaign,onOpenView}){
   const {t}=useBusinessLanguage();
-  const [editing,setEditing]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
+  const [editing,setEditing]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[blockers,setBlockers]=useState([]);
   const [draft,setDraft]=useState({});
   const [query,setQuery]=useState(''),[status,setStatus]=useState('all'),[location,setLocation]=useState('all');
   const counts=Object.fromEntries(['all',...statuses].map(key=>[key,key==='all'?programs.length:programs.filter(p=>p.status===key).length]));
@@ -31,6 +32,15 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
     [p.title,p.description].join(' ').toLowerCase().includes(query.toLowerCase()));
   const canDelete=p=>['draft','archived'].includes(p.status)&&
     !(p.memberships||p.pending_claims||p.outstanding_rewards||p.campaigns);
+  const editingProgram=programs.find(p=>p.id===editing);
+  const editingLocation=stores.find(s=>s.id===(draft.store_id||editingProgram?.store_id));
+  const editingCampaigns=campaigns.filter(c=>c.program_id===editingProgram?.id);
+  useEffect(()=>{
+    if(focusProgramId&&programs.some(p=>p.id===focusProgramId)){
+      const target=programs.find(p=>p.id===focusProgramId);setStatus('all');setLocation('all');setQuery('');
+      setEditing(target.id);setDraft(criteriaFrom(target));onFocusHandled?.();
+    }
+  },[focusProgramId,programs,onFocusHandled]);
 
   async function act(id,method,path,body,success='Program updated successfully'){
     setBusy(id);setError('');
@@ -39,10 +49,10 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
       await onRefresh?.();
       setEditing(null);
       notify?.(t(success));
-    }catch(e){setError(e.message||'Update failed')}
+    }catch(e){setError(e.message||'Update failed');setBlockers(e.blockers||[]);if(e.status===409||e.blockers?.length){const target=programs.find(p=>p.id===id);if(target){setEditing(target.id);setDraft(criteriaFrom(target));}}}
     finally{setBusy('')}
   }
-  function open(p){setEditing(p.id);setDraft(criteriaFrom(p));setError('')}
+  function open(p){setEditing(p.id);setDraft(criteriaFrom(p));setError('');setBlockers([])}
   async function edit(p){
     if(p.status==='draft'){open(p);return}
     setBusy(p.id);setError('');
@@ -51,7 +61,7 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
       await onRefresh?.();
       open({...copy,status:'draft'});
       notify?.(t('A new draft was created. The existing program and its customer history remain unchanged.'));
-    }catch(e){setError(e.message||'Could not create a draft')}
+    }catch(e){setError(e.message||'Could not create a draft');setBlockers(e.blockers||[]);setEditing(p.id);setDraft(criteriaFrom(p));}
     finally{setBusy('')}
   }
   return <>
@@ -62,7 +72,7 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
     <section className="panel pruvs-program-management" id="pruvs-programs-list">
       <div className="panel-heading"><h2>{t('Manage loyalty programs')}</h2><span>{t('{count} total',{count:programs.length})}</span></div>
       <p className="helper">{t('Manage each program in its own card. Published criteria are protected; edit them in a new draft to preserve customer history.')}</p>
-      {error&&<div className="error-text" role="alert">{t(error)}</div>}
+      {error&&!editing&&<div className="error-text" role="alert">{t(error)}</div>}
       <div className="pruvs-program-filters">
         <label>{t('Search programs')}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
         <label>{t('Location')}<select value={location} onChange={e=>setLocation(e.target.value)}>
@@ -95,6 +105,11 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
             <span>{t('Outstanding rewards')}: <b>{p.outstanding_rewards??0}</b></span>
             <span>{t('Campaigns')}: <b>{p.campaigns??0}</b></span>
           </div>
+          <details className="pruvs-program-tree"><summary><span><MapPin size={14}/>{t(stores.find(s=>s.id===p.store_id)?.name||'Location not found')}</span><ChevronRight size={14}/></summary>
+            <div className="pruvs-program-tree-children"><span className="pruvs-program-tree-current"><Gift size={14}/>{p.title}</span>
+              {campaigns.filter(c=>c.program_id===p.id).length?campaigns.filter(c=>c.program_id===p.id).map(c=><button type="button" key={c.id} onClick={()=>onOpenCampaign?.(c.id,p.id)}><Sparkles size={14}/><span>{c.headline}</span><small>{t(c.status||'draft')}</small><ExternalLink size={13}/></button>):<small>{t('No campaigns in this program')}</small>}
+            </div>
+          </details>
           {canManage&&<div className="pruvs-program-actions">
             <button type="button" className="btn subtle" disabled={!!busy} onClick={()=>edit(p)}>
               <PencilLine size={15}/>{t(p.status==='draft'?'Edit criteria':'Edit criteria in new draft')}
@@ -131,32 +146,42 @@ export default function ProgramManager({programs=[],stores=[],token,onRefresh,no
           </div>}
           {canManage&&['draft','archived'].includes(p.status)&&!canDelete(p)&&
             <small className="pruvs-program-retain-note">{t('Customer or campaign history prevents permanent deletion. Archive it to keep the record.')}</small>}
-          {canManage&&editing===p.id&&<form className="pruvs-program-editor" onSubmit={e=>{
-            e.preventDefault();act(p.id,'PATCH','/v1/merchant/programs/'+p.id,draft);
-          }}>
-            <div className="pruvs-program-editor-head"><div><strong>{t('Edit program criteria')}</strong>
-              <small>{t('Changes apply to this draft. Published customer history remains on the original program.')}</small></div></div>
-            <label>{t('Location')}<select required value={draft.store_id} onChange={e=>setDraft(x=>({...x,store_id:e.target.value}))}>
-              {stores.filter(s=>s.active!==false||s.id===draft.store_id).map(s=><option value={s.id} key={s.id}>{s.name}</option>)}
-            </select></label>
-            <label>{t('Name')}<input required minLength={3} maxLength={180} value={draft.title}
-              onChange={e=>setDraft(x=>({...x,title:e.target.value}))}/></label>
-            <label>{t('Program description')}<textarea value={draft.description} maxLength={500}
-              onChange={e=>setDraft(x=>({...x,description:e.target.value}))}/></label>
-            <div className="pruvs-program-editor-grid">
-              <label>{t('Required verified purchases')}<input type="number" min={2} max={30} required
-                value={draft.stamps_required} onChange={e=>setDraft(x=>({...x,stamps_required:Number(e.target.value)}))}/></label>
-              <label>{t('Minimum purchase (RON)')}<input type="number" min={0} step={0.01} required
-                value={draft.min_purchase_minor/100} onChange={e=>setDraft(x=>({...x,min_purchase_minor:Math.round(Number(e.target.value)*100)}))}/></label>
-              <label>{t('Reward value (RON)')}<input type="number" min={0.01} step={0.01} required
-                value={draft.reward_minor/100} onChange={e=>setDraft(x=>({...x,reward_minor:Math.round(Number(e.target.value)*100)}))}/></label>
-            </div>
-            <p className="helper"><ShieldCheck size={13}/>{t('Published criteria cannot be modified. Create a new program for different reward values.')}</p>
-            <div className="pruvs-program-actions"><button type="button" className="btn outline" onClick={()=>setEditing(null)}><X size={15}/>{t('Cancel')}</button>
-              <button className="btn primary" disabled={!!busy}><Check size={15}/>{t('Save changes')}</button></div>
-          </form>}
         </article>)}
       </div>:<p className="helper">{t('No programs in this status. Choose another status or create a draft.')}</p>}
     </section>
+    {editingProgram&&<div className="pruvs-program-dialog-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget){setEditing(null);setError('');setBlockers([])}}}>
+      <section className="pruvs-program-dialog" role="dialog" aria-modal="true" aria-labelledby="pruvs-program-dialog-title">
+        <header className="pruvs-program-dialog-head"><div><span className="eyebrow">{t('Loyalty program')}</span><h2 id="pruvs-program-dialog-title">{t('Edit criteria')}</h2><p>{editingProgram.title}</p></div>
+          <button type="button" className="btn outline" aria-label={t('Close program editor')} onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={17}/></button>
+        </header>
+        <div className="pruvs-program-dialog-body">
+          {error&&<div className="pruvs-management-error" role="alert"><AlertTriangle size={18}/><span>{t(error)}</span></div>}
+          {editingLocation&&(editingLocation.active===false||editingLocation.archived)&&<div className="pruvs-program-blocker" role="status">
+            <div><AlertTriangle size={18}/><span><strong>{t('This program’s location is unavailable.')}</strong><small>{t('Activate the location before publishing or resuming this program.')}</small></span></div>
+            <button type="button" className="btn subtle" onClick={()=>{const id=editingLocation.id;setEditing(null);onOpenLocation?.(id)}}>{t('Open location settings')} <ExternalLink size={14}/></button>
+          </div>}
+          {blockers.length>0&&<div className="pruvs-program-blocker-list">{blockers.map((item,i)=><article key={item.program_id||item.type+i}><span><strong>{t(item.title||item.message||item.type)}</strong>{item.count>0&&<small>{t('{count} records need review',{count:item.count})}</small>}</span>
+            <button type="button" className="btn subtle" onClick={()=>{setEditing(null);if(item.view==='loyalty'&&item.program_id)onOpenProgram?.(item.program_id);else if(item.store_id||item.location_id||item.type==='location')onOpenLocation?.(item.store_id||item.location_id||editingProgram.store_id);else onOpenView?.(item.view||'loyalty',item.program_id,item.campaign_id)}}>{t(item.view==='claims'?'Open purchase reviews':item.view==='integrations'?'Open rewards':item.view==='loyalty'?'Open program':'Open location')} <ExternalLink size={13}/></button></article>)}</div>}
+          <form className="pruvs-program-editor" onSubmit={e=>{e.preventDefault();act(editingProgram.id,'PATCH','/v1/merchant/programs/'+editingProgram.id,draft)}}>
+            <label>{t('Location')}<select required value={draft.store_id||''} onChange={e=>setDraft(x=>({...x,store_id:e.target.value}))}>
+              {stores.filter(s=>s.active!==false||s.id===draft.store_id).map(s=><option value={s.id} key={s.id}>{s.name}{s.active===false?' · '+t('Inactive'):''}</option>)}
+            </select></label>
+            <label>{t('Name')}<input required minLength={3} maxLength={180} value={draft.title||''} onChange={e=>setDraft(x=>({...x,title:e.target.value}))}/></label>
+            <label>{t('Program description')}<textarea value={draft.description||''} maxLength={500} onChange={e=>setDraft(x=>({...x,description:e.target.value}))}/></label>
+            <div className="pruvs-program-editor-grid">
+              <label>{t('Required verified purchases')}<input type="number" min={2} max={30} required value={draft.stamps_required??''} onChange={e=>setDraft(x=>({...x,stamps_required:Number(e.target.value)}))}/></label>
+              <label>{t('Minimum purchase (RON)')}<input type="number" min={0} step={0.01} required value={draft.min_purchase_minor==null?'':draft.min_purchase_minor/100} onChange={e=>setDraft(x=>({...x,min_purchase_minor:Math.round(Number(e.target.value)*100)}))}/></label>
+              <label>{t('Reward value (RON)')}<input type="number" min={0.01} step={0.01} required value={draft.reward_minor==null?'':draft.reward_minor/100} onChange={e=>setDraft(x=>({...x,reward_minor:Math.round(Number(e.target.value)*100)}))}/></label>
+            </div>
+            <p className="helper"><ShieldCheck size={13}/>{t('Published criteria are protected. Editing a published program creates a new draft and preserves its customer history.')}</p>
+            {editingCampaigns.length>0&&<div className="pruvs-program-dialog-campaigns"><strong>{t('Campaigns linked to this program')}</strong>{editingCampaigns.map(c=><button key={c.id} type="button" onClick={()=>{setEditing(null);onOpenCampaign?.(c.id,editingProgram.id)}}><Sparkles size={14}/>{c.headline}<ExternalLink size={13}/></button>)}</div>}
+            <div className="pruvs-program-actions"><button type="button" className="btn outline" onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={15}/>{t('Cancel')}</button>
+              {canManage&&editingProgram.status==='published'&&<button type="button" className="btn outline" disabled={!!busy} onClick={()=>{if(window.confirm(t('Pause this program for new purchases?')))act(editingProgram.id,'POST','/v1/merchant/programs/'+editingProgram.id+'/pause',undefined,'Program paused')}}><PauseCircle size={15}/>{t('Pause program')}</button>}
+              {canManage&&['draft','paused'].includes(editingProgram.status)&&<button type="button" className="btn outline" disabled={!!busy} onClick={()=>act(editingProgram.id,'POST','/v1/merchant/programs/'+editingProgram.id+'/archive',undefined,'Program archived')}><Archive size={15}/>{t('Archive program')}</button>}
+              <button className="btn primary" disabled={!!busy}><Check size={15}/>{t('Save changes')}</button></div>
+          </form>
+        </div>
+      </section>
+    </div>}
   </>;
 }

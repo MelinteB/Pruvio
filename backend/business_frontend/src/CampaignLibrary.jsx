@@ -13,7 +13,9 @@ import './campaign-library-v0615.css';
 export function effectiveCampaignStatus(p,now=Date.now()){
   if(p.status==='published'&&p.expires_at&&new Date(p.expires_at).getTime()<=now)
     return 'expired';
-  if(p.status==='published'&&p.is_live===false)
+  // Older/stale API payloads must never make a published row appear live
+  // when its current program, location or receipt approval cannot be checked.
+  if(p.status==='published'&&p.is_live!==true)
     return 'unavailable';
   return p.status||'draft';
 }
@@ -53,7 +55,6 @@ function PreviewDialog({campaign,onClose}){
         headline={campaign.headline} message={campaign.message}
         mediaUrl={campaign.media_url||''} mediaType={campaign.media_type||'image/jpeg'}
         gallery={campaign.gallery||[]}
-        gallery={campaign.gallery||[]}
       />
       <p><ShieldCheck size={16}/> {t('Only published, unexpired offers from active programs appear in Pruvs Core. This preview does not publish the campaign.')}</p>
     </section>
@@ -62,7 +63,7 @@ function PreviewDialog({campaign,onClose}){
 
 export default function CampaignLibrary({
   campaigns=[],busy=false,canManage=true,onEdit,onCopy,onPublish,onUnpublish,
-  onReopen,onRepublish,onArchive,onRestore,onCreate,
+  onReopen,onRepublish,onArchive,onRestore,onCreate,focusCampaignId='',onFocusHandled,
 }){
   const {t,language}=useBusinessLanguage();
   const [filter,setFilter]=useState('unpublished');
@@ -70,6 +71,15 @@ export default function CampaignLibrary({
   const [preview,setPreview]=useState(null);
   const now=Date.now();
   const current=campaigns.map(p=>({...p,effectiveStatus:effectiveCampaignStatus(p,now)}));
+  useEffect(()=>{
+    if(!focusCampaignId)return;
+    const target=current.find(p=>p.id===focusCampaignId);
+    if(!target)return;
+    setFilter(target.effectiveStatus);
+    setQuery('');
+    setPreview(target);
+    onFocusHandled?.();
+  },[focusCampaignId,campaigns,onFocusHandled]);
   const unpublished=current.filter(p=>p.effectiveStatus==='draft'||p.effectiveStatus==='paused');
   const counts={
     all:current.length,unpublished:unpublished.length,

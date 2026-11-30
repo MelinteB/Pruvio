@@ -364,6 +364,28 @@ Object.assign(ro, {
  'Restore original':'Revino la original','Reset selection':'Resetează selecția',
  'PDF pages are uploaded unchanged. For touch cropping, capture the page as a photo or upload an image.':'Paginile PDF sunt încărcate nemodificate. Pentru decupare tactilă, fotografiază pagina sau încarcă o imagine.'
 });
+Object.assign(ro, {
+ 'Your rewards':'Recompensele tale','Find local loyalty programs':'Găsește programe de fidelitate locale',
+ 'Track progress and rewards':'Urmărește progresul și recompensele','Review your receipt history':'Verifică istoricul bonurilor',
+ 'LOYALTY PROGRAM':'PROGRAM DE FIDELITATE','MERCHANT REWARD':'RECOMPENSĂ DE LA COMERCIANT',
+ 'Active':'Activ','Paused':'Suspendat','of':'din','verified purchases':'achiziții verificate',
+ 'receipt is awaiting merchant review':'bon așteaptă verificarea comerciantului',
+ 'receipts are awaiting merchant review':'bonuri așteaptă verificarea comerciantului',
+ 'Reward ready — redeem it before earning more receipts.':'Recompensa este pregătită — folosește-o înainte să adaugi alte bonuri.',
+ 'Add':'Adaugă','more verified receipt to unlock your reward.':'bon verificat pentru a debloca recompensa.',
+ 'more verified receipts to unlock your reward.':'bonuri verificate pentru a debloca recompensa.',
+ 'You reached the purchase goal. Check Available rewards below.':'Ai atins obiectivul de cumpărături. Verifică recompensele disponibile mai jos.',
+ 'Ready to use':'Pregătită pentru utilizare','Voucher active':'Voucher activ','Redeemed':'Utilizată','Forfeited':'Pierdută',
+ 'Your loyalty reward':'Recompensa ta de fidelitate','Reward unlocked':'Recompensă deblocată',
+ 'Show the checkout QR to the merchant before you pay.':'Arată comerciantului codul QR înainte să plătești.',
+ 'Present this voucher before it expires; the merchant confirms it after the sale.':'Prezintă voucherul înainte să expire; comerciantul îl confirmă după vânzare.',
+ 'This reward has been used.':'Această recompensă a fost folosită.',
+ 'This reward is no longer available.':'Această recompensă nu mai este disponibilă.',
+ 'Voucher code':'Cod voucher','Preparing…':'Se pregătește…','Show checkout QR':'Afișează codul QR',
+ 'Open voucher':'Deschide voucherul','No rewards unlocked yet':'Nu ai deblocat încă recompense',
+ 'Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.':'Cumpărăturile aprobate de comerciant îți avansează progresul. Recompensa va apărea aici după ce o câștigi.',
+ 'Explore loyalty programs':'Explorează programele de fidelitate'
+});
 let language='en';
 export function setLanguage(value){language=value==='ro'?'ro':'en';document.documentElement.lang=language;}
 export function t(value){return language==='ro'?(ro[value]||value):value;}

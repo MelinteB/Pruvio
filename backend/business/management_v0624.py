@@ -65,10 +65,73 @@ def location_counts(db, store):
         for k in ('pending_claims','outstanding_rewards','in_progress_memberships','campaigns'):counts[k]+=summary[k]
     return counts
 
+def program_lifecycle_blockers(db, program):
+    """Return the next UI destinations for a blocked program transition."""
+    summary=program_counts(db,program)
+    steps=[]
+    if program.status=='published':
+        steps.append({'type':'program','view':'loyalty','program_id':program.id,
+                      'title':program.title,'status':program.status,'action':'pause','count':1})
+    if summary['pending_claims']:
+        steps.append({'type':'claims','view':'claims','program_id':program.id,
+                      'title':'Review pending receipt claims','count':summary['pending_claims']})
+    if summary['outstanding_rewards']:
+        steps.append({'type':'rewards','view':'integrations','program_id':program.id,
+                      'title':'Resolve outstanding rewards','count':summary['outstanding_rewards']})
+    if summary['in_progress_memberships']:
+        steps.append({'type':'member_progress','view':'loyalty','program_id':program.id,
+                      'title':'Review customer progress','count':summary['in_progress_memberships']})
+    return steps
+
+def location_retirement_blockers(db, store, *, deleting=False):
+    """Return actionable, tenant-safe steps that prevent archive/delete."""
+    programs=db.scalars(select(Program).where(
+        Program.store_id==store.id,Program.merchant_id==store.merchant_id
+    ).order_by(Program.title)).all()
+    steps=[]
+    if deleting and not archived(db,store):
+        steps.append({'type':'archive_location','view':'stores','location_id':store.id,
+                      'title':'Archive this location first','count':1})
+    if deleting:
+        for p in programs:
+            summary=program_counts(db,p)
+            steps.append({'type':'program','view':'loyalty','program_id':p.id,
+                          'title':p.title,'status':p.status,
+                          'campaigns':summary['campaigns'],
+                          'memberships':summary['memberships'],
+                          'pending_claims':summary['pending_claims'],
+                          'outstanding_rewards':summary['outstanding_rewards'],
+                          'count':1})
+            for campaign in db.scalars(select(Promotion).where(
+                Promotion.program_id==p.id,Promotion.merchant_id==store.merchant_id
+            ).order_by(Promotion.created_at.desc())).all():
+                steps.append({'type':'campaign','view':'promotions','campaign_id':campaign.id,
+                              'program_id':p.id,'title':campaign.headline,
+                              'status':campaign.status,'count':1})
+        return steps
+    for p in programs:
+        summary=program_counts(db,p)
+        if p.status=='published':
+            steps.append({'type':'program','view':'loyalty','program_id':p.id,
+                          'title':p.title,'status':p.status,'action':'pause',
+                          'count':1})
+        if summary['pending_claims']:
+            steps.append({'type':'claims','view':'claims','program_id':p.id,
+                          'title':p.title,'count':summary['pending_claims']})
+        if summary['outstanding_rewards']:
+            steps.append({'type':'rewards','view':'integrations','program_id':p.id,
+                          'title':p.title,'count':summary['outstanding_rewards']})
+        if summary['in_progress_memberships']:
+            steps.append({'type':'member_progress','view':'loyalty','program_id':p.id,
+                          'title':p.title,'count':summary['in_progress_memberships']})
+    return steps
+
 def require_retirable(db,store):
     c=location_counts(db,store)
     if c['published_programs'] or c['pending_claims'] or c['outstanding_rewards'] or c['in_progress_memberships']:
-        raise HTTPException(409,'Pause published programs and resolve customer progress, pending claims and outstanding rewards before deactivating this location.')
+        raise HTTPException(409,detail={'code':'LOCATION_HAS_ACTIVE_DEPENDENCIES',
+            'message':'This location still has active loyalty or customer records.',
+            'blockers':location_retirement_blockers(db,store)})
 
 def prevent_duplicate_location(db,staff,payload,exclude=None):
     rows=db.scalars(select(Store).where(Store.merchant_id==staff.merchant_id)).all()

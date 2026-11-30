@@ -8,7 +8,12 @@ export async function merchantPlacesRequest(path,token,{method='GET',body,signal
   },...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));
   if(response.status===401)window.dispatchEvent(new Event('pruvs-business-auth-expired'));
-  if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Google Places could not be reached.');
+  if(!response.ok){
+    const detail=data.detail;
+    const error=new Error(typeof detail==='string'?detail:(detail?.message||'Google Places could not be reached.'));
+    error.status=response.status;error.code=detail?.code;error.blockers=detail?.blockers||[];
+    throw error;
+  }
   return data;
 }
 

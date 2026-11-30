@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.26',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.27',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -85,7 +85,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.25','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.27','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -94,10 +94,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.25'})
-        return {'status':'ready','version':'0.6.25'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.27'})
+        return {'status':'ready','version':'0.6.27'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.25'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.27'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
@@ -182,9 +182,13 @@ def delete_location(store_id:str,staff:Staff=Depends(merchant_actor),db:Session=
     merchant_check(staff);management.require_management(db);management.lock_merchant(db,staff.merchant_id)
     store=owned(db,Store,store_id,staff.merchant_id)
     if not management.archived(db,store):
-        raise HTTPException(409,'Archive this location before deleting it.')
+        raise HTTPException(409,detail={'code':'LOCATION_MUST_BE_ARCHIVED',
+            'message':'Archive this location before deleting it.',
+            'blockers':management.location_retirement_blockers(db,store,deleting=True)})
     if db.scalar(select(Program.id).where(Program.store_id==store.id,Program.merchant_id==staff.merchant_id).limit(1)):
-        raise HTTPException(409,'This location has loyalty programs. Archive it to keep customer and campaign records.')
+        raise HTTPException(409,detail={'code':'LOCATION_HAS_PROGRAMS',
+            'message':'This location still has loyalty programs. Review each program and its campaign history.',
+            'blockers':management.location_retirement_blockers(db,store,deleting=True)})
     place=db.get(MerchantStorePlace,store.id)
     archive=db.get(management.ArchivedLocation,store.id)
     management.audit(db,staff,'location',store.id,'delete')
@@ -202,7 +206,9 @@ def add_program(payload:ProgramIn,staff:Staff=Depends(merchant_actor),db:Session
     merchant_check(staff)
     management.lock_merchant(db,staff.merchant_id)
     store=owned(db,Store,payload.store_id,staff.merchant_id)
-    if not store.active:raise HTTPException(409,'Activate the program location first.')
+    if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
+        'message':'Activate the program location before creating a program.',
+        'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
     p=Program(merchant_id=staff.merchant_id,**payload.model_dump())
     db.add(p);db.flush();management.audit(db,staff,'program',p.id,'create');db.commit();db.refresh(p)
     return program_json(p)
@@ -213,7 +219,9 @@ def publish_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     management.lock_merchant(db,staff.merchant_id)
     p=owned(db,Program,program_id,staff.merchant_id)
     store=owned(db,Store,p.store_id,staff.merchant_id)
-    if not store.active:raise HTTPException(409,'Activate the program location first.')
+    if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
+        'message':'Activate the program location before publishing.',
+        'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
     if p.status not in ('draft','published'):raise HTTPException(409,'Use resume for paused programs.')
     p.status='published';management.audit(db,staff,'program',p.id,'publish');db.commit()
     return program_json(p)
@@ -240,7 +248,9 @@ def edit_program(program_id:str,payload:ProgramEdit,staff:Staff=Depends(merchant
         raise HTTPException(409,'Active program criteria cannot change. Pause or create a new program instead.')
     if 'store_id' in changes:
         store=owned(db,Store,changes['store_id'],staff.merchant_id)
-        if not store.active:raise HTTPException(409,'Activate the program location first.')
+        if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
+            'message':'Activate the program location before changing this program.',
+            'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
     for key,value in changes.items():setattr(program,key,value.strip() if isinstance(value,str) else value)
     management.audit(db,staff,'program',program.id,'edit',{'fields':sorted(changes)})
     db.commit()
@@ -261,7 +271,9 @@ def resume_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Session
     program=owned(db,Program,program_id,staff.merchant_id)
     if program.status!='paused':raise HTTPException(409,'Only paused programs may be resumed.')
     store=owned(db,Store,program.store_id,staff.merchant_id)
-    if not store.active:raise HTTPException(409,'Activate the program location first.')
+    if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
+        'message':'Activate the program location before resuming this program.',
+        'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
     program.status='published';management.audit(db,staff,'program',program.id,'resume');db.commit();return program_json(program)
 
 @app.post('/v1/merchant/programs/{program_id}/duplicate',status_code=201)
@@ -289,9 +301,13 @@ def archive_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     p=db.scalar(select(Program).where(Program.id==program_id,Program.merchant_id==staff.merchant_id).with_for_update())
     if not p:raise HTTPException(404,'Program not found')
     if p.status=='archived':return program_json(p)
-    if p.status not in ('draft','paused'):raise HTTPException(409,'Pause the program first.')
-    if db.scalar(select(Membership.id).where(Membership.program_id==p.id,Membership.stamps>0).limit(1)) or db.scalar(select(ReceiptClaim.id).where(ReceiptClaim.program_id==p.id,ReceiptClaim.status=='pending').limit(1)) or db.scalar(select(Reward.id).where(Reward.program_id==p.id,Reward.status.in_(('available','reserved'))).limit(1)):
-        raise HTTPException(409,'Resolve customer progress, pending receipts and outstanding rewards before archiving.')
+    if p.status not in ('draft','paused'):raise HTTPException(409,detail={'code':'PROGRAM_MUST_BE_PAUSED',
+        'message':'Pause the program before archiving it.','blockers':management.program_lifecycle_blockers(db,p)})
+    blockers=[item for item in management.program_lifecycle_blockers(db,p) if item.get('type')!='program']
+    if blockers:
+        raise HTTPException(409,detail={'code':'PROGRAM_HAS_ACTIVE_DEPENDENCIES',
+            'message':'Resolve customer progress, pending receipts and outstanding rewards before archiving.',
+            'blockers':blockers})
     p.status='archived';management.audit(db,staff,'program',p.id,'archive');db.commit();return program_json(p)
 
 @app.post('/v1/merchant/programs/{program_id}/restore')
@@ -425,7 +441,6 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
              radius_km:float=Query(default=10,gt=0,le=50),db:Session=Depends(get_db)):
     if (latitude is None)!=(longitude is None):raise HTTPException(422,'Both coordinates required')
     published=db.scalars(select(Program).where(Program.status=='published')).all()
-    from .pilot_enrollment_v0612 import merchant_pilot_allowed
     results=[]
     eligibility={}
     for p in published:
@@ -434,12 +449,12 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
         if not program_is_discoverable(p,m,s):continue
         distance=dist_km(latitude,longitude,s.latitude,s.longitude) if latitude is not None else None
         if distance is not None and distance>radius_km:continue
-        if p.merchant_id not in eligibility:
+        if p.id not in eligibility:
             from .pilot_readiness_v069 import merchant_acquisition_ready
-            eligibility[p.merchant_id]=merchant_acquisition_ready(db,p.merchant_id)
-        if not eligibility[p.merchant_id]:continue
+            eligibility[p.id]=merchant_acquisition_ready(db,p.merchant_id,p.id)
+        if not eligibility[p.id]:continue
         results.append({'merchant_id':m.id,'merchant_name':m.name,'store':store_json(s,db=db),
-                        'program':program_json(p),'receipt_pilot_allowed':merchant_pilot_allowed(db,p.merchant_id),
+                        'program':program_json(p),'receipt_pilot_allowed':eligibility[p.id],
                         'distance_km':round(distance,2) if distance is not None else None})
     return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0))[:100]
 
@@ -453,8 +468,10 @@ def join_program(program_id:str,consumer_id:str=Depends(customer_actor),db:Sessi
     existing=db.scalar(select(Membership).where(Membership.consumer_id==consumer_id,Membership.program_id==program_id))
     if existing:return {'membership_id':existing.id,'stamps':existing.stamps,'already_joined':True}
     from .pilot_readiness_v069 import merchant_acquisition_ready
-    if not merchant_acquisition_ready(db,p.merchant_id):
-        raise HTTPException(409,'Receipt rewards are not yet active for this merchant.')
+    if not merchant_acquisition_ready(db,p.merchant_id,p.id):
+        raise HTTPException(409,detail={'code':'PROGRAM_RECEIPT_APPROVAL_REQUIRED',
+            'message':'Receipt rewards are not active for this exact loyalty program and location.',
+            'program_id':p.id,'store_id':p.store_id})
     membership=Membership(consumer_id=consumer_id,program_id=program_id)
     db.add(membership)
     try:db.commit()
