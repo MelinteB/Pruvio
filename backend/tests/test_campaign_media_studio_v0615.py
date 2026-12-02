@@ -44,7 +44,7 @@ def payload(**overrides):
 
 def test_draft_update_scoped_and_preserves_program_conditions(campaign_db):
     db = campaign_db
-    staff = SimpleNamespace(role="owner", merchant_id="merchant1")
+    staff = SimpleNamespace(id="owner1", role="owner", merchant_id="merchant1")
     result = pilot_v05.update_promotion_draft("promo1", payload(), staff, db)
     assert result["headline"] == "Fresh breakfast promotion"
     assert result["duration_days"] == 20

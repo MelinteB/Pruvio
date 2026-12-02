@@ -145,6 +145,7 @@ export default function CampaignLibrary({
         </div>
         <div className="pruvs-campaign-library-actions">
           <button type="button" className="pruvs-campaign-library-preview" onClick={()=>setPreview(p)}><Eye size={16}/> {t('Preview')}</button>
+          {p.media_url&&p.media_type?.startsWith('video/')&&<a href={p.media_url} target="_blank" rel="noopener noreferrer"><Play size={16}/> {t('Open movie')}</a>}
           {canManage&&p.effectiveStatus==='draft'&&<>
             <button type="button" disabled={busy} onClick={()=>onEdit?.(p)}><PenLine size={16}/> {t('Edit')}</button>
             <button type="button" className="is-publish" disabled={busy} onClick={()=>onPublish?.(p)}><Globe2 size={16}/> {t('Publish')}</button>

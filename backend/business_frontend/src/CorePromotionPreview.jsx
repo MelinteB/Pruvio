@@ -7,7 +7,7 @@ import '../../frontend/src/campaign-creative.css';
 import '../../frontend/src/campaign-creative-v7162.css';
 import '../../shared_ui/pruvs-campaign-card-2027.css';
 import './core-promotion-preview.css';
-import CampaignGallery from './CampaignGallery.jsx';
+import CampaignGallery,{campaignMediaAssets} from './CampaignGallery.jsx';
 
 const amount=(minor,currency)=>`${(Number(minor||0)/100).toFixed(2)} ${currency||'RON'}`;
 
@@ -22,19 +22,10 @@ export default function CorePromotionPreview({
 }){
   const {t}=useBusinessLanguage();
   const [viewport,setViewport]=useState('phone');
-  const [reduceMotion,setReduceMotion]=useState(false);
-  useEffect(()=>{
-    if(typeof window.matchMedia!=='function')return;
-    const pref=window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update=()=>setReduceMotion(pref.matches);
-    update();pref.addEventListener?.('change',update);
-    return()=>pref.removeEventListener?.('change',update);
-  },[]);
   const [imageBroken,setImageBroken]=useState(false);
   useEffect(()=>setImageBroken(false),[mediaUrl]);
-  const hasMedia=Boolean(mediaUrl&&(/^(https:\/\/|blob:)/i.test(mediaUrl))&&
-    (mediaType?.startsWith('image/')||mediaType?.startsWith('video/')||
-     mediaUrl.startsWith('blob:')));
+  const campaignSlides=campaignMediaAssets({media_url:mediaUrl,media_type:mediaType},gallery);
+  const hasMedia=campaignSlides.length>0;
   const video=hasMedia&&mediaType?.startsWith('video/');
   const mediaKind=video?t('Short video'):mediaType==='image/gif'?t('Animated GIF'):t('Image');
   const title=headline?.trim()||t('Your campaign headline');
@@ -63,14 +54,8 @@ export default function CorePromotionPreview({
           <span className="pruvs-core-preview-media-kind">
             {video?<Film size={13}/>:<ImageIcon size={13}/>} {mediaKind}
           </span>
-          {gallery.length?<CampaignGallery assets={gallery} alt={title} translate={t} onMediaError={()=>{setImageBroken(true);onMediaError?.()}} onMediaReady={()=>onMediaReady?.()}/>:video?
-            <video key={reduceMotion?'manual':'auto'} className="pruvs-campaign-creative-media" src={mediaUrl}
-              muted autoPlay={!reduceMotion} controls={reduceMotion} loop playsInline preload="metadata"
-              aria-label={title}
-              onLoadedData={()=>onMediaReady?.()} onError={()=>{setImageBroken(true);onMediaError?.()}}/>:
-            <img className="pruvs-campaign-creative-media" src={mediaUrl} alt={title}
-              onLoad={()=>onMediaReady?.()}
-              onError={()=>{setImageBroken(true);onMediaError?.()}}/>}
+          <CampaignGallery assets={campaignSlides} alt={title} translate={t}
+            onMediaError={()=>{setImageBroken(true);onMediaError?.()}} onMediaReady={()=>onMediaReady?.()}/>
           <div className="pruvs-campaign-creative-overlay">
             <span className="pruvs-campaign-creative-kicker">PRUVS · {merchant}</span>
             <h3>{title}</h3>

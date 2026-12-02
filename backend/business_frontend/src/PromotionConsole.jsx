@@ -68,7 +68,6 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
   const published=programs.filter(p=>p.status==='published');
   const currentProgram=programs.find(p=>p.id===programId);
   const displayedMediaUrl=mediaUrl&&!mediaPreviewError?mediaUrl:localMediaPreview;
-  const previewGallery=gallery.length?[...gallery,...(mediaType?.startsWith('video/')&&mediaUrl?[{media_key:renderedKey||'campaign-story',media_url:mediaUrl,media_type:mediaType,media_alt:headline||'Campaign story'}]:[])]:[];
   const mediaCannotSave=uploadPending||mediaPreviewError;
   const targetMediaType={png:'image/png',gif:'image/gif',mp4:'video/mp4',gallery:'image/jpeg'}[creativeFormat];
   const renderSignature=[creativeFormat,headline.trim(),watermark.trim()].join('|');
@@ -94,7 +93,10 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     const source=assets.find(a=>a.asset_kind==='source');
     const render=assets.find(a=>a.asset_kind==='render');
     setArtworkKey(source?.media_key||'');setRenderedKey(render?.media_key||'');
-    if(p.gallery?.length){setGallery(p.gallery);setCreativeFormat('gallery');setImageOrigin('upload');}
+    if(p.gallery?.length){
+      setGallery(p.gallery);setArtworkKey('');setImageOrigin('upload');
+      if(!p.media_type?.startsWith('video/')&&p.media_type!=='image/gif')setCreativeFormat('gallery');
+    }
     else if(source)setImageOrigin('upload');
     setError('');
     setNotice(copy?'Copied into a new draft. Add or replace artwork before saving.':'Editing existing draft. Save changes before publishing.');
@@ -111,7 +113,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
         duration_days:Number(days),watermark_text:watermark,
         creative_instructions:creativeInstructions.trim(),language:locale,
         media_key:imageOrigin==='upload'?artworkKey||null:null,
-        gallery_keys:creativeFormat==='gallery'?gallery.map(a=>a.media_key):[]
+        gallery_keys:gallery.map(a=>a.media_key)
       });
       if(imageOrigin==='upload'&&!result.source_image_used)
         throw new Error('AI copy did not use the uploaded picture. Retry after checking the image upload.');
@@ -500,7 +502,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
               key={String(displayedMediaUrl||'empty')+'-'+String(mediaPreviewError)}
               program={currentProgram} merchantName={merchantName}
               headline={headline} message={message}
-              mediaUrl={displayedMediaUrl} mediaType={mediaType} gallery={previewGallery}
+              mediaUrl={displayedMediaUrl} mediaType={mediaType} gallery={gallery}
               mediaPending={uploadPending}
               onMediaError={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(true)}}
               onMediaReady={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(false)}}
@@ -508,6 +510,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
             {(mediaUrl||localMediaPreview)&&<div className="pruvs-studio-2027-media-actions">
               <p role="status">{uploadPending?t('Local preview only — upload pending or unsuccessful. Saving is blocked.'):mediaPreviewError?t('Stored picture could not be loaded. Fix the media URL before saving.'):t('Creative stored · {type}',{type:mediaType})}</p>
               <div className="pruvs-studio-2027-media-row">
+                {mediaUrl&&mediaType?.startsWith('video/')&&<a className="btn outline" href={mediaUrl} target="_blank" rel="noopener noreferrer">{t('Open movie')}</a>}
                 {mediaPreviewError&&<button type="button" className="btn subtle" onClick={()=>setMediaPreviewError(false)}>{t('Retry preview')}</button>}
                 <button type="button" className="btn outline" disabled={assetBusy} onClick={removeMedia}>{t('Remove photo')}</button>
               </div>

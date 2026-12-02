@@ -87,6 +87,23 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
     expires=aware(p.expires_at)
     from .campaign_gallery_v0624 import gallery_assets
     assets=gallery_assets(db,p)
+    from .media_assets_v0725 import promotion_media_assets
+    media_assets=promotion_media_assets(db,p.merchant_id,p.id) if assets or include_media_keys else []
+    media_url,media_type=p.media_url,p.media_type
+    # Older gallery saves replaced the movie URL with the cover photo, while
+    # retaining the merchant-owned render in the durable media registry.
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
+        movie=next((asset for asset in reversed(media_assets)
+                    if asset['asset_kind']=='render'
+                    and asset['media_key'].startswith('campaigns/'+p.merchant_id+'/renders/')
+                    and asset['media_key'].endswith('.mp4')),None)
+        if movie:
+            from .media_v067 import bucket_config,media_url as asset_url
+            try:
+                media_url=asset_url(bucket_config(),movie['media_key'])
+                media_type='video/mp4'
+            except HTTPException:
+                pass  # Keep the cover available if storage is unconfigured.
     result={'id':p.id,
             'gallery':assets,
             'created_at':created.isoformat() if created else None,
@@ -106,12 +123,11 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
                            and (published is None or published<=now)
                            and program_is_discoverable(program,merchant,store) and acquisition_ready),
             'receipt_activation_ready':bool(acquisition_ready),
-            'media_url':p.media_url,'media_type':p.media_type,'media_alt':p.media_alt,
+            'media_url':media_url,'media_type':media_type,'media_alt':p.media_alt,
             'expires_at':expires.isoformat() if expires else None,
             'duration_days':p.duration_days}
     if include_media_keys:
-        from .media_assets_v0725 import promotion_media_assets
-        result['media_assets']=promotion_media_assets(db,p.merchant_id,p.id)
+        result['media_assets']=media_assets
     return result
 
 class CampaignCopyFeedback(BaseModel):
@@ -177,7 +193,7 @@ def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor
     try:validate_campaign_copy(payload.headline,payload.message)
     except ValueError as exc:raise HTTPException(422,str(exc)) from None
     media_url,media_type,media_alt=campaign_media(payload)
-    if assets:
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
         media_url,media_type,media_alt=(assets[0][k] for k in ('media_url','media_type','media_alt'))
     # One shared allowance per merchant. Locking the merchant prevents two staff
     # users from racing past the same monthly limit.
@@ -218,7 +234,7 @@ def update_promotion_draft(promotion_id:str,payload:PromotionIn,
     try:validate_campaign_copy(payload.headline,payload.message)
     except ValueError as exc:raise HTTPException(422,str(exc)) from None
     media_url,media_type,media_alt=campaign_media(payload)
-    if assets:
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
         media_url,media_type,media_alt=(assets[0][k] for k in ('media_url','media_type','media_alt'))
     if payload.gallery_keys is not None:save_gallery(db,promo,assets)
     from .media_assets_v0725 import set_promotion_media

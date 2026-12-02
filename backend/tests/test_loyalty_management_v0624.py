@@ -8,7 +8,8 @@ from business.campaign_skills_v0624 import CAMPAIGN_SKILLS
 from business.ai_campaign_v067 import CampaignBrief
 
 def test_readiness_requires_all_flags_and_schema():
-    checks={'campaign_media':True,'customer_codes':True,'discount_reconciliation':True}
+    checks={'campaign_media':True,'customer_codes':True,'discount_reconciliation':True,
+            'program_scoped_pilot_approval':True}
     kwargs=dict(receipts_enabled=True,codes_enabled=True,merchant_allowed=True,evidence_required=True)
     assert readiness.summarize_readiness(checks,**kwargs)['receipt_review_ready']
     for key in kwargs:
@@ -18,23 +19,24 @@ def test_readiness_requires_all_flags_and_schema():
 
 def test_acquisition_gate_fails_closed(monkeypatch):
     monkeypatch.setattr(readiness,'acquisition_gate_enabled',lambda:True)
-    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda db,mid:{'receipt_review_ready':False})
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda db,mid,pid=None:{'receipt_review_ready':False})
     assert not readiness.merchant_acquisition_ready(None,'merchant')
-    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda db,mid:{'receipt_review_ready':True})
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda db,mid,pid=None:{'receipt_review_ready':True})
     assert readiness.merchant_acquisition_ready(None,'merchant')
 
 def test_publish_requires_activation(monkeypatch):
-    p=SimpleNamespace(merchant_id='m',store_id='s',status='published')
+    p=SimpleNamespace(id='p',merchant_id='m',store_id='s',status='published')
     staff=SimpleNamespace(merchant_id='m')
     merchant=SimpleNamespace(id='m',status='active')
     store=SimpleNamespace(merchant_id='m',active=True)
     db=SimpleNamespace(get=lambda cls,key:merchant if key=='m' else store)
     monkeypatch.setattr(pilot,'can_reopen_program',lambda *a:p)
-    monkeypatch.setattr(readiness,'merchant_acquisition_ready',lambda *a:False)
+    monkeypatch.setattr(readiness,'acquisition_gate_enabled',lambda:True)
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda *a:{'receipt_review_ready':False})
     with pytest.raises(HTTPException) as exc:
         pilot.require_publishable_campaign(db,staff,None)
     assert exc.value.status_code==409
-    monkeypatch.setattr(readiness,'merchant_acquisition_ready',lambda *a:True)
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda *a:{'receipt_review_ready':True})
     pilot.require_publishable_campaign(db,staff,None)
 
 def test_skills_have_bilingual_versioned_direction():
@@ -52,6 +54,7 @@ from business import main as business_main
 from business.db import Base
 from business.models import Merchant, Store, Staff, Program, Membership, Promotion, Reward
 from business.models_v0612 import MerchantPilotEnrollment
+from business.models_v0726 import ProgramPilotEnrollment
 from business import campaign_gallery_v0624 as galleries
 from business import management_v0624 as management
 from business.ai_campaign_v067 import campaign_provider_input
@@ -84,9 +87,9 @@ def test_actual_discovery_and_join_require_all_activation_controls(lifecycle_db,
     assert business_main.discover(latitude=None,longitude=None,radius_km=10,db=db)==[]
     with pytest.raises(HTTPException):
         business_main.join_program(p.id,consumer_id='customer-a',db=db)
-    enrollment=MerchantPilotEnrollment(merchant_id=m.id,status='approved')
+    enrollment=ProgramPilotEnrollment(program_id=p.id,merchant_id=m.id,store_id=store.id,status='approved')
     db.add(enrollment);db.commit()
-    assert readiness.merchant_receipt_report(db,m.id)['receipt_review_ready']
+    assert readiness.merchant_receipt_report(db,m.id,p.id)['receipt_review_ready']
     assert business_main.discover(latitude=None,longitude=None,radius_km=10,db=db)[0]['program']['id']==p.id
     result=business_main.join_program(p.id,consumer_id='customer-a',db=db)
     assert result['membership_id']

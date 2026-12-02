@@ -1,4 +1,7 @@
 const ro={
+  "Campaign media":"Materiale de campanie",
+  "Pause carousel":"Pune caruselul în pauză",
+  "Play carousel":"Pornește caruselul",
   "Campaign pictures":"Fotografii campanie",
   "Previous picture":"Fotografia anterioară",
   "Next picture":"Fotografia următoare",
