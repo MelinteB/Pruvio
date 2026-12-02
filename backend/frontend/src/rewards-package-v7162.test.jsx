@@ -117,7 +117,7 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(screen.getByTitle('One-time voucher QR code')).toBeTruthy();
     expect(screen.getByText('FRESHCODE12')).toBeTruthy();
   });
-  it('warns before leaving and never submits without explicit confirmation',async()=>
+  it('warns before leaving and never submits without explicit confirmation',async()=>{
     setup();mount();
     expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
     const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
