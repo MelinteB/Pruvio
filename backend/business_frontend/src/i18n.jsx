@@ -546,6 +546,8 @@ const RO={
   "Edit criteria":"Editează criteriile",
   "Delete":"Șterge",
   "Delete location":"Șterge locația",
+  "Delete permanently":"Șterge definitiv",
+  "Permanently delete archived campaign \"{headline}\"? Customer loyalty history is retained. Media files are cleaned up later.":"Ștergi definitiv campania arhivată \"{headline}\"? Istoricul de fidelitate al clienților se păstrează. Fișierele media se curăță ulterior.",
 };
 
 function translate(language,key,values={}){

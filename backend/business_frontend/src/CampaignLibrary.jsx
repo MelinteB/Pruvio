@@ -63,7 +63,7 @@ function PreviewDialog({campaign,onClose}){
 
 export default function CampaignLibrary({
   campaigns=[],busy=false,canManage=true,onEdit,onCopy,onPublish,onUnpublish,
-  onReopen,onRepublish,onArchive,onRestore,onCreate,focusCampaignId='',onFocusHandled,
+  onReopen,onRepublish,onArchive,onRestore,onDelete,onCreate,focusCampaignId='',onFocusHandled,
 }){
   const {t,language}=useBusinessLanguage();
   const [filter,setFilter]=useState('unpublished');
@@ -169,6 +169,7 @@ export default function CampaignLibrary({
           {canManage&&p.effectiveStatus==='archived'&&<>
             <button type="button" className="is-primary" disabled={busy} onClick={()=>onRestore?.(p)}><FolderOpen size={16}/> {t('Restore draft')}</button>
             <button type="button" disabled={busy} onClick={()=>onCopy?.(p)}><Copy size={16}/> {t('Duplicate')}</button>
+            <button type="button" className="is-danger" disabled={busy} onClick={()=>onDelete?.(p)}><X size={16}/> {t('Delete permanently')}</button>
           </>}
         </div>
       </article>)}

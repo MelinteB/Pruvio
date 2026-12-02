@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.27',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.28',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -85,7 +85,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.27','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.28','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -94,10 +94,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.27'})
-        return {'status':'ready','version':'0.6.27'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.28'})
+        return {'status':'ready','version':'0.6.28'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.27'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.28'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
@@ -223,6 +223,7 @@ def publish_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
         'message':'Activate the program location before publishing.',
         'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
     if p.status not in ('draft','published'):raise HTTPException(409,'Use resume for paused programs.')
+    management.require_single_published_program_per_location(db,p)
     p.status='published';management.audit(db,staff,'program',p.id,'publish');db.commit()
     return program_json(p)
 
@@ -274,6 +275,7 @@ def resume_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Session
     if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
         'message':'Activate the program location before resuming this program.',
         'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
+    management.require_single_published_program_per_location(db,program)
     program.status='published';management.audit(db,staff,'program',program.id,'resume');db.commit();return program_json(program)
 
 @app.post('/v1/merchant/programs/{program_id}/duplicate',status_code=201)

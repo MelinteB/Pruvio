@@ -35,6 +35,24 @@ def require_management(db):
 def lock_merchant(db, merchant_id):
     db.scalar(select(Merchant).where(Merchant.id==merchant_id).with_for_update())
 
+def require_single_published_program_per_location(db, program):
+    """Allow one live loyalty offer per location; merchant lock serializes changes."""
+    active_id=db.scalar(select(Program.id).where(
+        Program.merchant_id==program.merchant_id,
+        Program.store_id==program.store_id,
+        Program.status=='published',
+        Program.id!=program.id,
+    ).limit(1))
+    if active_id:
+        raise HTTPException(409,detail={
+            'code':'ACTIVE_PROGRAM_EXISTS',
+            'message':'Only one active loyalty program is allowed per location. Pause the current program before publishing or resuming another.',
+            'location_id':program.store_id,
+            'active_program_id':active_id,
+            'blockers':[{'type':'program','view':'loyalty','program_id':active_id,
+                         'store_id':program.store_id,'action':'pause','count':1}],
+        })
+
 def archived(db, store):
     if not management_ready(db):return False
     row=db.get(ArchivedLocation,store.id)

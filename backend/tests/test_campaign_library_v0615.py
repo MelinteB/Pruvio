@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from business.db import Base
 from business.models import Merchant,Program,Promotion,Store
 from business import pilot_v05
+from business.campaign_gallery_v0624 import CampaignGallery
+from business.media_assets_v0725 import CampaignMediaAsset
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -31,7 +33,7 @@ def business():
                         stamps_required=5,min_purchase_minor=2500,reward_minor=1000,
                         currency='RON',status='published')
         db.add(program);db.commit()
-        staff=SimpleNamespace(merchant_id=merchant.id,role='owner')
+        staff=SimpleNamespace(id='test-owner',merchant_id=merchant.id,role='owner')
         yield db,program,staff,other.id
     engine.dispose()
 
@@ -104,6 +106,39 @@ def test_expired_published_campaign_can_be_archived_without_public_exposure(busi
     assert pilot_v05.archive_unpublished_promotion(created['id'],staff=staff,db=db)['status']=='archived'
 
 
+def test_campaign_delete_requires_archive_and_detaches_media_without_deleting_customer_history(business):
+    db,program,staff,_=business
+    created=pilot_v05.merchant_create_promo(proposal(program),staff=staff,db=db)
+    with pytest.raises(HTTPException) as err:
+        pilot_v05.delete_archived_promotion(created['id'],staff=staff,db=db)
+    assert err.value.status_code==409
+
+    key='campaigns/'+staff.merchant_id+'/sources/'+'a'*32+'.jpg'
+    db.add(CampaignGallery(promotion_id=created['id'],merchant_id=staff.merchant_id,assets_json='[]'))
+    db.add(CampaignMediaAsset(media_key=key,merchant_id=staff.merchant_id,
+                              asset_kind='source',promotion_id=created['id']))
+    db.commit()
+    pilot_v05.archive_unpublished_promotion(created['id'],staff=staff,db=db)
+    result=pilot_v05.delete_archived_promotion(created['id'],staff=staff,db=db)
+    assert result=={'deleted':True,'id':created['id'],'customer_history_retained':True}
+    assert db.get(Promotion,created['id']) is None
+    assert db.get(CampaignGallery,created['id']) is None
+    assert db.get(CampaignMediaAsset,key).promotion_id is None
+    assert db.get(Program,program.id) is not None
+
+
+def test_campaign_delete_is_tenant_scoped_and_archived_only(business):
+    db,program,staff,other_id=business
+    created=pilot_v05.merchant_create_promo(proposal(program),staff=staff,db=db)
+    with pytest.raises(HTTPException) as err:
+        pilot_v05.delete_archived_promotion(created['id'],staff=SimpleNamespace(role='owner',merchant_id=other_id),db=db)
+    assert err.value.status_code==404
+    pilot_v05.archive_unpublished_promotion(created['id'],staff=staff,db=db)
+    with pytest.raises(HTTPException) as err:
+        pilot_v05.delete_archived_promotion(created['id'],staff=SimpleNamespace(role='analyst',merchant_id=staff.merchant_id),db=db)
+    assert err.value.status_code==403
+
+
 def test_transitions_are_tenant_scoped_and_role_protected(business):
     db,program,staff,other_id=business
     created=pilot_v05.merchant_create_promo(proposal(program),staff=staff,db=db)
@@ -169,7 +204,7 @@ def test_new_release_versions_are_synchronized():
     script=(ROOT/'frontend/scripts/stamp-build.mjs').read_text()
     worker=(ROOT/'app/static/react-service-worker.js').read_text()
     business=(ROOT/'business/main.py').read_text()
-    assert 'RELEASE = "7.1.66"' in reliability
-    assert "version:'7.1.66'" in script
-    assert 'pruvs-shell-v7.1.66' in worker
-    assert "version='0.6.22'" in business
+    assert 'RELEASE = "7.1.74"' in reliability
+    assert 'readCoreRelease()' in script
+    assert 'pruvs-shell-v7.1.74' in worker
+    assert "version='0.6.28'" in business

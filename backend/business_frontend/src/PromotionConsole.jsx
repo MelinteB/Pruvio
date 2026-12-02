@@ -335,6 +335,14 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
   function restoreCampaign(p){
     manage('restore',p,null,'Archived campaign restored as a private draft.');
   }
+  function deleteCampaign(p){
+    if(!window.confirm(t('Permanently delete archived campaign "{headline}"? Customer loyalty history is retained. Media files are cleaned up later.',{headline:p.headline})))return;
+    submit(async()=>{
+      await call('/v1/merchant/promotions/'+p.id,token,{},'DELETE');
+      setNotice('Campaign permanently deleted. Customer loyalty history is retained.');
+      await refresh();
+    });
+  }
   useEffect(()=>{refresh();},[token,mode]);
   async function submit(fn){
     setBusy(true);setError('');setNotice('');
@@ -544,7 +552,8 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
         onRepublish={canManage?republishCampaign:undefined}
         onReopen={canManage?reopenForEditing:undefined}
         onArchive={canManage?archiveCampaign:undefined}
-        onRestore={canManage?restoreCampaign:undefined}/>}
+        onRestore={canManage?restoreCampaign:undefined}
+        onDelete={canManage?deleteCampaign:undefined}/>}
     </>:<>
       <p className="helper">After a completed sale, issue a one-time purchase code. Give it to the customer, who must select an owned receipt in Pruvs. The claim still requires your approval before any stamps are credited. This pilot does not verify the fiscal transaction with a POS.</p>
       <form className="promo-form" onSubmit={e=>{e.preventDefault();submit(async()=>{const value=Math.round(Number(amount)*100);if(!Number.isSafeInteger(value)||value<=0)throw new Error('Enter a valid amount.');const result=await call('/v1/merchant/pilot/purchases/issue',token,{program_id:programId,amount_minor:value});setCode({...result,program_id:programId});setNotice('Code created for completed checkout. It expires after 30 minutes.')})}}>

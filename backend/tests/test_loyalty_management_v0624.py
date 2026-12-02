@@ -110,6 +110,25 @@ def test_duplicate_program_is_idempotent_and_audited(lifecycle_db):
     assert first['id']==second['id'] and first['status']=='draft'
     assert db.scalar(select(management.ManagementAudit).where(management.ManagementAudit.object_id==first['id'])).action=='duplicate'
 
+def test_only_one_published_loyalty_program_per_location(lifecycle_db):
+    db,m,staff,store,existing=lifecycle_db
+    second=Program(merchant_id=m.id,store_id=store.id,title='Lunch visits',stamps_required=4,
+                   reward_minor=1500,status='draft')
+    db.add(second);db.commit()
+    with pytest.raises(HTTPException) as err:
+        business_main.publish_program(second.id,staff=staff,db=db)
+    assert err.value.status_code==409
+    assert err.value.detail['code']=='ACTIVE_PROGRAM_EXISTS'
+    assert err.value.detail['active_program_id']==existing.id
+    assert second.status=='draft'
+
+    existing.status='paused';db.commit()
+    assert business_main.publish_program(second.id,staff=staff,db=db)['status']=='published'
+    with pytest.raises(HTTPException) as err:
+        business_main.resume_program(existing.id,staff=staff,db=db)
+    assert err.value.status_code==409
+    assert existing.status=='paused'
+
 def test_gallery_roundtrip_order_and_cross_tenant_rejection(lifecycle_db,monkeypatch):
     db,m,staff,store,p=lifecycle_db
     promo=Promotion(merchant_id=m.id,program_id=p.id,headline='Coffee reward',message='Enjoy another visit.')

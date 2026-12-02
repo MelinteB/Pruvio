@@ -371,6 +371,44 @@ def restore_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_act
     return promo_json(promotion,db,include_media_keys=True)
 
 
+@router.delete('/v1/merchant/promotions/{promotion_id}')
+def delete_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Permanently remove archived creative so empty programs/locations can be retired.
+
+    Customer records are attached to the loyalty program, not the campaign. They
+    are deliberately retained and still block deletion of that program.
+    """
+    campaign_schema_ready(db)
+    can_manage(staff)
+    promotion=owned_campaign(db,staff,promotion_id)
+    if promotion.status!='archived':
+        raise HTTPException(409,'Archive the campaign before permanently deleting it.')
+
+    # Remove the gallery FK row and detach durable media registry records. The
+    # external objects are left for the existing age-gated orphan cleanup job.
+    from .campaign_gallery_v0624 import CampaignGallery, gallery_ready
+    if gallery_ready(db):
+        gallery=db.get(CampaignGallery,promotion.id)
+        if gallery:
+            if gallery.merchant_id!=staff.merchant_id:
+                raise HTTPException(409,'Campaign gallery ownership mismatch; deletion was stopped.')
+            db.delete(gallery)
+    from .media_assets_v0725 import CampaignMediaAsset, media_registry_ready
+    if media_registry_ready(db):
+        assets=db.scalars(select(CampaignMediaAsset).where(
+            CampaignMediaAsset.promotion_id==promotion.id,
+        ).with_for_update()).all()
+        for asset in assets:
+            if asset.merchant_id!=staff.merchant_id:
+                raise HTTPException(409,'Campaign media ownership mismatch; deletion was stopped.')
+            asset.promotion_id=None
+    from .management_v0624 import audit
+    audit(db,staff,'campaign',promotion.id,'delete')
+    db.delete(promotion)
+    db.commit()
+    return {'deleted':True,'id':promotion_id,'customer_history_retained':True}
+
+
 @router.get('/v1/promotions')
 def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db)):
     campaign_schema_ready(db)
