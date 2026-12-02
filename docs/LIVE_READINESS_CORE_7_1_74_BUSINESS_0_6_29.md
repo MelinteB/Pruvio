@@ -15,7 +15,11 @@ The candidate source reports Core `7.1.74` and Business `0.6.29`. Render's
 latest staging build failed in `tests/test_stage_schema_v066.py`: its expected
 schema map did not include `campaign_ai_widgets`, which the new readiness code
 now reports. The test expectations were updated and the exact Render build
-test set plus the campaign widget tests pass locally (15 passed).
+test set plus the campaign widget tests pass locally (24 passed).
+
+The Render staging branch name still ends in Business `0.6.27`, while the
+candidate source reports `0.6.29`. Align the release branch/service label
+before recording final artifact identity.
 
 The failed build never reached the staging start command. The new additive
 Business migration `b18_0727_campaign_widgets_ai_profiles.sql` has therefore
