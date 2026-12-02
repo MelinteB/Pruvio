@@ -118,6 +118,10 @@ def merchant_evidence(claim_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     if not claim:raise HTTPException(404,'Receipt claim not found')
     from .pilot_v12 import require_code_unlock
     require_code_unlock(db,claim,staff)
+    return _evidence_response(claim,staff,db,action='view')
+
+def _evidence_response(claim,staff,db,*,action):
+    claim_id=claim.id
     ev=db.get(ReceiptEvidence,claim_id)
     if not ev or ev.merchant_id!=staff.merchant_id:raise HTTPException(404,'No consented receipt preview available')
     if claim.status!='pending':raise HTTPException(409,'Receipt preview is available only while review is pending')
@@ -125,7 +129,7 @@ def merchant_evidence(claim_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
         raise HTTPException(410,'Receipt preview has expired')
     # Only authenticated staff belonging to this merchant can inspect the snapshot.
     db.add(ReceiptEvidenceAccess(claim_id=claim.id,staff_id=staff.id,
-                 merchant_id=staff.merchant_id,action='view'))
+                 merchant_id=staff.merchant_id,action=action))
     db.commit()
     program=db.get(Program,claim.program_id)
     store=db.get(Store,program.store_id) if program else None
@@ -148,7 +152,7 @@ def my_pilot_claims(consumer_id:str=Depends(customer_actor),db:Session=Depends(g
              'rejection_reason':(db.get(ReceiptEvidence,c.id).rejection_reason if c.status=='rejected' and db.get(ReceiptEvidence,c.id) else '')} for c in rows]
 
 
-def approval_guard(db,claim,staff):
+def approval_guard(db,claim,staff,*,package_review=False):
     """Called from existing approval/rejection paths; no review bypass via old API."""
     if claim.source_system!='pruvs':
         return
@@ -156,7 +160,7 @@ def approval_guard(db,claim,staff):
     # Every v0.6 claim requires review even while legacy v0.5 claims remain
     # supported during the independent deployment sequence.
     from .pilot_enrollment_v0612 import db_mode_enabled
-    require_all=(db_mode_enabled() or
+    require_all=(package_review or db_mode_enabled() or
                  os.getenv('PRUVS_BUSINESS_V06_REQUIRE_EVIDENCE','false').lower()=='true')
     if ev is None and not require_all:
         # Preserve historic v0.5 claims without evidence, but never interpret
@@ -172,10 +176,14 @@ def approval_guard(db,claim,staff):
     review=db.scalar(select(ReceiptEvidenceAccess).where(
                ReceiptEvidenceAccess.claim_id==claim.id,
                ReceiptEvidenceAccess.staff_id==staff.id,
-               ReceiptEvidenceAccess.action=='view')
+               ReceiptEvidenceAccess.action.in_(('view','package_view') if package_review else ('view',)))
                .order_by(ReceiptEvidenceAccess.at.desc()).limit(1))
     if not review or aware(review.at)<utcnow()-timedelta(minutes=15):
         raise HTTPException(409,'Open and review the receipt before approving or rejecting')
+    if package_review and review.action=='package_view':
+        db.add(ReceiptEvidenceAccess(claim_id=claim.id,staff_id=staff.id,
+                 merchant_id=staff.merchant_id,action='decision'))
+        return
     # A rotated customer code invalidates earlier review authorization.
     # An old view must not be reused after issuing/unlocking a fresh QR.
     from .pilot_v12 import require_code_unlock

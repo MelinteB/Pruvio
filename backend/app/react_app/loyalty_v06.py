@@ -211,6 +211,13 @@ def customer_code_v12_eligibility(case_id:int,program_id:str=Query(...,min_lengt
 
 @router.post('/receipts/{case_id}/customer-code-v12',status_code=201)
 def customer_code_v12(case_id:int,payload:CustomerCodeRequest,identity=Depends(current),db=Depends(get_db)):
+    return _submit_customer_receipt(case_id,payload,identity,db,with_code=True)
+
+@router.post('/receipts/{case_id}/submit-to-campaign',status_code=201)
+def submit_to_campaign(case_id:int,payload:CustomerCodeRequest,identity=Depends(current),db=Depends(get_db)):
+    return _submit_customer_receipt(case_id,payload,identity,db,with_code=False)
+
+def _submit_customer_receipt(case_id,payload,identity,db,*,with_code):
     pilot_ready(identity[0].id)
     if os.getenv('PRUVS_LOYALTY_CUSTOMER_CODES_V12_ENABLED','false').lower()!='true':
         raise HTTPException(503,'Customer receipt codes pilot is not enabled')
@@ -253,15 +260,17 @@ def customer_code_v12(case_id:int,payload:CustomerCodeRequest,identity=Depends(c
     digest=hashlib.sha256(image).hexdigest()
     _,secret=config()
     proof=signed_proof(secret,uid,case_id,store_id,amount,currency,digest,label,date,receipt_location(payload))
-    # The 96-bit random code is returned once to the authenticated customer.
-    # Business sees only its digest, never the plaintext code via Core's bridge.
+    body={'program_id':program_id,'receipt_proof':proof,
+          'evidence':{'consent':True,'merchant_label':label,'receipt_date':date,
+                      'image_base64':base64.b64encode(image).decode('ascii')}}
+    if not with_code:
+        result=call_business('/v1/customer/pilot/claims/submit',method='POST',user_id=uid,body=body)
+        return {'claim_id':result['claim_id'],'status':'pending',
+                'message':'Receipt submitted. The merchant will review the complete package before issuing your voucher.'}
+    # Compatibility for older clients; the current UI submits without a receipt QR.
     code=secrets.token_hex(12).upper()
-    result=call_business('/v1/customer/pilot/claims/v12/customer-code',method='POST',user_id=uid,
-                body={'program_id':program_id,
-                      'code_hash':hashlib.sha256(('v12:'+code).encode('ascii')).hexdigest(),
-                      'receipt_proof':proof,
-                      'evidence':{'consent':True,'merchant_label':label,'receipt_date':date,
-                                  'image_base64':base64.b64encode(image).decode('ascii')}})
+    body['code_hash']=hashlib.sha256(('v12:'+code).encode('ascii')).hexdigest()
+    result=call_business('/v1/customer/pilot/claims/v12/customer-code',method='POST',user_id=uid,body=body)
     return {'display_code':'PRV-'+'-'.join(code[i:i+4] for i in range(0,len(code),4)),
             'expires_at':result['expires_at'],'status':'pending',
             'claim_id':result['claim_id'],

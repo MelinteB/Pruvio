@@ -55,10 +55,10 @@ describe('Customer receipt verification v7.1.54',()=>{
     mount();
     expect(await screen.findByText('Coffee Club')).toBeTruthy();
     const campaign=within(screen.getByRole('region',{name:'Receipts for Coffee Club'}));
-    expect(campaign.getByText(/QR creation is unavailable/)).toBeTruthy();
+    expect(campaign.getByText(/Receipt submission is unavailable/)).toBeTruthy();
     expect(campaign.queryByRole('button',{name:/Earn a stamp|verification QR/})).toBeNull();
   });
-  it('shows a pending receipt and offers QR replacement instead of a fresh submission',async()=>{
+  it('shows pending receipts without requiring or offering another verification QR',async()=>{
     configure(()=>[{
       claim_id:'claim1',receipt_ref:receipt,program_id:program,
       status:'pending',amount_minor:3950,
@@ -67,8 +67,8 @@ describe('Customer receipt verification v7.1.54',()=>{
     const campaign=within(await screen.findByRole('region',{name:'Receipts for Coffee Club'}));
     expect(campaign.getByText('Awaiting package review')).toBeTruthy();
     expect(campaign.getByRole('link',{name:'View saved receipt'}).getAttribute('href')).toBe('/receipt/9');
-    expect(campaign.getByText(/invalidates the previous code/)).toBeTruthy();
-    expect(campaign.getByRole('button',{name:'Create new verification QR'})).toBeTruthy();
+    expect(campaign.queryByText(/invalidates the previous code/)).toBeNull();
+    expect(campaign.queryByRole('button',{name:'Create new verification QR'})).toBeNull();
     expect(campaign.queryByRole('button',{name:'Earn a stamp'})).toBeNull();
   });
 });

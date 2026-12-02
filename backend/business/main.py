@@ -379,7 +379,9 @@ def approve_claim(claim_id:str,staff:Staff=Depends(merchant_actor),db:Session=De
     # Keep the legacy single-claim route for older receipt pilots only.
     from .models_v12 import CustomerClaimCode
     from sqlalchemy import inspect
-    if inspect(db.get_bind()).has_table(CustomerClaimCode.__tablename__) and db.get(CustomerClaimCode,c.id):
+    from .models_v06 import ReceiptEvidence
+    if ((c.source_system=='pruvs' and db.get(ReceiptEvidence,c.id)) or
+            (inspect(db.get_bind()).has_table(CustomerClaimCode.__tablename__) and db.get(CustomerClaimCode,c.id))):
         raise HTTPException(409,'This receipt belongs to a package. Review all required receipts and approve the package together.')
     approval_guard(db,c,staff)
     p=owned(db,Program,c.program_id,staff.merchant_id)

@@ -1,5 +1,5 @@
-"""Customer-issued receipt verification codes (v1.2, staging pilot only).
-Merchant must inspect consented image; code lookup does not credit stamps.
+"""Direct customer-consented receipt submissions, plus legacy receipt codes.
+Only merchant approval of a reviewed complete package can award a voucher.
 """
 import hashlib
 import os
@@ -28,11 +28,13 @@ def ready():
 from .pilot_enrollment_v0612 import program_pilot_allowed
 from .pilot_readiness_v069 import merchant_receipt_report
 
-class CustomerClaimIn(BaseModel):
+class CustomerReceiptIn(BaseModel):
     program_id:str=Field(min_length=36,max_length=36)
-    code_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
     receipt_proof:str=Field(min_length=60,max_length=4096)
     evidence:EvidenceIn
+
+class CustomerClaimIn(CustomerReceiptIn):
+    code_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
 
 class CodeLookup(BaseModel):
     code:str=Field(min_length=24,max_length=40)
@@ -69,6 +71,13 @@ def eligible(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=D
 
 @router.post('/v1/customer/pilot/claims/v12/customer-code',status_code=201)
 def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
+    return _submit_customer_receipt(payload,consumer_id,db,with_code=True)
+
+@router.post('/v1/customer/pilot/claims/submit',status_code=201)
+def submit_customer_receipt(payload:CustomerReceiptIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
+    return _submit_customer_receipt(payload,consumer_id,db,with_code=False)
+
+def _submit_customer_receipt(payload,consumer_id,db,*,with_code):
     ready()
     p=db.get(Program,payload.program_id)
     if not p or p.status!='published' or not program_pilot_allowed(db,p) or not merchant_receipt_report(db,p.merchant_id,p.id)['receipt_review_ready']:
@@ -107,6 +116,8 @@ def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(custome
             or evidence.image_sha256!=sha or evidence.merchant_label!=label
             or evidence.receipt_date!=payload.evidence.receipt_date):
             raise HTTPException(409,'Pending receipt evidence has changed; contact the merchant instead of reissuing a code')
+        if not with_code:
+            return {'claim_id':existing.id,'status':'pending','already_submitted':True}
         code=db.get(CustomerClaimCode,existing.id)
         if not code:raise HTTPException(409,'Use the existing merchant receipt verification flow')
         code.code_hash=payload.code_hash;code.expires_at=expiry
@@ -134,12 +145,13 @@ def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(custome
         db.add(claim);db.flush()
         db.add(ReceiptEvidence(claim_id=claim.id,merchant_id=p.merchant_id,
           merchant_label=label,receipt_date=payload.evidence.receipt_date,image_jpeg=img,image_sha256=sha))
-        db.add(CustomerClaimCode(claim_id=claim.id,merchant_id=p.merchant_id,
-          code_hash=payload.code_hash,expires_at=expiry))
+        if with_code:
+            db.add(CustomerClaimCode(claim_id=claim.id,merchant_id=p.merchant_id,
+              code_hash=payload.code_hash,expires_at=expiry))
         db.commit()
     except IntegrityError:
         db.rollback();raise HTTPException(409,'Receipt already claimed or code conflict') from None
-    return {'claim_id':claim.id,'status':'pending','expires_at':expiry.isoformat()}
+    return {'claim_id':claim.id,'status':'pending',**({'expires_at':expiry.isoformat()} if with_code else {})}
 
 @router.post('/v1/merchant/claims/customer-code-v12/lookup')
 def lookup_customer_code(body:CodeLookup,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):

@@ -87,6 +87,7 @@ def signed_receipts(context, monkeypatch):
     db, merchant, staff, program, member = context
     monkeypatch.setenv('PRUVS_BUSINESS_RECEIPT_PILOT_ENABLED', 'true')
     monkeypatch.setenv('PRUVS_BUSINESS_CUSTOMER_CODES_V12_ENABLED', 'true')
+    monkeypatch.setenv('PRUVS_BUSINESS_V06_REQUIRE_EVIDENCE', 'true')
     monkeypatch.setenv('PRUVS_BUSINESS_PILOT_DB_ENROLLMENT_ENABLED', 'false')
     monkeypatch.setenv('PRUVS_BUSINESS_V06_PILOT_MERCHANT_IDS', merchant.id)
     secret = pilot_v12.get_settings().pruvs_bridge_secret
@@ -162,9 +163,9 @@ def test_stale_receipt_link_cannot_use_unavailable_program_location(
         store.merchant_id = foreign_merchant.id
     db.commit()
 
-    with pytest.raises(HTTPException) as eligibility:
-        pilot_v12.eligible(program.id, consumer_id=member.consumer_id, db=db)
-    assert eligibility.value.status_code == 409
+    eligibility=pilot_v12.eligible(program.id,consumer_id=member.consumer_id,db=db)
+    assert eligibility['eligible'] is False
+    assert eligibility['reason']=='location_unavailable'
     with pytest.raises(HTTPException) as submission:
         pilot_v12.create_customer_code(payload, consumer_id=member.consumer_id, db=db)
     assert submission.value.status_code == 409
@@ -308,4 +309,103 @@ def test_customer_and_merchant_interfaces_expose_package_flow():
     assert 'confirm_forfeit:true' in customer
     assert 'CustomerReceiptCode' in customer
     assert 'Approve entire package' in business
-    assert '/v1/merchant/claims/packages/approve' in business
+    assert "'/v1/merchant/claims/packages/'+action" in business
+
+
+def test_direct_receipts_need_no_qr_and_issue_only_one_voucher_after_complete_review(context,signed_receipts):
+    db,merchant,staff,program,member=context
+    ids=[]
+    for number in range(3):
+        _,old_payload=signed_receipts(number+100)
+        submission=pilot_v12.CustomerReceiptIn.model_validate(old_payload.model_dump())
+        result=pilot_v12.submit_customer_receipt(submission,consumer_id=member.consumer_id,db=db)
+        ids.append(result['claim_id'])
+        assert 'display_code' not in result
+        packet=packages.receipt_packages(staff=staff,db=db)[0]
+        assert packet['ready_for_review'] is (number==2)
+        assert not packet['ready_to_approve']
+        assert db.scalars(select(Reward)).all()==[]
+    assert db.scalars(select(CustomerClaimCode)).all()==[]
+    payload=packages.PackageApproval(program_id=program.id,consumer_id=member.consumer_id,claim_ids=ids)
+    with pytest.raises(HTTPException):packages.approve_receipt_package(payload,staff=staff,db=db)
+    db.rollback()
+    with pytest.raises(HTTPException):business_main.approve_claim(ids[0],staff=staff,db=db)
+    db.rollback()
+    for claim_id in ids:
+        response=packages.review_package_receipt(claim_id,payload,staff=staff,db=db)
+        assert response.headers['cache-control']=='no-store'
+    assert packages.receipt_packages(staff=staff,db=db)[0]['ready_to_approve']
+    result=packages.approve_receipt_package(payload,staff=staff,db=db)
+    assert result['reward_awarded'] and result['approved_receipts']==3
+    rewards=db.scalars(select(Reward)).all()
+    assert len(rewards)==1
+    voucher=business_main.reserve_reward(rewards[0].id,consumer_id=member.consumer_id,db=db)
+    assert voucher['code']
+    with pytest.raises(HTTPException):packages.approve_receipt_package(payload,staff=staff,db=db)
+    db.rollback()
+    assert len(db.scalars(select(Reward)).all())==1
+
+
+def test_old_pending_receipts_can_be_reviewed_without_reissuing_or_unlocking_qr(context):
+    db,merchant,staff,program,member=context
+    claims=insert_receipts(db,merchant,staff,program)
+    for claim in claims:
+        code=db.get(CustomerClaimCode,claim.id)
+        code.unlocked_at=None;code.unlocked_by_staff=None;code.expires_at=utcnow()-timedelta(days=1)
+    db.commit()
+    payload=packages.PackageApproval(program_id=program.id,consumer_id=member.consumer_id,claim_ids=[c.id for c in claims])
+    for claim in claims:packages.review_package_receipt(claim.id,payload,staff=staff,db=db)
+    result=packages.approve_receipt_package(payload,staff=staff,db=db)
+    assert result['reward_awarded']
+    assert all(db.get(CustomerClaimCode,c.id).unlocked_at is None for c in claims)
+
+
+def test_incomplete_or_foreign_receipt_package_cannot_expose_an_image(context):
+    db,merchant,staff,program,member=context
+    claims=insert_receipts(db,merchant,staff,program,count=2)
+    payload=packages.PackageApproval(program_id=program.id,consumer_id=member.consumer_id,claim_ids=[c.id for c in claims])
+    with pytest.raises(HTTPException) as error:packages.review_package_receipt(claims[0].id,payload,staff=staff,db=db)
+    assert error.value.status_code==409
+    foreign=Staff(id='foreign-staff',merchant_id='another-merchant',email='other@example.test',role='owner',password_hash='x')
+    with pytest.raises(HTTPException) as error:packages.review_package_receipt(claims[0].id,payload,staff=foreign,db=db)
+    assert error.value.status_code==404
+
+
+def test_package_rejection_does_not_issue_reward_and_shares_reason(context):
+    db,merchant,staff,program,member=context
+    claims=insert_receipts(db,merchant,staff,program)
+    payload=packages.PackageRejection(program_id=program.id,consumer_id=member.consumer_id,
+        claim_ids=[c.id for c in claims],reason='Receipt merchant does not match this location')
+    for claim in claims:packages.review_package_receipt(claim.id,payload,staff=staff,db=db)
+    result=packages.reject_receipt_package(payload,staff=staff,db=db)
+    assert result['reward_awarded'] is False
+    assert db.scalars(select(Reward)).all()==[]
+    assert all(db.get(ReceiptClaim,c.id).status=='rejected' for c in claims)
+    assert all(db.get(ReceiptEvidence,c.id).rejection_reason==payload.reason for c in claims)
+
+
+def test_core_direct_submission_sends_signed_receipt_without_creating_a_receipt_qr(monkeypatch):
+    from types import SimpleNamespace
+    from app.react_app import loyalty_v06 as core
+    monkeypatch.setattr(core,'pilot_ready',lambda *args,**kwargs:None)
+    monkeypatch.setenv('PRUVS_LOYALTY_CUSTOMER_CODES_V12_ENABLED','true')
+    monkeypatch.setattr(core.receipts,'get_receipt_view',lambda *args,**kwargs:{'currency':'RON','receipt_total':'25.00','merchant_name':'Cafe','receipt_date':'2026-12-02'})
+    monkeypatch.setattr(core,'original_photo',lambda *args:b'original')
+    monkeypatch.setattr(core,'image_to_jpeg',lambda raw:b'consented-image')
+    monkeypatch.setattr(core,'config',lambda:('https://business.example.test','local-test-bridge-secret-'*3))
+    calls=[]
+    def bridge(path,**kwargs):
+        calls.append((path,kwargs))
+        if 'receipt-eligibility' in path:return {'eligible':True,'currency':'RON','min_purchase_minor':100,'store_id':'store-1'}
+        return {'claim_id':'submitted-claim','status':'pending'}
+    monkeypatch.setattr(core,'call_business',bridge)
+    case=SimpleNamespace(user_id=99,status='completed')
+    result=core.submit_to_campaign(12,core.CustomerCodeRequest(program_id='12345678-1234-4234-9234-1234567890ab',share_consent=True),identity=(SimpleNamespace(id=99),),db=SimpleNamespace(get=lambda *args:case))
+    assert result['status']=='pending' and result['claim_id']=='submitted-claim'
+    assert 'display_code' not in result
+    path,request=calls[-1]
+    assert path=='/v1/customer/pilot/claims/submit'
+    assert request['user_id']==99
+    assert 'code_hash' not in request['body']
+    assert request['body']['receipt_proof']
+    assert request['body']['evidence']['consent'] is True
