@@ -35,6 +35,10 @@ describe('Verification dialog reuses the already scanned receipt',()=>{
     getLocalReceipt.mockResolvedValue({blob,filename:'original.jpg'});
     open();
     await screen.findByText('This receipt meets the selected program conditions.');
+    expect(request).toHaveBeenCalledWith(
+      '/loyalty/receipts/42/customer-code-v12/eligibility?program_id='+programs[0].program.id,
+      {method:'GET'},
+    );
     fireEvent.click(screen.getByRole('checkbox'));
     expect(screen.getByRole('button',{name:'Create verification QR'}).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button',{name:'Create verification QR'}));

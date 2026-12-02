@@ -74,6 +74,9 @@ the new AI profile/widget tables as ready.
 - Receipt consent, eligibility, merchant approval, stamp credit, reward unlock,
   QR verification, completed sale, single-use redemption and rejoin behavior
   all match the same user, location, program and campaign.
+- Confirm the receipt-verification eligibility request uses the authenticated
+  `/api/v1/loyalty/...` route; a missing `/loyalty` prefix previously returned
+  the frontend fallback message instead of eligibility.
 - Archive/delete remains blocked while records depend on the item, with a
   direct link to the precise blocking record. Once dependencies are retired,
   deletion completes without removing audit or financial history.
@@ -111,6 +114,11 @@ python -m pytest -q tests/test_combined_platform_routes.py \
   tests/test_stage_schema_v066.py \
   tests/test_campaign_ai_widgets_v0727.py
 24 passed
+```
+
+```text
+npm test -- customer-receipt-reuse-v7159.test.jsx
+4 passed
 ```
 
 No production deployment, production database query, migration, or secret

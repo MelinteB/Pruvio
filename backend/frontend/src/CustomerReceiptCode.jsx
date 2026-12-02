@@ -57,7 +57,7 @@ export default function CustomerReceiptCode({
   useEffect(()=>{
     if(!open||!chosen){setEligibility(null);return;}
     let active=true;setCheckingEligibility(true);setEligibility(null);
-    request(`/receipts/${encodeURIComponent(caseId)}/customer-code-v12/eligibility?program_id=${encodeURIComponent(chosen)}`,{method:'GET'})
+    request(`/loyalty/receipts/${encodeURIComponent(caseId)}/customer-code-v12/eligibility?program_id=${encodeURIComponent(chosen)}`,{method:'GET'})
       .then(data=>{if(active)setEligibility(data);})
       .catch(ex=>{if(active)setEligibility({eligible:false,reason:'eligibility_unavailable',message:ex.message||'Unable to check this campaign yet.'});})
       .finally(()=>{if(active)setCheckingEligibility(false);});
