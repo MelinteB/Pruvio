@@ -102,7 +102,22 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(screen.getByTitle('One-time voucher QR code')).toBeTruthy();
     expect(screen.getByText('VOUCHER123')).toBeTruthy();
   });
-  it('warns before leaving and never submits without explicit confirmation',async()=>{
+  it('lets the customer renew an expired voucher instead of reopening its stale code',async()=>{
+    setup({rewards:[{id:'expired-voucher',program_id:id,status:'reserved',code:'STALECODE12',
+      reserved_until:new Date(Date.now()-1000).toISOString()}]});mount();
+    expect(await screen.findByText('Voucher expired')).toBeTruthy();
+    expect(screen.getByText(/This voucher expired/)).toBeTruthy();
+    expect(screen.queryByText('STALECODE12')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Open voucher'})).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    send.mockResolvedValue({reward_id:'expired-voucher',code:'FRESHCODE12',
+      expires_at:new Date(Date.now()+600000).toISOString()});
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Generate new checkout QR'})));
+    expect(send).toHaveBeenCalledWith('/loyalty/rewards/expired-voucher/reserve');
+    expect(screen.getByTitle('One-time voucher QR code')).toBeTruthy();
+    expect(screen.getByText('FRESHCODE12')).toBeTruthy();
+  });
+  it('warns before leaving and never submits without explicit confirmation',async()=>
     setup();mount();
     expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
     const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);

@@ -401,6 +401,7 @@ Object.assign(ro, {
  'more verified receipts to unlock your reward.':'bonuri verificate pentru a debloca recompensa.',
  'You reached the purchase goal. Check Available rewards below.':'Ai atins obiectivul de cumpărături. Verifică recompensele disponibile mai jos.',
  'Ready to use':'Pregătită pentru utilizare','Voucher active':'Voucher activ','Redeemed':'Utilizată','Forfeited':'Pierdută',
+ 'Voucher expired':'Voucher expirat','This voucher expired. Generate a fresh checkout QR before paying.':'Acest voucher a expirat. Generează un cod QR nou înainte de plată.','Generate new checkout QR':'Generează un cod QR nou',
  'Your loyalty reward':'Recompensa ta de fidelitate','Reward unlocked':'Recompensă deblocată',
  'Show the checkout QR to the merchant before you pay.':'Arată comerciantului codul QR înainte să plătești.',
  'Present this voucher before it expires; the merchant confirms it after the sale.':'Prezintă voucherul înainte să expire; comerciantul îl confirmă după vânzare.',

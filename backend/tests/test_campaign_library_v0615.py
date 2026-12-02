@@ -204,7 +204,7 @@ def test_new_release_versions_are_synchronized():
     script=(ROOT/'frontend/scripts/stamp-build.mjs').read_text()
     worker=(ROOT/'app/static/react-service-worker.js').read_text()
     business=(ROOT/'business/main.py').read_text()
-    assert 'RELEASE = "7.1.74"' in reliability
+    assert 'RELEASE = "7.1.75"' in reliability
     assert 'readCoreRelease()' in script
-    assert 'pruvs-shell-v7.1.74' in worker
+    assert 'pruvs-shell-v7.1.75' in worker
     assert "version='0.6.29'" in business

@@ -45,7 +45,7 @@ def test_business_release_is_independent_of_core():
     core = (ROOT / 'app/reliability.py').read_text(encoding='utf-8')
     assert "version='0.6.29'" in api
     assert 'Pruvs Business · v0.6.29' in ui
-    assert 'RELEASE = "7.1.74"' in core
+    assert 'RELEASE = "7.1.75"' in core
 
 
 def test_campaign_library_is_contained_on_phone_widths():
