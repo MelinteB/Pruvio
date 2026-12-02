@@ -25,9 +25,11 @@ the new AI profile/widget tables as ready.
 
 ## Staging gates
 
-1. Commit and push the schema-test correction to the staging branch. Render has
-   auto-deploy disabled for this service, so trigger a manual staging deploy
-   only after reviewing the pushed SHA.
+1. The schema-test correction is pushed to the staging branch at `6528cf0`,
+   followed by this readiness document. Render auto-deploy is disabled for
+   this service. The next step is a manual staging deploy after reviewing the
+   commit and confirming the staging-only migration credential is available
+   if the Business app role lacks DDL permission.
 2. Confirm the deploy becomes `live` on the expected commit. Check `/health`,
    `/api/v1/release`, `/business/health`, and `/business/ready`; require the
    expected versions and `ready` status.
@@ -104,7 +106,7 @@ the new AI profile/widget tables as ready.
 python -m pytest -q tests/test_combined_platform_routes.py \
   tests/test_stage_schema_v066.py \
   tests/test_campaign_ai_widgets_v0727.py
-15 passed
+24 passed
 ```
 
 No production deployment, production database query, migration, or secret
