@@ -175,7 +175,7 @@ class GalleryStoryIn(BaseModel):
     message:str=Field(min_length=10,max_length=500)
     cta:str=Field(min_length=2,max_length=42)
     watermark_text:str=Field(default='Pruvs Business',min_length=1,max_length=70)
-    motion_storyboard:str=Field(default='',max_length=400)
+    motion_storyboard:str=Field(min_length=5,max_length=400)
     format:str=Field(default='mp4',pattern='^(gif|mp4)$')
 
 
@@ -185,6 +185,10 @@ class WebsiteCandidatesIn(BaseModel):
 
 class WebsiteImageImportIn(WebsiteCandidatesIn):
     image_url:str=Field(min_length=8,max_length=1000)
+
+
+class WebsiteImagesImportIn(WebsiteCandidatesIn):
+    image_urls:list[str]=Field(min_length=1,max_length=5)
 
 
 class _ImageLinks(HTMLParser):
@@ -298,24 +302,65 @@ def import_website_image(payload:WebsiteImageImportIn,staff:Staff=Depends(mercha
     return put(client,cfg,key,buffer.getvalue(),'image/jpeg')
 
 
+@router.post('/v1/merchant/promotions/media/import-website-images')
+def import_website_images(payload:WebsiteImagesImportIn,staff:Staff=Depends(merchant_actor),
+                          db:Session=Depends(get_db)):
+    """Import up to five merchant-selected photos in one request."""
+    require_manager(staff)
+    if len(set(payload.image_urls))!=len(payload.image_urls):
+        raise HTTPException(422,'Choose each website photo only once')
+    candidates={item['url'] for item in _website_candidates(payload.website_url)[1]}
+    if any(url not in candidates for url in payload.image_urls):
+        raise HTTPException(422,'Choose only photos found on the restaurant website')
+    from .media_assets_v0725 import media_registry_ready,register_media
+    if not media_registry_ready(db):
+        raise HTTPException(503,'Campaign media registry is not ready. Apply the reviewed additive migration.')
+    client,cfg=storage();assets=[]
+    for image_url in payload.image_urls:
+        raw,content_type,_=_fetch_public_https(
+            image_url,allowed_types=('image/jpeg','image/png','image/webp'),max_bytes=MAX_FILE_BYTES)
+        try:
+            picture=Image.open(io.BytesIO(raw))
+            if picture.format not in ('JPEG','PNG','WEBP'):raise ValueError('Invalid image')
+            picture=ImageOps.exif_transpose(picture).convert('RGB')
+            picture.thumbnail((1400,1750),Image.Resampling.LANCZOS)
+            buffer=io.BytesIO();picture.save(buffer,format='JPEG',quality=88,optimize=True)
+        except (ValueError,OSError,Image.DecompressionBombError):
+            raise HTTPException(422,'A selected website photo cannot be processed') from None
+        key=f'campaigns/{staff.merchant_id}/sources/{uuid4().hex}.jpg'
+        register_media(db,staff.merchant_id,key,'source')
+        assets.append(put(client,cfg,key,buffer.getvalue(),'image/jpeg'))
+    return {'assets':assets,'imported_count':len(assets)}
+
+
 def _story_caption(text):
     clean=' '.join(str(text or '').split()).strip()
     return clean[:72]
 
 
-def _story_frame(photo, index, frame_count, caption):
-    w,h=480,600
+def _story_frame(photo, index, frame_count, caption, watermark='Pruvs Business'):
+    # Vertical-first 9:16 composition for mobile campaign surfaces and social video.
+    w,h=480,854
     progress=index/max(1,frame_count-1)
-    zoom=1.08+0.12*progress
+    zoom=1.06+0.10*progress
+    direction=caption[1] if isinstance(caption,tuple) else 'right'
+    caption=caption[0] if isinstance(caption,tuple) else caption
+    horizontal=(.76-.42*progress) if direction=='left' else (.24+.42*progress)
+    vertical=(.62+.22*progress) if direction=='up' else (.62-.22*progress)
     source=ImageOps.fit(photo,(round(w*zoom),round(h*zoom)),method=Image.Resampling.LANCZOS,
-                        centering=(.35+.3*progress,.65-.3*progress))
+                        centering=(horizontal,vertical))
     dx,dy=source.width-w,source.height-h
     x=round(dx*progress);y=round(dy*(1-progress))
     canvas=source.crop((x,y,x+w,y+h)).convert('RGB')
     draw=ImageDraw.Draw(canvas,'RGBA')
     try:font=ImageFont.truetype('DejaVuSans-Bold.ttf',24)
     except OSError:font=ImageFont.load_default()
-    draw.rounded_rectangle((24,440,456,570),radius=22,fill=(5,28,24,190))
+    draw.rounded_rectangle((24,28,210,76),radius=24,fill=(5,28,24,165))
+    try:watermark_font=ImageFont.truetype('DejaVuSans-Bold.ttf',16)
+    except OSError:watermark_font=ImageFont.load_default()
+    label=' '.join((watermark or 'Pruvs Business').split())[:24].upper()
+    draw.text((42,43),label,font=watermark_font,fill=(255,255,255,238))
+    draw.rounded_rectangle((24,660,456,830),radius=22,fill=(5,28,24,194))
     lines=[];line=''
     for word in caption.split():
         candidate=(line+' '+word).strip()
@@ -324,13 +369,13 @@ def _story_frame(photo, index, frame_count, caption):
         else:line=candidate
     if line:lines.append(line)
     for row,text in enumerate(lines[:3]):
-        draw.text((40,458+row*31),text,font=font,fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,120))
+        draw.text((40,687+row*34),text,font=font,fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,120))
     return canvas
 
 
 @router.post('/v1/merchant/promotions/media/story')
 def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
-    """Create a short three-beat transition story from merchant-owned gallery photos."""
+    """Create a vertical story using every merchant-owned gallery photo."""
     require_manager(staff)
     if len(set(payload.gallery_keys))!=len(payload.gallery_keys):
         raise HTTPException(422,'Choose each gallery photo only once')
@@ -345,19 +390,33 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
         try:photos.append(Image.open(io.BytesIO(raw)).convert('RGB'))
         except (ValueError,OSError,Image.DecompressionBombError):
             raise HTTPException(422,'A selected campaign photo is invalid') from None
-    ai_beats=[_story_caption(part) for part in re.split(r'(?:\s*→\s*|\s*->\s*|[;\n]+|\.\s+)',payload.motion_storyboard) if _story_caption(part)]
-    beats=ai_beats[:3] if len(ai_beats)>=3 else [
-        _story_caption(payload.headline),_story_caption(payload.message),_story_caption(payload.cta)]
-    beat_count=3;frames_per_beat=18;fade_frames=4;sequence=[]
-    for beat in range(beat_count):
-        photo=photos[round(beat*(len(photos)-1)/(beat_count-1))]
-        scene=[_story_frame(photo,i,frames_per_beat,beats[beat]) for i in range(frames_per_beat)]
+    # The final edited campaign text is authoritative for visible story captions.
+    # The AI storyboard only steers restrained camera movement.
+    beats=[_story_caption(payload.headline),_story_caption(payload.message),_story_caption(payload.cta)]
+    storyboard=payload.motion_storyboard.lower()
+    if 'pan left' in storyboard or 'move left' in storyboard: direction='left'
+    elif 'pan up' in storyboard or 'move up' in storyboard: direction='up'
+    else: direction='right'
+    # Every selected photo becomes a scene. Keep a six-second, 15fps timeline,
+    # with a short crossfade between scenes and steady Ken Burns movement.
+    fade_frames=6;target_frames=90
+    frames_per_photo=max(1,(target_frames+fade_frames*(len(photos)-1)+len(photos)-1)//len(photos))
+    sequence=[]
+    for index,photo in enumerate(photos):
+        scene=[]
+        for i in range(frames_per_photo):
+            timeline=(index*frames_per_photo+i)/max(1,len(photos)*frames_per_photo-1)
+            stage=min(2,round(timeline*2))
+            scene.append(_story_frame(photo,i,frames_per_photo,
+                (beats[stage],direction if index%2==0 else ('left' if direction=='right' else 'right')),
+                payload.watermark_text))
         if sequence:
-            prior=sequence[-fade_frames:]
+            overlap=min(fade_frames,len(sequence),len(scene))
+            prior=sequence[-overlap:]
             for n,old in enumerate(prior):
-                alpha=(n+1)/(fade_frames+1)
-                sequence[-fade_frames+n]=Image.blend(old,scene[n],alpha)
-            sequence.extend(scene[fade_frames:])
+                alpha=(n+1)/(overlap+1)
+                sequence[-overlap+n]=Image.blend(old,scene[n],alpha)
+            sequence.extend(scene[overlap:])
         else:sequence.extend(scene)
     client,cfg=storage()
     key=f'campaigns/{staff.merchant_id}/renders/{uuid4().hex}.{payload.format}'
@@ -373,9 +432,9 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
         with tempfile.TemporaryDirectory(prefix='pruvs-campaign-story-') as temp:
             for i,im in enumerate(sequence):im.save(Path(temp)/f'frame_{i:03d}.jpg',format='JPEG',quality=82)
             out=Path(temp)/'story.mp4'
-            command=[encoder,'-nostdin','-hide_banner','-loglevel','error','-y','-framerate','6',
-                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-pix_fmt','yuv420p',
-                '-movflags','+faststart',str(out)]
+            command=[encoder,'-nostdin','-hide_banner','-loglevel','error','-y','-framerate','15',
+                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-preset','veryfast',
+                '-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',str(out)]
             try:subprocess.run(command,check=True,timeout=45,capture_output=True)
             except (OSError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
                 raise HTTPException(503,'Campaign story export is temporarily unavailable') from None

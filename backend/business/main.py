@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.28',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.29',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -48,6 +48,8 @@ from .customer_pilot_eligibility_v0614 import router as customer_eligibility_rou
 app.include_router(customer_eligibility_router)
 from .receipt_packages_v0618 import router as receipt_package_router
 app.include_router(receipt_package_router)
+from .campaign_ai_profiles_v0727 import router as campaign_ai_profiles_router
+app.include_router(campaign_ai_profiles_router)
 
 def owned(db, cls, object_id, merchant_id):
     item=db.get(cls,object_id)
@@ -85,7 +87,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.28','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.29','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -94,10 +96,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.28'})
-        return {'status':'ready','version':'0.6.28'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.29'})
+        return {'status':'ready','version':'0.6.29'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.28'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.29'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):

@@ -32,7 +32,7 @@ def test_website_import_requires_https_and_only_accepts_allowed_ports():
 def test_storyboard_frame_uses_campaign_caption_and_vertical_story_canvas():
     photo=Image.new('RGB',(800,500),(190,90,40))
     frame=media_v067._story_frame(photo,3,18,'Come back for your next favorite meal')
-    assert frame.size==(480,600)
+    assert frame.size==(480,854)
     assert frame.mode=='RGB'
 
 

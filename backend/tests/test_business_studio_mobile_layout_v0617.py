@@ -43,9 +43,9 @@ def test_business_release_is_independent_of_core():
     api = (ROOT / 'business/main.py').read_text(encoding='utf-8')
     ui = (UI / 'main.jsx').read_text(encoding='utf-8')
     core = (ROOT / 'app/reliability.py').read_text(encoding='utf-8')
-    assert "version='0.6.22'" in api
-    assert 'Pruvs Business · v0.6.22' in ui
-    assert 'RELEASE = "7.1.66"' in core
+    assert "version='0.6.29'" in api
+    assert 'Pruvs Business · v0.6.29' in ui
+    assert 'RELEASE = "7.1.74"' in core
 
 
 def test_campaign_library_is_contained_on_phone_widths():
@@ -76,7 +76,7 @@ def test_expired_merchant_session_is_not_reported_as_google_maps_failure():
     assert "pruvs-business-auth-expired" in places
     assert "res.status===401" in shell
     assert "window.addEventListener('pruvs-business-auth-expired',expire)" in shell
-    assert "setToken('');setMe(null);setModal('')" in shell
+    assert "const expire=()=>{updateSession('');setMe(null);setModal('');setNotice(null)}" in shell
 
 
 def test_transient_readiness_failure_does_not_hide_google_search():

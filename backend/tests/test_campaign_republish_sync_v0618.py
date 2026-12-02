@@ -23,7 +23,7 @@ def data():
             title='Coffee loyalty',description='Test',stamps_required=3,
             min_purchase_minor=100,reward_minor=500,currency='RON',status='published')
         db.add(program);db.commit()
-        yield db,SimpleNamespace(merchant_id=merchant.id,role='owner'),merchant,store,program
+        yield db,SimpleNamespace(id='staff-primary',merchant_id=merchant.id,role='owner'),merchant,store,program
     engine.dispose()
 
 def publish(db,staff,program):
@@ -78,7 +78,7 @@ def test_only_one_unexpired_campaign_can_be_active_per_loyalty_program(data):
     db.commit()
     assert pilot_v05.republish_promotion(first,staff=staff,db=db)['status']=='published'
 
-def test_one_active_campaign_limit_is_per_program_not_per_merchant(data):
+def test_one_active_campaign_limit_is_shared_across_merchant_programs(data):
     db,staff,merchant,store,program=data
     publish(db,staff,program)
     other_program=Program(merchant_id=merchant.id,store_id=store.id,
@@ -88,7 +88,10 @@ def test_one_active_campaign_limit_is_per_program_not_per_merchant(data):
     other=pilot_v05.merchant_create_promo(pilot_v05.PromotionIn(
         program_id=other_program.id,headline='Tea loyalty offer',
         message='Get a reward after two qualifying visits.'),staff=staff,db=db)
-    assert pilot_v05.publish_promotion(other['id'],staff=staff,db=db)['status']=='published'
+    with pytest.raises(HTTPException) as exc:
+        pilot_v05.publish_promotion(other['id'],staff=staff,db=db)
+    assert exc.value.status_code==409
+    assert exc.value.detail['code']=='ACTIVE_CAMPAIGN_EXISTS'
 
 def test_expired_campaign_can_be_republished_with_new_period(data):
     db,staff,merchant,store,program=data

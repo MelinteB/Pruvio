@@ -15,7 +15,7 @@ export function predefinedCampaignBrief(program,language='en'){
     'Explică faptul că numai cumpărăturile eligibile confirmate de comerciant aduc ștampile. '+
     'Când este încărcată o fotografie, produsul sau scena vizibilă trebuie să fie subiectul principal al textului și al materialului vizual. '+
     'Păstrează fotografia originală în materialul final. '+
-    'Folosește un îndemn clar la acțiune și o animație discretă de 3 secunde pentru GIF/MP4. '+
+    'Folosește un îndemn clar la acțiune și, dacă sunt selectate mai multe fotografii, creează o poveste verticală de aproximativ 6 secunde care le folosește pe toate. '+
     'Respectă valoarea recompensei, numărul de cumpărături și suma minimă exact așa cum sunt configurate.';
   return 'Introduce "'+title+'" to customers and invite them to participate. '+
     'Write an appealing, concise campaign headline and a clear message. '+
@@ -23,8 +23,8 @@ export function predefinedCampaignBrief(program,language='en'){
     'When an image is uploaded, make its visible product or scene the central subject '+
     'of the headline, message and creative direction. Preserve that original photo '+
     'in the finished creative rather than replacing it with an unrelated background. '+
-    'Use a clear call to action and, for GIF/MP4, '+
-    'a subtle three-second animation. Keep the benefits accurate and avoid suggesting '+
+    'Use a clear call to action and, when multiple photos are selected, '+
+    'create an approximately six-second vertical story that uses every photo. Keep the benefits accurate and avoid suggesting '+
     'any different minimum purchase, number of visits or reward value.';
 }
 async function call(path,token,body,method){
@@ -34,6 +34,7 @@ async function call(path,token,body,method){
     const detail=data.detail;
     const error=new Error(typeof detail==='string'?detail:(typeof detail?.message==='string'?detail.message:'Operation failed ('+response.status+')'));
     error.status=response.status;
+    error.payload=detail&&typeof detail==='object'?detail:null;
     if(typeof detail?.code==='string')error.code=detail.code;
     throw error;
   }
@@ -60,6 +61,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
   const [localMediaPreview,setLocalMediaPreview]=useState('');
   const [uploadPending,setUploadPending]=useState(false);
   const [mediaPreviewError,setMediaPreviewError]=useState(false);
+  const [quota,setQuota]=useState(null),[aiProfile,setAiProfile]=useState(null);
   const goal=editedGoal??t('Encourage loyal customers to return');
   const audience=editedAudience??t('Local regular customers');
   useEffect(()=>()=>{if(localMediaPreview)URL.revokeObjectURL(localMediaPreview)},[localMediaPreview]);
@@ -159,12 +161,15 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
   }
   async function uploadGallery(files){
     if(assetBusy||aiBusy)return;
+    const selected=Array.from(files);
+    if(!selected.length)return;
+    if(gallery.length+selected.length>5){setError('Campaign galleries allow five photos. Select fewer photos or remove a gallery photo first.');return;}
+    if(selected.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||!file.size||file.size>6000000)){
+      setError('Each picture must be JPEG, PNG or WebP and under 6 MB. No pictures were uploaded.');return;
+    }
     setAssetBusy(true);setError('');let next=[...gallery];
     try{
-      for(const file of Array.from(files)){
-        if(next.length>=5)throw Error('Maximum five campaign pictures.');
-        if(!['image/jpeg','image/png','image/webp'].includes(file.type)||!file.size||file.size>6000000)
-          throw Error('Each picture must be JPEG, PNG or WebP and under 6 MB.');
+      for(const file of selected){
         const form=new FormData();form.append('file',file);
         const resp=await fetch(API+'/v1/merchant/promotions/media/upload',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
         const data=await resp.json().catch(()=>({}));
@@ -205,19 +210,17 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     const capacity=5-gallery.length;
     if(!selected.length)return;
     if(selected.length>capacity){setError(`Select no more than ${capacity} additional photo${capacity===1?'':'s'}; campaign galleries allow five.`);return;}
-    setWebsiteBusy(true);setError('');let next=[...gallery],imported=0;
+    setWebsiteBusy(true);setError('');
     try{
-      for(const candidate of selected){
-        const asset=await call('/v1/merchant/promotions/media/import-website-image',token,{website_url:websiteUrl,image_url:candidate.url});
-        next=[...next,asset];applyGallery(next);imported++;
-        setSelectedWebsiteImages(current=>current.filter(url=>url!==candidate.url));
-      }
-      setNotice(`${imported} website photo${imported===1?'':'s'} imported. You can select more from these results or reorder the gallery.`);
-    }catch(e){setError(`${imported} photo${imported===1?' was':'s were'} imported; the remaining selected photos are still selected. ${e.message||'Import failed.'}`);}
+      const result=await call('/v1/merchant/promotions/media/import-website-images',token,{website_url:websiteUrl,image_urls:selected.map(x=>x.url)});
+      applyGallery([...gallery,...(result.assets||[])]);
+      setSelectedWebsiteImages([]);
+      setNotice(`${result.imported_count||0} website photos imported together. You can still reorder or remove them.`);
+    }catch(e){setError(e.message||'Selected website photos could not be imported.');}
     finally{setWebsiteBusy(false)}
   }
   async function renderGalleryStory(){
-    if(gallery.length<2||!headline.trim()||!message.trim()){setError('Choose at least two pictures and complete the campaign copy before creating a story.');return;}
+    if(gallery.length<2||!headline.trim()||!message.trim()||!draftPreview?.motion_storyboard){setError('Generate and review the AI campaign script first, then create the story from at least two photos.');return;}
     setAssetBusy(true);setError('');setNotice('Creating a short story with scene changes and transitions…');
     try{const result=await call('/v1/merchant/promotions/media/story',token,{gallery_keys:gallery.map(item=>item.media_key),headline:headline.trim(),message:message.trim(),cta:draftPreview?.cta||'Visit us again',motion_storyboard:draftPreview?.motion_storyboard||'',watermark_text:watermark.trim()||'Pruvs Business',format:'mp4'});
       setMediaUrl(result.media_url);setMediaType(result.media_type);setArtworkKey('');setRenderedKey(result.media_key||'');setRenderedSignature(["mp4",headline.trim(),watermark.trim()].join('|'));setCreativeFormat('mp4');setImageOrigin('upload');setMediaPreviewError(false);setNotice('Story created from your gallery. It will appear after the photos in the customer carousel.');
@@ -301,7 +304,9 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     setEditingPromotionId('');setProgramId(next);setHeadline('');setMessage('');setDraftPreview(null);
     resetMedia();setNotice('');setError('');
   }
-  async function refresh(){if(mode!=='promotions')return;try{setList(await call('/v1/merchant/promotions',token));}catch(e){setError(e.message)}}
+  async function refresh(){if(mode!=='promotions')return;try{const [campaigns,allowance,profile]=await Promise.all([
+    call('/v1/merchant/promotions',token),call('/v1/merchant/promotions/quota',token),call('/v1/merchant/promotions/ai-profile',token)
+  ]);setList(campaigns);setQuota(allowance);setAiProfile(profile);}catch(e){setError(e.message)}}
   function startNewCampaign(){
     setEditingPromotionId('');setHeadline('');setMessage('');setDays(14);setDraftPreview(null);
     resetMedia();setError('');setNotice('Create a campaign draft. Publication always requires approval.');
@@ -349,6 +354,11 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     try{await fn()}
     catch(e){
       setError(e.message||'Operation failed');
+      if(e.code==='CAMPAIGN_MONTHLY_LIMIT_REACHED'){
+        setError(t('Monthly campaign widget limit reached.'));
+        const reset=e.payload?.resets_at?new Date(e.payload.resets_at).toLocaleDateString(locale==='ro'?'ro-RO':'en-GB'):'';
+        setNotice(t('You have used all {limit} campaign widgets this month. Top up your campaign allowance or try again after {date}.',{limit:e.payload?.limit||3,date:reset}));
+      }
       if(onOpenLoyalty&&e.code==='RECEIPT_ACTIVATION_INCOMPLETE'){
         onOpenLoyalty();
       }else if(onOpenLoyalty&&e.status===409){
@@ -381,6 +391,12 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
           </div>
           <span className="pruvs-studio-2027-privacy"><CheckCircle2 size={15}/> {t('Approval required before publishing')}</span>
         </div>
+        {quota&&<div className="pruvs-campaign-quota" role="status">
+          <div><b>{t('Campaign allowance')}</b><span>{t('{used} of {limit} campaign widgets used this month',{used:quota.created,limit:quota.monthly_limit})}</span></div>
+          <div className="pruvs-campaign-quota-track" aria-label={t('{used} of {limit} used',{used:quota.created,limit:quota.monthly_limit})}><i style={{width:`${Math.min(100,quota.created/quota.monthly_limit*100)}%`}}/></div>
+          <small>{t('One live campaign per merchant · Resets {date}',{date:new Date(quota.resets_at).toLocaleDateString(locale==='ro'?'ro-RO':'en-GB')})}</small>
+          {aiProfile&&<small>{t(aiProfile.customized?'Your campaign AI script is personalized. Your saved copy edits guide future drafts.':'Your saved campaign copy edits guide future AI drafts.')}</small>}
+        </div>}
         <div className="pruvs-studio-2027-progress" aria-label={t('Campaign creation stages')}>
           <span className={mediaUrl?'is-done':''}>01 <b>{t('Photo')}</b><small>{t(mediaUrl?'Added':'Optional')}</small></span>
           <span className={creativeInstructions.trim()?'is-done':''}>02 <b>{t('Direction')}</b><small>{t('Editable brief')}</small></span>
@@ -402,8 +418,8 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
         <div className="pruvs-ai-image-source" aria-label={t('Main campaign picture and subject')}>
           <div><h4>1. {t('Main campaign picture and subject')}</h4>
             <p>{t('Upload a product or scene photo first. Pruvs AI will describe what is visible in this image and use it as the main subject. PNG, GIF and MP4 will use the same photo.')}</p></div>
-          <label className="btn outline pruvs-ai-file"><ImagePlus size={17}/>{t(creativeFormat==='gallery'?'Add campaign pictures':imageOrigin==='upload'?'Replace main picture':'Upload main campaign picture')}
-            <input type="file" multiple={creativeFormat==='gallery'} accept="image/jpeg,image/png,image/webp" disabled={assetBusy||aiBusy} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(creativeFormat==='gallery')uploadGallery(files);else uploadArtwork(files[0])}}/></label>
+          <label className="btn outline pruvs-ai-file"><ImagePlus size={17}/>{creativeFormat==='gallery'?t('Add campaign pictures · {count} of 5',{count:gallery.length}):t(imageOrigin==='upload'?'Replace main picture':'Upload main campaign picture')}
+            <input type="file" multiple={creativeFormat==='gallery'} accept="image/jpeg,image/png,image/webp" disabled={assetBusy||aiBusy||(creativeFormat==='gallery'&&gallery.length>=5)} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(creativeFormat==='gallery')uploadGallery(files);else uploadArtwork(files[0])}}/></label>
           {creativeFormat==='gallery'&&<div className="pruvs-ai-grid">{gallery.map((a,i)=><div key={a.media_key} className="panel"><img src={a.media_url} alt={t('Campaign picture')+' '+(i+1)} style={{width:'100%',maxHeight:120,objectFit:'cover'}}/><small>{i===0?t('Cover photo'):t('Picture')+' '+(i+1)}</small><div className="pruvs-ai-actions"><button type="button" className="btn outline" aria-label={t('Move picture left')} disabled={assetBusy||i===0} onClick={()=>moveGallery(i,i-1)}>←</button><button type="button" className="btn outline" aria-label={t('Move picture right')} disabled={assetBusy||i===gallery.length-1} onClick={()=>moveGallery(i,i+1)}>→</button><button type="button" className="btn outline" disabled={assetBusy} onClick={()=>applyGallery(gallery.filter((_,j)=>i!==j))}>{t('Remove')}</button></div></div>)}</div>}
           <form className="pruvs-website-image-import" onSubmit={findWebsiteImages}>
             <label>{t('Restaurant website') }<input type="url" value={websiteUrl} maxLength={500} placeholder="https://restaurant.example" onChange={e=>setWebsiteUrl(e.target.value)}/></label>
@@ -415,7 +431,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
             {creativeFormat==='gallery'&&<div className="pruvs-website-import-actions">
               <small>{t('{selected} selected · {remaining} gallery spaces left',{selected:selectedWebsiteImages.length,remaining:Math.max(0,5-gallery.length)})}</small>
               <button type="button" className="btn primary" disabled={websiteBusy||assetBusy||!selectedWebsiteImages.length||selectedWebsiteImages.length>5-gallery.length} onClick={importSelectedWebsiteImages}>
-                {t(websiteBusy?'Importing selected photos…':'Import selected photos')}
+                {websiteBusy?t('Adding photos…'):t('Add all selected photos ({count})',{count:selectedWebsiteImages.length})}
               </button>
             </div>}
             <div className="pruvs-ai-grid" aria-label={t('Restaurant website photo options')}>
@@ -429,7 +445,8 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
               </article>)}
             </div>
           </>}
-          {creativeFormat==='gallery'&&<button type="button" className="btn primary" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from photos')}</button>}
+          {creativeFormat==='gallery'&&<><button type="button" className="btn primary pruvs-story-create" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10||!draftPreview?.motion_storyboard} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from all {count} photos',{count:gallery.length})}</button>
+            {!draftPreview?.motion_storyboard&&<small>{t('Generate and review the AI copy first so the movie uses your campaign script and location details.')}</small>}</>}
           {imageOrigin==='upload'&&<small role="status">{t(creativeFormat==='gallery'?'The first picture is the cover. AI uses all selected pictures.':'The uploaded picture is the main visual for this campaign.')}</small>}
           {!mediaUrl&&!localMediaPreview&&<small>{t('Optional for a text-only promotion. To make a photo-led campaign, upload the image before generating copy.')}</small>}
         </div>
@@ -524,7 +541,8 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
             media_url:savedMediaUrl||null,media_type:savedMediaUrl?savedMediaType:null,media_alt:headline.trim(),
             gallery_keys:gallery.map(a=>a.media_key),
             media_key:artworkKey||null,
-            rendered_media_key:savedRenderedKey||null};
+            rendered_media_key:savedRenderedKey||null,
+            ai_feedback:draftPreview?{generated_headline:draftPreview.headline,generated_message:draftPreview.message}:null};
           if(editingPromotionId)await call('/v1/merchant/promotions/'+editingPromotionId,token,payload,'PATCH');
           else await call('/v1/merchant/promotions',token,payload);
           setEditingPromotionId('');setHeadline('');setMessage('');setDraftPreview(null);resetMedia();

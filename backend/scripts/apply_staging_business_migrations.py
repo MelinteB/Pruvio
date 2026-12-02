@@ -2,7 +2,7 @@
 
 This is used by the staging Render start command because free instances do not
 support shell sessions or one-off jobs. It intentionally refuses every other
-database and only reads the three reviewed migration files below.
+database and only reads the reviewed additive migration files below.
 """
 
 from __future__ import annotations
@@ -30,6 +30,14 @@ MIGRATIONS = (
     (
         "b17_0726_program_scoped_pilot_approval.sql",
         ("merchant_program_pilot_enrollment_v0726", "merchant_program_pilot_audit_v0726"),
+    ),
+    (
+        "b18_0727_campaign_widgets_ai_profiles.sql",
+        (
+            "merchant_campaign_ai_profiles_v0727",
+            "merchant_campaign_ai_edits_v0727",
+            "merchant_campaign_widget_usage_v0727",
+        ),
     ),
 )
 

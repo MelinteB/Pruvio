@@ -207,4 +207,4 @@ def test_new_release_versions_are_synchronized():
     assert 'RELEASE = "7.1.74"' in reliability
     assert 'readCoreRelease()' in script
     assert 'pruvs-shell-v7.1.74' in worker
-    assert "version='0.6.28'" in business
+    assert "version='0.6.29'" in business

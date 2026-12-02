@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from business.db import Base
 from business.models import Merchant, Program, Promotion, Staff, Store
+from business.models_v0727 import CampaignAIProfile
 from business import pilot_v05
 from business import ai_campaign_artwork_v0611 as artwork
 from business import ai_campaign_v067 as ai_copy
@@ -120,6 +121,9 @@ def test_ai_artwork_requires_explicit_flag_and_never_publishes(monkeypatch):
     monkeypatch.setenv('PRUVS_BUSINESS_AI_CAMPAIGNS_ENABLED','true')
     monkeypatch.setenv('PRUVS_BUSINESS_AI_IMAGES_ENABLED','true')
     monkeypatch.setattr(pilot_v05,'campaign_schema_ready',lambda db: None)
+    from business import media_assets_v0725
+    monkeypatch.setattr(media_assets_v0725,'media_registry_ready',lambda db: True)
+    monkeypatch.setattr(media_assets_v0725,'register_media',lambda *args,**kwargs: None)
     monkeypatch.setattr(artwork,'request_image',lambda prompt,secret: b'jpeg-bytes')
     monkeypatch.setattr(artwork,'storage',lambda:(object(),{'PRUVS_CAMPAIGN_R2_BUCKET':'safe'}))
     recorded=[]
@@ -187,12 +191,15 @@ def test_ai_copy_generates_structured_draft_without_publishing(monkeypatch):
                     description='Five purchases for a reward',currency='RON',
                     min_purchase_minor=2000,stamps_required=5,reward_minor=1000)
             if kind is Merchant:return SimpleNamespace(id=merchant_id,name='Coffee Shop')
-            if kind is Store:return SimpleNamespace(id=store_id,name='Central',active=True)
+            if kind is Store:return SimpleNamespace(id=store_id,name='Central',address='Bucharest',active=True)
+            if kind is CampaignAIProfile:return None
             raise AssertionError('Unexpected model')
+        def scalars(self,*_args,**_kwargs):
+            return SimpleNamespace(all=lambda:[])
     brief=ai_copy.CampaignBrief(program_id=program_id,
         goal='Encourage lunchtime coffee visits')
     response=ai_copy.ai_draft(
-        brief,staff=SimpleNamespace(role='owner',merchant_id=merchant_id),
+        brief,staff=SimpleNamespace(id='staff-copy',role='owner',merchant_id=merchant_id),
         db=FakeDB())
     assert response['published'] is False
     assert response['review_required'] is True
@@ -231,6 +238,9 @@ def test_generated_image_can_be_branded_and_exported_as_png(monkeypatch):
             return {'Body':SourceBody()}
     monkeypatch.setattr(media_v067,'storage',lambda:(
         FakeStorage(),{'PRUVS_CAMPAIGN_R2_BUCKET':'pilot-media'}))
+    from business import media_assets_v0725
+    monkeypatch.setattr(media_assets_v0725,'media_registry_ready',lambda db: True)
+    monkeypatch.setattr(media_assets_v0725,'register_media',lambda *args,**kwargs: None)
     saved=[]
     def put_mock(client,cfg,key,raw,media_type):
         saved.append((key,raw,media_type))

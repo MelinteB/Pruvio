@@ -19,6 +19,7 @@ from .config import get_settings
 from .db import get_db
 from .models import (Merchant, Staff, Store, Program, Membership, ReceiptClaim,
                      Promotion, PurchaseCode, utcnow)
+from .models_v0727 import CampaignWidgetUsage
 from .security import merchant_actor, customer_actor, decode
 
 router=APIRouter(tags=['Pruvs v0.5 Pilot'])
@@ -113,6 +114,11 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
         result['media_assets']=promotion_media_assets(db,p.merchant_id,p.id)
     return result
 
+class CampaignCopyFeedback(BaseModel):
+    generated_headline: str=Field(min_length=5,max_length=100)
+    generated_message: str=Field(min_length=10,max_length=500)
+
+
 class PromotionIn(BaseModel):
     program_id: str
     headline: str=Field(min_length=5,max_length=100)
@@ -124,6 +130,7 @@ class PromotionIn(BaseModel):
     gallery_keys: list[str]|None = Field(default=None,max_length=5)
     media_key: str|None = Field(default=None,max_length=500)
     rendered_media_key: str|None = Field(default=None,max_length=500)
+    ai_feedback: CampaignCopyFeedback|None = None
 
     @field_validator('headline','message',mode='before')
     @classmethod
@@ -153,6 +160,11 @@ def merchant_promotions(staff:Staff=Depends(merchant_actor),db:Session=Depends(g
     now=utcnow()
     return [promo_json(p,db,now=now,include_media_keys=True) for p in rows]
 
+@router.get('/v1/merchant/promotions/quota')
+def merchant_campaign_quota(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    from .campaign_ai_profiles_v0727 import campaign_quota_json
+    return campaign_quota_json(db,staff)
+
 @router.post('/v1/merchant/promotions',status_code=201)
 def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
     campaign_schema_ready(db)
@@ -167,11 +179,19 @@ def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor
     media_url,media_type,media_alt=campaign_media(payload)
     if assets:
         media_url,media_type,media_alt=(assets[0][k] for k in ('media_url','media_type','media_alt'))
+    # One shared allowance per merchant. Locking the merchant prevents two staff
+    # users from racing past the same monthly limit.
+    db.scalar(select(Merchant).where(Merchant.id==staff.merchant_id).with_for_update())
+    from .campaign_ai_profiles_v0727 import require_widget_quota, record_copy_edit
+    month_key=require_widget_quota(db,staff)
     promo=Promotion(merchant_id=staff.merchant_id,program_id=program.id,
                     headline=payload.headline,message=payload.message,
                     media_url=media_url,media_type=media_type,media_alt=media_alt,
                     status='draft',duration_days=payload.duration_days)
     db.add(promo);db.flush()
+    db.add(CampaignWidgetUsage(staff_id=staff.id,merchant_id=staff.merchant_id,
+        promotion_id=promo.id,month_key=month_key))
+    record_copy_edit(db,staff.id,payload.ai_feedback,promo.headline,promo.message)
     if assets:save_gallery(db,promo,assets)
     from .media_assets_v0725 import set_promotion_media
     set_promotion_media(db,staff.merchant_id,promo.id,
@@ -211,6 +231,8 @@ def update_promotion_draft(promotion_id:str,payload:PromotionIn,
     promo.media_url=media_url
     promo.media_type=media_type
     promo.media_alt=media_alt
+    from .campaign_ai_profiles_v0727 import record_copy_edit
+    record_copy_edit(db,staff.id,payload.ai_feedback,promo.headline,promo.message)
     db.commit()
     return promo_json(promo,db,include_media_keys=True)
 
@@ -269,16 +291,15 @@ def owned_campaign(db:Session,staff:Staff,promotion_id:str)->Promotion:
 
 
 def require_single_active_campaign_slot(db:Session,promotion:Promotion)->None:
-    """Serialize campaign activation per loyalty program and reject a second live offer."""
-    program=db.scalar(select(Program).where(
-        Program.id==promotion.program_id,
-        Program.merchant_id==promotion.merchant_id,
+    """Serialize activation and enforce one live customer-facing campaign per merchant."""
+    merchant=db.scalar(select(Merchant).where(
+        Merchant.id==promotion.merchant_id,
     ).with_for_update())
-    if program is None:
+    if merchant is None:
         raise HTTPException(409,'The campaign loyalty program is unavailable.')
     now=utcnow()
     active_id=db.scalar(select(Promotion.id).where(
-        Promotion.program_id==program.id,
+        Promotion.merchant_id==promotion.merchant_id,
         Promotion.status=='published',
         Promotion.expires_at.is_not(None),
         Promotion.expires_at>now,
@@ -287,8 +308,8 @@ def require_single_active_campaign_slot(db:Session,promotion:Promotion)->None:
     if active_id:
         raise HTTPException(409,detail={
             'code':'ACTIVE_CAMPAIGN_EXISTS',
-            'message':'Only one active campaign is allowed per loyalty program. Unpublish the current campaign before publishing another.',
-            'program_id':program.id,
+            'message':'Only one live campaign is allowed for this merchant. Unpublish the current campaign before publishing another.',
+            'merchant_id':promotion.merchant_id,
             'active_campaign_id':active_id,
         })
 
