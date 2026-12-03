@@ -16,6 +16,7 @@ from app.models.pruvs_commerce import DemoSubscription
 from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
     PruvsStripeCheckout, PruvsStripeEvent, PruvsInvoiceEmail)
 from app.react_app.auth import current, admin
+from app.react_app.stripe_tax_policy import catalog_tax_policy
 from app.react_app.plan_catalog import PLAN_NAMES, get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
 
 router = APIRouter(prefix='/api/v1/commerce/billing', tags=['Stripe subscriptions'])
@@ -101,10 +102,12 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     if plan_key == 'pro': plan_key = 'business'
     if plan_key not in ('plus', 'business'):
         raise HTTPException(422, 'Choose Plus or Pro.')
+    policy = catalog_tax_policy(stripe)
     plan = get_plan(db, plan_key)
     if not plan['stripe_price_id']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
     uid = identity[0].id
+    db.query(User).filter_by(id=uid).with_for_update().first()
     existing = db.get(PruvsStripeAccount, uid)
     if existing and existing.subscription_id and existing.status not in ('canceled', 'incomplete_expired', 'none'):
         raise HTTPException(409, 'Manage or cancel your existing paid subscription first.')
@@ -117,14 +120,15 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'A checkout session was created recently. Complete or cancel it before retrying.')
     kwargs = {
         'mode': 'subscription',
+        'automatic_tax': {'enabled': policy['automatic_tax']},
         'integration_identifier': 'pruvs_membership_qnvkthmz',
         'line_items': [{'price': plan['stripe_price_id'], 'quantity': 1}],
         'client_reference_id': str(uid),
         'billing_address_collection': 'required',
         'success_url': base_url() + '/account?stripe=success&session_id={CHECKOUT_SESSION_ID}#membership',
         'cancel_url': base_url() + '/account?stripe=cancelled#membership',
-        'metadata': {'pruvs_user_id': str(uid), 'pruvs_plan': plan_key},
-        'subscription_data': {'metadata': {'pruvs_user_id': str(uid), 'pruvs_plan': plan_key}},
+        'metadata': {'pruvs_app':'core', 'pruvs_user_id': str(uid), 'pruvs_plan': plan_key},
+        'subscription_data': {'metadata': {'pruvs_app':'core','pruvs_user_id': str(uid), 'pruvs_plan': plan_key}},
         'customer_update': {'address': 'auto', 'name': 'auto'} if existing and existing.customer_id else None,
     }
     kwargs = {key: value for key, value in kwargs.items() if value is not None}
@@ -230,6 +234,7 @@ def stripe_readiness(identity=Depends(admin)):
         'api_connected': False, 'mode_verified': False,
         'email_sender_configured': bool(os.getenv('RESEND_API_KEY') and os.getenv('PRUVS_INVOICE_FROM_EMAIL')),
         'owner_copy_configured': bool(os.getenv('STRIPE_OWNER_EMAIL', '').strip()),
+        'tax_policy': os.getenv('STRIPE_TAX_POLICY','unconfigured'),
     }
     try:
         client = stripe_sdk(require_enabled=False)
@@ -238,6 +243,66 @@ def stripe_readiness(identity=Depends(admin)):
         result['mode_verified'] = read(balance, 'livemode') is (mode == 'live')
     except Exception:
         result['message'] = 'Unable to verify Stripe API; check key, Balance read permission and environment.'
+    return result
+
+
+@router.get('/admin/finance')
+def stripe_finance(identity=Depends(admin), db=Depends(get_db)):
+    """Read-only consolidated sandbox view; never equate Stripe balance to accounting profit."""
+    from collections import defaultdict
+    from datetime import timedelta, timezone
+    from sqlalchemy import func
+    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower() != 'true' or os.getenv('PRUVS_STRIPE_MODE','test').lower() != 'test':
+        raise HTTPException(503,'Consolidated financial preview is sandbox-only.')
+    core = db.query(PruvsStripeAccount.plan, PruvsStripeAccount.status, func.count()).group_by(
+        PruvsStripeAccount.plan,PruvsStripeAccount.status).all()
+    result = {'core_subscriptions':[{'plan':PLAN_NAMES.get(p,p),'status':s,'count':n} for p,s,n in core],
+              'business_subscriptions':[], 'business_available':False,
+              'transactions':[], 'payouts':[], 'daily_totals':[], 'truncated':False,
+              'stripe_available':False,'mode':'sandbox','period_days':30}
+    # Each session uses its own application's database role. Read-only platform
+    # administration is the sole cross-application reporting boundary.
+    try:
+        from business.db import SessionLocal as BusinessSession
+        from business.billing_models import BusinessBillingAccount, BusinessBillingInvoice
+        with BusinessSession()() as merchant_db:
+            counts=merchant_db.query(BusinessBillingAccount.plan,BusinessBillingAccount.status,func.count()).group_by(
+                BusinessBillingAccount.plan,BusinessBillingAccount.status).all()
+            result['business_subscriptions']=[{'plan':p,'status':s,'count':n} for p,s,n in counts]
+            result['business_available']=True
+    except Exception:
+        pass
+    try:
+        stripe = stripe_sdk(require_enabled=False)
+        since=int((datetime.now(timezone.utc)-timedelta(days=30)).timestamp())
+        page = stripe.v1.balance_transactions.list({'created':{'gte':since},'limit':100})
+        totals=defaultdict(lambda:{'gross_payments_minor':0,'refunds_minor':0,'transaction_fees_minor':0,'separate_stripe_fees_minor':0})
+        for item in read(page,'data',[]) or []:
+            kind=read(item,'type','unknown')
+            currency=read(item,'currency','unknown')
+            amount=int(read(item,'amount',0));fee=int(read(item,'fee',0))
+            when=dt(read(item,'created'))
+            result['transactions'].append({'id':identifier(item),'date':when.isoformat()+'Z' if when else None,
+                'type':kind,'currency':currency,'amount_minor':amount,'fee_minor':fee,
+                'net_minor':int(read(item,'net',0)),'status':read(item,'status')})
+            day=when.date().isoformat() if when else 'unknown'
+            entry=totals[(day,currency)]
+            if kind in ('charge','payment'):
+                entry['gross_payments_minor']+=amount
+            if kind in ('refund','payment_refund'):
+                entry['refunds_minor']+=amount
+            if kind in ('stripe_fee','stripe_fx_fee','tax_fee'):
+                entry['separate_stripe_fees_minor']+=amount
+            entry['transaction_fees_minor']+=fee
+        result['daily_totals']=[dict(date=day,currency=currency,**values) for (day,currency),values in sorted(totals.items())]
+        payouts=stripe.v1.payouts.list({'created':{'gte':since},'limit':100})
+        result['payouts']=[{'id':identifier(p),'amount_minor':read(p,'amount'),'currency':read(p,'currency'),
+                           'status':read(p,'status'),'arrival_date':dt(read(p,'arrival_date'))}
+                           for p in read(payouts,'data',[]) or []]
+        result['truncated']=bool(read(page,'has_more') or read(payouts,'has_more'))
+        result['stripe_available']=True
+    except Exception:
+        result['message']='Stripe financial data is unavailable. Verify Balance transactions and Payouts read permissions.'
     return result
 
 
@@ -266,7 +331,8 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     """Create a new Stripe Price for this exact DB version, never rewrite live subscriptions."""
     if key not in ('plus','business'):
         raise HTTPException(422, 'Only paid plans can be published.')
-    stripe = stripe_sdk()
+    stripe = stripe_sdk(require_enabled=False)
+    policy = catalog_tax_policy(stripe)
     row = db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
     if row is None:
         raise HTTPException(409, 'Save this plan in Admin before publishing to Stripe.')
@@ -277,17 +343,19 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     try:
         if not product_id:
             product = stripe.v1.products.create({'name': 'Pruvs Core '+PLAN_NAMES[key],
-                  'description': row.description, 'metadata': {'pruvs_plan':key}},
+                  'description': row.description, 'metadata': {'pruvs_app':'core','pruvs_plan':key},
+                  **({'tax_code':policy['tax_code']} if policy['tax_code'] else {})},
                   {'idempotency_key': f'pruvs-{key}-product'})
             product_id = identifier(product)
         else:
             stripe.v1.products.update(product_id, {'name': 'Pruvs Core '+PLAN_NAMES[key],
-                    'description': row.description})
+                    'description': row.description,'metadata':{'pruvs_app':'core','pruvs_plan':key},
+                    **({'tax_code':policy['tax_code']} if policy['tax_code'] else {})})
         if not price_id:
             price = stripe.v1.prices.create({'product': product_id, 'currency': row.currency,
-                        'unit_amount': row.price_minor,
+                        'unit_amount': row.price_minor,'tax_behavior':policy['tax_behavior'],
                         'recurring': {'interval':row.interval,'interval_count':row.interval_count},
-                        'metadata': {'pruvs_plan':key,'catalog_version':str(row.version)}},
+                        'metadata': {'pruvs_app':'core','pruvs_plan':key,'catalog_version':str(row.version)}},
                         {'idempotency_key': f'pruvs-{key}-v{row.version}-price'})
             price_id = identifier(price)
     except Exception:
@@ -302,7 +370,8 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
 @router.post('/admin/plans/{key}/attach-price')
 def attach_price(key: str, body: dict, identity=Depends(admin), db=Depends(get_db)):
     """Bind a pre-existing Stripe recurring Price to Pruvs after verifying all fields."""
-    stripe = stripe_sdk()
+    stripe = stripe_sdk(require_enabled=False)
+    policy = catalog_tax_policy(stripe)
     if key not in ('plus', 'business'):
         raise HTTPException(422, 'Only paid plans can accept Stripe prices.')
     row = db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
@@ -312,11 +381,16 @@ def attach_price(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     if not price_id.startswith('price_') or int(body.get('version',-1)) != row.version:
         raise HTTPException(422, 'Provide a valid Stripe Price ID and current version.')
     try:
-        p = stripe.v1.prices.retrieve(price_id)
+        p = stripe.v1.prices.retrieve(price_id, {'expand':['product']})
     except Exception:
         raise HTTPException(422, 'Stripe Price not found in the configured account.')
     recurring = read(p,'recurring')
-    if (not read(p,'active') or read(p,'type')!='recurring' or
+    product=read(p,'product'); meta=read(product,'metadata',{})
+    if (read(p,'livemode') is not (os.getenv('PRUVS_STRIPE_MODE','test').lower()=='live') or
+        read(meta,'pruvs_app')!='core' or read(meta,'pruvs_plan')!=key or
+        read(p,'tax_behavior')!=policy['tax_behavior'] or
+        (policy['tax_code'] and read(product,'tax_code')!=policy['tax_code']) or
+        not read(p,'active') or read(p,'type')!='recurring' or
         int(read(p,'unit_amount',-1)) != row.price_minor or read(p,'currency') != row.currency or
         read(recurring,'interval') != row.interval or int(read(recurring,'interval_count',1))!=row.interval_count):
         raise HTTPException(422, 'Stripe Price must match currency, amount and billing interval exactly.')
@@ -356,7 +430,7 @@ def _match_user(db, subscription):
     return uid
 
 
-def _sync_paid(db, subscription):
+def _sync_paid(db, subscription, stripe):
     uid = _match_user(db, subscription)
     if not uid:
         return None
@@ -367,25 +441,34 @@ def _sync_paid(db, subscription):
     # A Checkout request for this user and plan must exist. No arbitrary
     # subscription to the Stripe account can grant Pruvs entitlements.
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
-    checkout = db.query(PruvsStripeCheckout).filter_by(user_id=uid, plan=plan).order_by(PruvsStripeCheckout.created_at.desc()).first()
-    if not checkout:
-        return None
+    db.query(User).filter_by(id=uid).with_for_update().first()
     previous=db.get(PruvsStripeAccount,uid)
+    checkout=None
+    if not (previous and previous.subscription_id==sub_id):
+        sessions=stripe.v1.checkout.sessions.list({'subscription':sub_id,'limit':100})
+        for session in read(sessions,'data',[]) or []:
+            if identifier(read(session,'customer'))!=customer_id or str(read(session,'client_reference_id'))!=str(uid):
+                continue
+            candidate=db.get(PruvsStripeCheckout,identifier(session))
+            if candidate and candidate.user_id==uid and candidate.plan==plan and candidate.customer_id in (None,customer_id):
+                checkout=candidate
+                break
+        if checkout is None:
+            return None
     if previous and previous.customer_id and previous.customer_id != customer_id:
         return None
     if previous and previous.subscription_id and previous.subscription_id != sub_id and previous.status not in ('canceled','none','incomplete_expired'):
         return None
     items = read(read(subscription,'items'),'data',[]) or []
     paid_price_id = identifier(read(items[0],'price')) if items else None
-    if paid_price_id and paid_price_id != checkout.price_id:
-        # Customer portal changes must not activate unrecognized replacement subscriptions.
-        if not (previous and previous.subscription_id == sub_id):
-            return None
+    expected_price=checkout.price_id if checkout else previous.price_id
+    if len(items)!=1 or not paid_price_id or paid_price_id!=expected_price or not period_end(subscription):
+        return None
     row = previous or stripe_account(db,uid)
     row.customer_id = customer_id
     row.subscription_id = sub_id
     row.plan = plan
-    row.price_id = paid_price_id or checkout.price_id
+    row.price_id = paid_price_id
     row.status = str(read(subscription,'status','active'))
     row.cancel_at_period_end = bool(read(subscription,'cancel_at_period_end',False))
     row.current_period_end = period_end(subscription)
@@ -405,17 +488,17 @@ def _on_event(db, event, stripe):
     event_type = read(event,'type','')
     data = read(read(event,'data'),'object')
     invoice_for_email = None
-    if event_type == 'checkout.session.completed':
+    if event_type in ('checkout.session.completed','checkout.session.async_payment_succeeded'):
         # Associate the signed Checkout Session with our previously created DB row.
         row = db.get(PruvsStripeCheckout, identifier(data))
         if row and str(read(data,'client_reference_id'))==str(row.user_id):
             row.customer_id = identifier(read(data,'customer'))
     elif event_type in ('invoice.paid','invoice.payment_succeeded'):
         sid = _invoice_subscription_id(data)
-        if sid and (read(data,'status') == 'paid' or (read(data,'status') is None and read(data,'paid') is True)):
+        if sid and int(read(data,'amount_paid',0) or 0)>0 and read(data,'paid_out_of_band') is not True and (read(data,'status') == 'paid' or (read(data,'status') is None and read(data,'paid') is True)):
             subscription = stripe.v1.subscriptions.retrieve(sid)
             if read(subscription,'status') in ('active','trialing'):
-                uid = _sync_paid(db, subscription)
+                uid = _sync_paid(db, subscription, stripe)
                 if uid:
                     user = db.get(User,uid)
                     invoice_id = identifier(data)
@@ -437,7 +520,7 @@ def _on_event(db, event, stripe):
             else:
                 row.status = str(status)
             row.cancel_at_period_end = bool(read(data,'cancel_at_period_end',False))
-            row.current_period_end = period_end(data) or row.current_period_end
+            # Only a paid invoice can extend paid-through access.
             row.updated_at = datetime.utcnow()
     elif event_type == 'invoice.payment_failed':
         sid = _invoice_subscription_id(data)
@@ -464,6 +547,8 @@ def send_invoice_notice(invoice_id):
     On failure email remains in outbox so an admin can retry. Stripe dashboard
     must still be configured for invoice/payment email notifications.
     """
+    if os.getenv('PRUVS_STRIPE_MODE','test').lower()=='test' and os.getenv('PRUVS_SANDBOX_EMAIL_ENABLED','false').lower()!='true':
+        return False
     token = os.getenv('RESEND_API_KEY')
     sender = os.getenv('PRUVS_INVOICE_FROM_EMAIL')
     if not token or not sender:
@@ -505,6 +590,20 @@ def send_invoice_notice(invoice_id):
         return True
 
 
+@router.get('/admin/invoices/{invoice_id}/fiscal-preview')
+def admin_fiscal_preview(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
+    from app.react_app.fiscal_preview import fiscal_preview
+    notice=db.get(PruvsInvoiceEmail,invoice_id)
+    if not notice:
+        raise HTTPException(404,'No recorded Pruvs invoice.')
+    stripe=stripe_sdk(require_enabled=False)
+    try:
+        invoice=stripe.v1.invoices.retrieve(invoice_id)
+    except Exception:
+        raise HTTPException(502,'Stripe invoice could not be retrieved.')
+    return fiscal_preview(invoice,'core')
+
+
 @router.get('/admin/invoice-emails')
 def invoice_email_status(identity=Depends(admin), db=Depends(get_db)):
     rows = db.query(PruvsInvoiceEmail).order_by(PruvsInvoiceEmail.invoice_id.desc()).limit(100).all()
@@ -524,7 +623,7 @@ def retry_invoice(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
 
 @webhook_router.post('/webhook')
 async def webhook(request: Request, db=Depends(get_db)):
-    client = stripe_sdk()
+    client = stripe_sdk(require_enabled=False)
     import stripe
     body = await request.body()
     if len(body)>1024*1024:

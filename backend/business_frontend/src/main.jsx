@@ -14,6 +14,8 @@ import CustomerDemo from './CustomerDemo.jsx';
 import ProgramManager from './ProgramManager.jsx';
 import AdminWorkspace from './AdminWorkspace.jsx';
 import TeamAccounts from './TeamAccounts.jsx';
+import MerchantBilling from './BusinessBilling.jsx';
+import './business-billing.css';
 import LocationManager from './LocationManager.jsx';
 import StoreForm from './StoreForm.jsx';
 import {BusinessLanguageProvider,useBusinessLanguage,LanguageSwitcher} from './i18n.jsx';
@@ -27,7 +29,7 @@ const navGroups=[
  ['Workspace',[['overview','Overview',LayoutDashboard],['stores','Locations',Store]]],
  ['Loyalty operations',[['loyalty','Loyalty programs',Gift],['claims','Verify purchases',ScanLine],['integrations','Checkout & discounts',Plug]]],
  ['Campaigns',[['campaigns','AI campaign studio',Sparkles],['promotions','Campaign Library',Sparkles],['customer-demo','Customer demo',Gift]]],
- ['Account',[['team','Team & security',ShieldCheck]]]
+ ['Account',[['team','Team & security',ShieldCheck],['billing','Subscription & billing',ShieldCheck]]]
 ];
 const nav=navGroups.flatMap(group=>group[1]);
 
@@ -133,6 +135,7 @@ function App(){
  {page==='campaigns'&&<PromotionConsole token={token} programs={programs} merchantName={me?.merchant_name} locale={language} mode="promotions" initialView="studio" canManage={['owner','manager'].includes(me?.role)} onOpenLoyalty={()=>navigate('loyalty')}/>}
  {page==='promotions'&&<PromotionConsole token={token} programs={programs} merchantName={me?.merchant_name} locale={language} mode="promotions" initialView="library" canManage={['owner','manager'].includes(me?.role)} focusCampaignId={focusCampaignId} onCampaignFocusHandled={()=>setFocusCampaignId('')} onOpenLoyalty={()=>navigate('loyalty')}/>}
  
+ {page==='billing'&&<MerchantBilling token={token} role={me.role}/>}
  {page==='team'&&<TeamAccounts token={token} api={request} currentEmail={me?.email}
    onPasswordChanged={()=>{updateSession('');setMe(null);inform('Password updated. Sign in with your new password.')}}/>}
  {page==='integrations'&&<><div className="integration-grid"><section className="panel pruvs-checkout-panel"><div className="row-between"><div className="row-icon"><ScanLine size={20}/></div><span className="pill good">Checkout ready</span></div><h2>Issue payment and apply campaign discount</h2><p>Enter or scan the customer’s campaign reward code, verify it, then record the completed payment with the discount applied.</p><RedemptionForm token={token} onSuccess={()=>{reload();inform('Payment recorded and campaign discount redeemed')}} onError={x=>inform(x,true)}/></section><section className="panel"><div className="row-between"><div className="row-icon"><Plug size={20}/></div><span className="pill">Not connected</span></div><h2>POS / SIBS connector</h2><p>Future merchant ECR and approved payment integrations. No live merchant or SIBS system access is configured in this starter.</p></section></div><PromotionConsole token={token} programs={programs} mode="pilot"/><ReconciliationPanel token={token}/><div className="info-banner"><ShieldCheck size={21}/><span>Production integrations will require per-merchant credentials, scoped permissions, idempotent checkout events, reconciliation and approval.</span></div></>}

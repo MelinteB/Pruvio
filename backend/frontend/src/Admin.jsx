@@ -141,9 +141,35 @@ function PlanConfiguration() {
   </Panel>;
 }
 
+function StripeFinanceSummary(){
+  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function load(){setBusy(true);setError('');try{setData(await request('/commerce/billing/admin/finance'));}catch(e){setError(e.message)}finally{setBusy(false)}}
+  const amount=(minor,currency)=>minor==null?'—':(minor/100).toFixed(2)+' '+String(currency||'').toUpperCase();
+  const currencies=[...new Set((data?.daily_totals||[]).map(x=>x.currency))];
+  return <Panel title={t("Financial overview — Stripe sandbox")}>
+    <p className="muted">{t("Account-wide Stripe transactions for the last 30 days. Stripe fee and payout data do not establish bank or fiscal reconciliation. Subscription counts are separated by application.")}</p>
+    <button className="secondary" disabled={busy} onClick={load}>{busy?t("Loading…"):t("Load financial report")}</button>
+    {error&&<Message error={error}/>}
+    {data&&<>{!data.stripe_available&&<Message error={data.message}/>}
+      {data.truncated&&<p role="status">{t("Report limited to the first 100 transactions or payouts. Totals are partial.")}</p>}
+      <h3>{t("Core subscriptions")}</h3><Table rows={data.core_subscriptions}/>
+      <h3>{t("Business subscriptions")}</h3>{data.business_available?<Table rows={data.business_subscriptions}/>:<p>{t("Business billing database not available.")}</p>}
+      {currencies.map(currency=>{const rows=data.daily_totals.filter(x=>x.currency===currency);const max=Math.max(1,...rows.map(x=>Math.max(0,x.gross_payments_minor)));
+        const sum=key=>rows.reduce((s,x)=>s+x[key],0);
+        return <section key={currency}><h3>{currency.toUpperCase()} · {t("Stripe balance activity")}</h3><div className="row wrap"><strong>{t("Payments")}: {amount(sum('gross_payments_minor'),currency)}</strong><span>{t("Refunds")}: {amount(sum('refunds_minor'),currency)}</span><span>{t("Transaction fees")}: {amount(sum('transaction_fees_minor'),currency)}</span><span>{t("Separate Stripe fee entries")}: {amount(sum('separate_stripe_fees_minor'),currency)}</span></div>
+          <div role="img" aria-label={t("Daily gross payments chart")}>{rows.map(x=><div key={x.date} style={{display:'grid',gridTemplateColumns:'minmax(90px,130px) minmax(0,1fr) minmax(80px,130px)',gap:8,alignItems:'center',margin:'6px 0'}}><small>{x.date}</small><progress style={{width:'100%'}} value={Math.max(0,x.gross_payments_minor)} max={max}/><small>{amount(x.gross_payments_minor,currency)}</small></div>)}</div>
+        </section>})}
+      <h3>{t("Stripe balance transactions")}</h3><Table rows={data.transactions.map(x=>({date:x.date,type:x.type,amount:amount(x.amount_minor,x.currency),fee:amount(x.fee_minor,x.currency),net:amount(x.net_minor,x.currency),status:x.status,id:x.id}))}/>
+      <h3>{t("Stripe payouts")}</h3><Table rows={data.payouts.map(x=>({id:x.id,amount:amount(x.amount_minor,x.currency),status:x.status,arrival_date:x.arrival_date}))}/>
+    </>}
+  </Panel>;
+}
+
 function InvoiceEmailQueue(){
   const {data,reload,error}=useLoad(()=>request('/commerce/billing/admin/invoice-emails'),[]);
   const [busy,setBusy]=useState(false),[note,setNote]=useState('');
+  const [preview,setPreview]=useState(null);
+  async function showPreview(row){setBusy(true);setNote('');try{setPreview(await request('/commerce/billing/admin/invoices/'+encodeURIComponent(row.invoice_id)+'/fiscal-preview'));}catch(e){setNote(e.message)}finally{setBusy(false)}}
   async function retry(row){setBusy(true);setNote('');try{
     const result=await send('/commerce/billing/admin/invoice-emails/'+encodeURIComponent(row.invoice_id)+'/retry',{});
     setNote(result.ok?'Invoice email sent or already delivered.':'Email not delivered. Verify RESEND_API_KEY and PRUVS_INVOICE_FROM_EMAIL in Render.');await reload();
@@ -153,7 +179,8 @@ function InvoiceEmailQueue(){
     {error&&<Message error={error}/>}{note&&<Message>{note}</Message>}
     <button className="secondary" disabled={busy} onClick={reload}>{t("Refresh delivery status")}</button>
     {!data?.length?<p>{t("No invoice email records.")}</p>:<ul>{data.map(r=><li key={r.invoice_id}>{r.invoice_id} {t("· User #")}{r.user_id} · {r.state} {t("· Attempts")} {r.attempts}
-      {r.error&&<small>{r.error}</small>}{r.state!=='sent'&&<button disabled={busy||r.attempts>=5} onClick={()=>retry(r)}>{t("Retry email")}</button>}</li>)}</ul>}
+      <button disabled={busy} onClick={()=>showPreview(r)}>Fiscal data preview</button>{r.error&&<small>{r.error}</small>}{r.state!=='sent'&&<button disabled={busy||r.attempts>=5} onClick={()=>retry(r)}>{t("Retry email")}</button>}</li>)}</ul>}
+    {preview&&<div className="panel"><h3>Non-fiscal sandbox preview</h3><p>Stripe invoice: {preview.stripe_invoice_id}</p><p>Total: {(preview.total_minor/100).toFixed(2)} {preview.currency?.toUpperCase()}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>}
   </details>;
 }
 
@@ -161,7 +188,7 @@ function PendingUpgrades() {
   const {data,reload,error}=useLoad(()=>request('/commerce/admin/upgrade-requests'),[]);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   async function act(row,approve){
-    if(approve&&!window.confirm(`Assign ${row.requested_corePlanName(plan)} to ${row.name} without charging payment?`))return;
+    if(approve&&!window.confirm(`Assign ${corePlanName(row.requested_plan)} to ${row.name} without charging payment?`))return;
     setBusy(true);setNotice('');
     try{
       if(approve)await send('/commerce/admin/users/'+row.user_id+'/subscription',{plan:row.requested_plan},'PUT');
@@ -170,7 +197,7 @@ function PendingUpgrades() {
     }catch(e){setNotice(e.message)}finally{setBusy(false)}
   }
   return <Panel title={t("Subscription upgrade requests" )}>{error&&<Message error={error}/>}{notice&&<Message>{notice}</Message>}
-    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{row.current_corePlanName(plan)} → {row.requested_corePlanName(plan)} · {row.requested_at.slice(0,16)} UTC</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
+    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{corePlanName(row.current_plan)} → {corePlanName(row.requested_plan)} · {row.requested_at.slice(0,16)} UTC</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
   </Panel>;
 }
 
@@ -279,7 +306,7 @@ export default function Admin() {
  <div className="stats">{operational.data && <><Panel><span>{t("OCR completions this month")}</span><strong>{operational.data.ocr_completed}</strong><small>{operational.data.ocr_attempts} {t("external OCR log entries")}</small></Panel><Panel><span>{t("Messages / notification events")}</span><strong>{operational.data.notification_events}</strong><small>{operational.data.notification_unread} {t("unread outbox events")}</small></Panel></>}{['users', 'cases', 'split_bill_sessions'].map(key => <Panel key={key}><span>{catalog.data?.find(c => c.key === key)?.label || key}</span><strong>{catalog.data?.find(c => c.key === key)?.count ?? '—'}</strong></Panel>)}</div>
  <section className="v22-admin-advanced">
    <button type="button" className="secondary v22-admin-billing-toggle" aria-expanded={showBilling} onClick={()=>setShowBilling(v=>!v)}>{showBilling?'Hide':'Show'} {t("subscriptions, billing and advanced finance operations")}</button>
-   {showBilling&&<div className="v22-admin-billing"><PendingUpgrades/><InvoiceEmailQueue/><PlanConfiguration/></div>}
+   {showBilling&&<div className="v22-admin-billing"><StripeFinanceSummary/><PendingUpgrades/><InvoiceEmailQueue/><PlanConfiguration/></div>}
  </section>
  <div className="admin-layout"><aside className="panel admin-menu"><h3>{t("Key operations")}</h3>
    {['users','cases','split_bill_sessions','expense_reports','push_events'].map(key=>{
