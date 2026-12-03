@@ -5,6 +5,7 @@ import { send, request } from './api';
 import { useApp, Panel, Message } from './common';
 
 const ORDER=['free','plus','business'];
+const planName=key=>key==='business'?'PRO':String(key||'free').toUpperCase();
 const FEATURES=[
   'Split bills, item assignments, settlement tracking and history',
   'Receipt review, item corrections and translations',
@@ -80,7 +81,7 @@ export default function Membership(){
       <h3>{t("Membership")}</h3>
       <p className="muted">{t("Manage your subscription and included usage.")}</p>
       <div className="membership-grid">
-        <div><p className="muted">{t("Current subscription")}</p><div className="membership-current">{plan.toUpperCase()}</div><small>{membership?.source==='administrator'?'Assigned by administration':membership?.source==='stripe'?'Paid through Stripe':'Free by default'} {t("· Month")} {membership?.month||'—'} {t("(UTC)")}</small></div>
+        <div><p className="muted">{t("Current subscription")}</p><div className="membership-current">{planName(plan)}</div><small>{membership?.source==='administrator'?'Assigned by administration':membership?.source==='stripe'?'Paid through Stripe':'Free by default'} {t("· Month")} {membership?.month||'—'} {t("(UTC)")}</small></div>
         <div><p className="muted">{t("Receipt storage")}</p><div className="membership-current" style={{fontSize:'1.3rem'}}>{plan==='free'?'On this device':'Local + Cloud'}</div><small>{membership?.storage?.description||'Free: device-only storage. Paid: private cloud backup.'}</small></div>
       </div>
       <h3>{t("Monthly usage")}</h3>
@@ -91,7 +92,7 @@ export default function Membership(){
       <div className="membership-plans">{ORDER.map(key=>{
         const item=membership?.plans?.[key];
         return <div className={'membership-tier'+(plan===key?' is-current':'')} key={key}>
-          <strong>{key.toUpperCase()}</strong><div>{item?.price_display||'—'} / {item?.interval_count>1?item.interval_count+' ':''}{item?.interval||'month'}</div>
+          <strong>{item?.name?.toUpperCase()||planName(key)}</strong><div>{item?.price_display||'—'} / {item?.interval_count>1?item.interval_count+' ':''}{item?.interval||'month'}</div>
           <p><strong>{item?.ocr_allowance??'—'} {t("AI OCR")}</strong> {t("scans / month")}</p>
           <p><strong>{item?.expense_reports??'—'}</strong> {t("expense reports / month")}</p>
           <small>{item?.description}</small><p className="muted">{key==='free'?'Receipts stored on this device only. No cloud backup.':'Local copies with private cloud backup.'}</p>
