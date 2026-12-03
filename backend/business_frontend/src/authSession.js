@@ -1,7 +1,7 @@
 const SESSION_KEY = 'pruvs-business-session-v1';
 const PAGE_KEY = 'pruvs-business-page-v1';
 
-const ROUTES = new Set(['overview','stores','loyalty','claims','pilot','integrations','campaigns','promotions','customer-demo','team']);
+const ROUTES = new Set(['overview','stores','loyalty','claims','pilot','integrations','campaigns','promotions','customer-demo','team','billing']);
 
 export function restoreBusinessSession(storage = globalThis.sessionStorage) {
   try {
@@ -26,6 +26,7 @@ export function saveBusinessSession(token, storage = globalThis.sessionStorage) 
 
 export function restoreBusinessPage(storage = globalThis.sessionStorage) {
   try {
+    if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('billing')) return 'billing';
     const page = storage?.getItem(PAGE_KEY);
     return ROUTES.has(page) ? (page === 'pilot' ? 'integrations' : page) : 'overview';
   } catch {
