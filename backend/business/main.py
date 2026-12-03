@@ -50,6 +50,8 @@ from .receipt_packages_v0618 import router as receipt_package_router
 app.include_router(receipt_package_router)
 from .campaign_ai_profiles_v0727 import router as campaign_ai_profiles_router
 app.include_router(campaign_ai_profiles_router)
+from .billing import router as billing_router
+app.include_router(billing_router)
 
 def owned(db, cls, object_id, merchant_id):
     item=db.get(cls,object_id)
