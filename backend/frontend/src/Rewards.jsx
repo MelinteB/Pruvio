@@ -411,13 +411,16 @@ function AccountRewards(){
         })}</div>:<div className="pruvs-rewards-empty"><span><Gift size={24}/></span><div><strong>{t('No rewards unlocked yet')}</strong><p>{t('Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.')}</p><button type="button" className="secondary" onClick={()=>selectView('offers')}>{t('Explore loyalty programs')} <ChevronRight size={15}/></button></div></div>}
       </Panel>
       <Panel title="Discount reconciliation">
-        <p className="muted">Only merchant-confirmed redemptions appear here. These records are not bank or POS settlement confirmation.</p>
+        <p className="muted">{t('Sale totals are reported by the merchant and are not independently verified by a POS or bank system.')}</p>
         {redemptionsState==='unavailable'?<p role="status">Discount history is temporarily unavailable while the Business reconciliation service is being updated.</p>:
          redemptions.length?redemptions.map(item=><div className="rewards-wallet-row" key={item.id}>
-         <div><strong>{new Date(item.created_at).toLocaleDateString()} · Discount {money(item.discount_minor/100,item.currency)}</strong>
-          <small>Merchant sale: {item.sale_reference} · Linked receipt: {item.source_receipt_ref?.slice(0,12)||'Not linked'}</small>
-          <small>Evidence: {item.verification_source==='merchant_attested'?'Merchant confirmed':'Pending reconciliation'}</small></div>
-        </div>):<p>No redeemed discounts yet.</p>}
+         <div><strong>{new Date(item.created_at).toLocaleDateString()} · {t('Discount reconciliation')}</strong>
+          <small>{t('Sale before discount')}: {money((item.sale_amount_minor||0)/100,item.currency)}</small>
+          <small>{t('Voucher discount')}: −{money((item.discount_minor||0)/100,item.currency)}</small>
+          <small>{t('Customer paid')}: {money(Math.max(0,(item.sale_amount_minor||0)-(item.discount_minor||0))/100,item.currency)}</small>
+          <small>{t('Merchant sale')}: {item.sale_reference} · {t('Linked receipt')}: {item.source_receipt_ref?.slice(0,12)||t('Not linked')}</small>
+          <small>{t('Evidence')}: {item.verification_source==='merchant_attested'?t('Merchant confirmed'):t('Pending reconciliation')}</small></div>
+        </div>):<p>{t('No redeemed discounts yet.')}</p>}
        </Panel>
        {activeVoucher&&<div className="pruvs-v7151-voucher-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setActiveVoucher(null)}}>
          <section className="pruvs-v7151-voucher" role="dialog" aria-modal="true" aria-label="Merchant checkout voucher">

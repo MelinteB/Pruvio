@@ -3,6 +3,17 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+  'Sale total before discount (RON)':'Valoarea vânzării înainte de reducere (RON)',
+  'Enter full sale total before applying the voucher':'Introdu valoarea integrală a vânzării înainte de aplicarea voucherului',
+  'Sale before discount':'Vânzare înainte de reducere',
+  'Voucher discount':'Reducerea voucherului',
+  'Customer pays':'Clientul plătește',
+  'Customer paid':'Achitat de client',
+  'Amount not entered':'Valoare neintrodusă',
+  'Sale totals are reported by the merchant and are not independently verified by a POS or bank system.':'Valorile vânzărilor sunt declarate de comerciant și nu sunt verificate independent de un sistem POS sau bancar.',
+  'Discount reconciliation':'Reconcilierea reducerilor',
+  'Receipt':'Bon',
+  'Not linked':'Neconectat',
   "Review receipt packages":"Verifică pachetele de bonuri",
   "{count} ready for review":"{count} pachete de verificat",
   "Customers submit their receipts directly. Review the complete package, then approve the voucher or reject it with a reason.":"Clienții trimit bonurile direct. Verifică pachetul complet, apoi aprobă voucherul sau respinge pachetul cu un motiv.",
