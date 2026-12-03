@@ -116,3 +116,46 @@ def test_core_social_login_has_supported_provider_options_and_preserves_apple_ca
     assert 'response_mode"] = "form_post"' in social
     assert '@router.post("/{provider}/callback")' in social
     assert "pruvs_social_accounts" not in source  # UI never sees provider subjects
+
+
+def test_core_ron_catalog_seed_is_idempotent_and_preserves_admin_edits():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.pruvs_billing import PruvsPlanConfig
+    from app.react_app.plan_catalog import plan_catalog, seed_staging_core_catalog, update_plan
+    engine = create_engine("sqlite:///:memory:")
+    PruvsPlanConfig.__table__.create(engine)
+    with Session(engine) as db:
+        seed_staging_core_catalog(db)
+        plans = plan_catalog(db)
+        assert [(plans[k]['price_minor'], plans[k]['ocr_allowance'], plans[k]['expense_reports'])
+                for k in ('free', 'plus', 'business')] == [(0, 2, 1), (1999, 15, 10), (3999, 45, 25)]
+        assert all(p['currency'] == 'ron' for p in plans.values())
+        assert plans['business']['name'] == 'Pro'
+        versions = {k: p['version'] for k, p in plans.items()}
+        seed_staging_core_catalog(db)
+        assert {k: p['version'] for k,p in plan_catalog(db).items()} == versions
+        update_plan(db, 'plus', {'version': versions['plus'], 'price': '21.99', 'currency': 'ron'}, 1)
+        seed_staging_core_catalog(db)
+        assert plan_catalog(db)['plus']['price_minor'] == 2199
+    engine.dispose()
+
+
+def test_stripe_sandbox_guardrails(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from app.react_app.billing import stripe_sdk
+    import stripe
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING', 'true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE', 'test')
+    monkeypatch.setenv('PRUVS_STRIPE_ENABLED', 'false')
+    monkeypatch.setenv('STRIPE_SECRET_KEY', 'rk_test_unit_test')
+    monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'whsec_unit_test')
+    with pytest.raises(HTTPException):
+        stripe_sdk()
+    assert isinstance(stripe_sdk(require_enabled=False), stripe.StripeClient)
+    monkeypatch.setenv('PRUVS_STRIPE_ENABLED', 'true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE', 'live')
+    monkeypatch.setenv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
+    with pytest.raises(HTTPException):
+        stripe_sdk()
