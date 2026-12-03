@@ -159,3 +159,65 @@ def test_stripe_sandbox_guardrails(monkeypatch):
     monkeypatch.setenv('STRIPE_SECRET_KEY', 'rk_live_unit_test')
     with pytest.raises(HTTPException):
         stripe_sdk()
+
+
+def test_business_billing_uses_separate_tenant_records_and_deduplicates_invoice():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+    from business.db import Base
+    from business.models import Merchant, Staff
+    from business.billing_models import (BusinessBillingPlan, BusinessBillingAccount,
+        BusinessBillingCheckout, BusinessBillingInvoice, BusinessBillingEvent, BusinessBillingEmail)
+    from business.billing import catalog, record_paid
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine, tables=[x.__table__ for x in (
+        Merchant, Staff, BusinessBillingPlan, BusinessBillingAccount, BusinessBillingCheckout,
+        BusinessBillingInvoice, BusinessBillingEvent, BusinessBillingEmail)])
+    with Session(engine) as db:
+        assert [p['price_minor'] for p in catalog(db)] == [9900,24900,49900]
+        db.add_all([Merchant(id='m1',name='Merchant 1'), Merchant(id='m2',name='Merchant 2')])
+        db.flush()
+        db.add(Staff(id='s1',merchant_id='m1',email='owner@example.test',password_hash='unused',role='owner'))
+        db.flush()
+        db.add(BusinessBillingAccount(merchant_id='m1',customer_id='cus_merchant'))
+        db.add(BusinessBillingCheckout(session_id='cs_merchant',merchant_id='m1',staff_id='s1',
+               customer_id='cus_merchant',price_id='price_starter',plan='starter',subscription_id='sub_merchant'))
+        db.commit()
+        stripe=Mock()
+        stripe.v1.subscriptions.retrieve.return_value={'id':'sub_merchant','customer':'cus_merchant',
+            'status':'active','items':{'data':[{'price':{'id':'price_starter'},'current_period_end':2000000000,'quantity':1}]}}
+        invoice={'id':'in_merchant','customer':'cus_merchant','subscription':'sub_merchant',
+                 'status':'paid','amount_paid':9900,'currency':'ron','hosted_invoice_url':'https://invoice.stripe.com/example'}
+        # A Core/unknown Stripe customer must never activate a merchant subscription.
+        assert record_paid(db,stripe,{**invoice,'customer':'cus_core'}) == []
+        assert db.get(BusinessBillingAccount,'m2') is None
+        record_paid(db,stripe,invoice)
+        db.commit()
+        assert db.get(BusinessBillingAccount,'m1').plan=='starter'
+        assert db.get(BusinessBillingInvoice,'in_merchant').amount_paid==9900
+        assert record_paid(db,stripe,invoice)==[]
+        assert len(db.scalars(select(BusinessBillingInvoice)).all())==1
+    engine.dispose()
+
+
+def test_business_billing_owner_role_and_sandbox_only(monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from business.billing import owner, client
+    with pytest.raises(HTTPException) as exc:
+        owner(SimpleNamespace(role='manager'))
+    assert exc.value.status_code==403
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setenv('PRUVS_BUSINESS_STRIPE_ENABLED','false')
+    monkeypatch.setenv('STRIPE_SECRET_KEY','rk_test_unit_test')
+    monkeypatch.setenv('STRIPE_BUSINESS_WEBHOOK_SECRET','whsec_unit_test')
+    with pytest.raises(HTTPException):
+        client()
+    monkeypatch.setenv('PRUVS_BUSINESS_STRIPE_ENABLED','true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','live')
+    with pytest.raises(HTTPException):
+        client()
