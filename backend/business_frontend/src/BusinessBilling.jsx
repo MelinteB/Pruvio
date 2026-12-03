@@ -58,6 +58,8 @@ export default function MerchantBilling({token,role}){
 
 export function BusinessFinance({token}){
   const [data,setData]=useState(null),[outbox,setOutbox]=useState([]),[draft,setDraft]=useState({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [preview,setPreview]=useState(null);
+  async function showPreview(invoiceId){setBusy(true);setError('');try{setPreview(await billingRequest(token,'/v1/platform/billing/invoices/'+encodeURIComponent(invoiceId)+'/fiscal-preview'));}catch(e){setError(e.message)}finally{setBusy(false)}}
   async function reload(){
     setError('');try{
       const [finance,emails]=await Promise.all([billingRequest(token,'/v1/platform/billing/finance'),billingRequest(token,'/v1/platform/billing/email-outbox')]);
@@ -89,7 +91,8 @@ export function BusinessFinance({token}){
         <button className="btn outline" disabled={busy||!data.schema_ready||!d.attach||!p.version} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key+'/attach-price','POST',{version:p.version,price_id:d.attach})}>Verify and attach</button>
       </details>})}
       <h3>Invoice reconciliation</h3><p>Stripe fee matching does not confirm bank payout or fiscal invoice submission.</p>
-      <div className="pruvs-billing-table"><table><thead><tr>{['Merchant','Invoice','Gross','Stripe fee','Stripe net','Matching status','Fiscal status','Action'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{data.invoices.map(x=><tr key={x.invoice_id}><td>{x.merchant_id}</td><td>{x.invoice_id}</td><td>{money(x.amount_paid,x.currency)}</td><td>{money(x.stripe_fee_minor,x.settlement_currency||x.currency)}</td><td>{money(x.stripe_net_minor,x.settlement_currency||x.currency)}</td><td>{x.reconciliation_status}</td><td>{x.fiscal_status}</td><td><button className="btn outline" disabled={busy} onClick={()=>mutate('/v1/platform/billing/invoices/'+encodeURIComponent(x.invoice_id)+'/reconcile','POST',{})}>Match Stripe</button></td></tr>)}</tbody></table></div>
+      <div className="pruvs-billing-table"><table><thead><tr>{['Merchant','Invoice','Gross','Stripe fee','Stripe net','Matching status','Fiscal status','Action'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{data.invoices.map(x=><tr key={x.invoice_id}><td>{x.merchant_id}</td><td>{x.invoice_id}</td><td>{money(x.amount_paid,x.currency)}</td><td>{money(x.stripe_fee_minor,x.settlement_currency||x.currency)}</td><td>{money(x.stripe_net_minor,x.settlement_currency||x.currency)}</td><td>{x.reconciliation_status}</td><td>{x.fiscal_status}</td><td><button className="btn outline" disabled={busy} onClick={()=>mutate('/v1/platform/billing/invoices/'+encodeURIComponent(x.invoice_id)+'/reconcile','POST',{})}>Match Stripe</button><button className="btn outline" disabled={busy} onClick={()=>showPreview(x.invoice_id)}>Fiscal data preview</button></td></tr>)}</tbody></table></div>
+      {preview&&<section className="panel"><h3>Non-fiscal sandbox preview</h3><p>Stripe invoice: {preview.stripe_invoice_id}</p><p>Total: {money(preview.total_minor,preview.currency)}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button className="btn outline" onClick={()=>setPreview(null)}>Close preview</button></section>}
       <h3>Email delivery</h3><div className="pruvs-billing-table"><table><thead><tr>{['Invoice','Recipient','State','Attempts','Action'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{outbox.map(x=><tr key={x.id}><td>{x.invoice_id}</td><td>{x.recipient_role}</td><td>{x.status}</td><td>{x.attempts}</td><td><button className="btn outline" disabled={busy||x.status==='sent'||x.attempts>=5} onClick={()=>mutate('/v1/platform/billing/email-outbox/'+encodeURIComponent(x.id)+'/retry','POST',{})}>Retry</button></td></tr>)}</tbody></table></div>
     </>}
   </section>;
