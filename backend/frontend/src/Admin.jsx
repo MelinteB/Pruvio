@@ -78,6 +78,8 @@ function AdminMembership({userId}) {
 
 function PlanConfiguration() {
   const {data,reload,error,loading}=useLoad(()=>request('/commerce/billing/admin/plans'),[]);
+  const [stripeCheck,setStripeCheck]=useState(null),[checkingStripe,setCheckingStripe]=useState(false);
+  async function checkStripe(){setCheckingStripe(true);try{setStripeCheck(await request('/commerce/billing/admin/readiness'));}catch(e){setStripeCheck({message:e.message});}finally{setCheckingStripe(false);}}
   const costs=useLoad(()=>request('/commerce/billing/admin/pc-costs'),[]);
   const rewards=useLoad(()=>request('/commerce/admin/referral-rewards'),[]);
   const [rewardDraft,setRewardDraft]=useState(null);
@@ -107,6 +109,9 @@ function PlanConfiguration() {
   }catch(e){setNote(e.message)}finally{setPending('')}}
   const set=(key,field,value)=>setDraft(d=>({...d,[key]:{...d[key],[field]:value}}));
   return <Panel title={t("Subscription plans & pricing" )}>
+    <div className="billing-credit-costs"><h3>{t("Stripe connection")}</h3><button type="button" disabled={checkingStripe} onClick={checkStripe}>{checkingStripe?t("Checking…"):t("Check Stripe configuration")}</button>
+      {stripeCheck&&<div role="status"><p>{t("Mode")}: {stripeCheck.mode||'—'} · {t("Checkout")}: {stripeCheck.payments_enabled?t("Enabled"):t("Disabled")}</p><p>{t("API connection")}: {stripeCheck.api_connected?t("Connected"):t("Not verified")} · {t("Mode verified")}: {stripeCheck.mode_verified?t("Yes"):t("No")}</p><p>{t("Webhook secret configured")}: {stripeCheck.webhook_secret_present?t("Yes"):t("No")} · {t("Invoice sender configured")}: {stripeCheck.email_sender_configured?t("Yes"):t("No")} · {t("Owner copy configured")}: {stripeCheck.owner_copy_configured?t("Yes"):t("No")}</p>{stripeCheck.message&&<p>{stripeCheck.message}</p>}</div>}
+    </div>
     <p className="muted">{t("Edit subscription price, period, quotas and features. Quota changes apply to all accounts immediately; price changes must be published as a new Stripe Price. Existing paying customers retain their existing billed price until migrated separately.")}</p>
     {error&&<Message error={error}/>}{note&&<Message>{note}</Message>}{loading&&<Spinner/>}
     {rewardDraft&&<div className="billing-credit-costs"><h3>{t("Referral rewards")}</h3>
