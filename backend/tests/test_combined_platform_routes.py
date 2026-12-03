@@ -161,6 +161,19 @@ def test_stripe_sandbox_guardrails(monkeypatch):
         stripe_sdk()
 
 
+def test_core_subscription_workspace_exposes_separate_billing_and_admin_setup():
+    source = (BACKEND / "frontend" / "src" / "Membership.jsx").read_text(encoding="utf-8")
+    account = (BACKEND / "frontend" / "src" / "Account.jsx").read_text(encoding="utf-8")
+    assert "subscription-workspace.css" in source
+    assert "tab==='plans'" in source and "tab==='billing'" in source and "tab==='credits'" in source
+    assert "/commerce/billing/checkout" in source
+    assert "/commerce/billing/admin/readiness" in source
+    assert "user?.is_admin&&" in source
+    assert "safeStripeUrl" in source
+    assert "STRIPE_SECRET_KEY" not in source
+    assert "Subscription & billing" in account
+
+
 def test_business_billing_uses_separate_tenant_records_and_deduplicates_invoice():
     from types import SimpleNamespace
     from unittest.mock import Mock
