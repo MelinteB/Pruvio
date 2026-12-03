@@ -103,6 +103,11 @@ async def lifespan(_app: FastAPI):
                         "merchant_staff_actions_v1", "merchant_signup_rates"})
         # The migration already created all tables. Runtime must never own or
         # create tables, including Google Places links.
+    # Idempotent staging-only catalog data initialization, no schema changes.
+    from app.db.database import SessionLocal
+    from app.react_app.plan_catalog import seed_staging_core_catalog
+    with SessionLocal() as db:
+        seed_staging_core_catalog(db)
     async with core_app.router.lifespan_context(core_app):
         yield
 

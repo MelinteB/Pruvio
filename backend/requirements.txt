@@ -23,3 +23,4 @@ openai>=2.0.0,<3.0.0
 pywebpush>=2.0,<3.0
 PyJWT[crypto]>=2.9,<3
 phonenumbers>=8.13,<10
+stripe==17.1.0

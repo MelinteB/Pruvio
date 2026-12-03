@@ -16,7 +16,7 @@ from app.models.pruvs_commerce import DemoSubscription
 from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
     PruvsStripeCheckout, PruvsStripeEvent, PruvsInvoiceEmail)
 from app.react_app.auth import current, admin
-from app.react_app.plan_catalog import get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
+from app.react_app.plan_catalog import PLAN_NAMES, get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
 
 router = APIRouter(prefix='/api/v1/commerce/billing', tags=['Stripe subscriptions'])
 webhook_router = APIRouter(prefix='/api/v1/stripe', tags=['Stripe webhooks'])
@@ -26,20 +26,22 @@ def enabled():
     return os.getenv('PRUVS_STRIPE_ENABLED', 'false').lower() == 'true'
 
 
-def stripe_sdk():
+def stripe_sdk(require_enabled=True):
     try:
         import stripe
     except ImportError:
         raise HTTPException(503, 'Stripe SDK is unavailable. Install Python stripe dependency.')
     secret = os.getenv('STRIPE_SECRET_KEY', '')
-    if not enabled() or not secret or not os.getenv('STRIPE_WEBHOOK_SECRET'):
+    if (require_enabled and not enabled()) or not secret or not os.getenv('STRIPE_WEBHOOK_SECRET','').startswith('whsec_'):
         raise HTTPException(503, 'Subscription payments are not configured.')
-    if os.getenv('PRUVS_STRIPE_MODE', 'test') == 'test' and not secret.startswith('sk_test_'):
-        raise HTTPException(503, 'Refusing live credentials while Stripe test mode is selected.')
-    if os.getenv('PRUVS_STRIPE_MODE', 'test') == 'live' and not secret.startswith('sk_live_'):
-        raise HTTPException(503, 'Refusing test credentials in Stripe live mode.')
-    stripe.api_key = secret
-    return stripe
+    mode = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower()
+    if mode not in ('test', 'live'):
+        raise HTTPException(503, 'Invalid Stripe mode.')
+    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').strip().lower() == 'true' and mode != 'test':
+        raise HTTPException(503, 'Live Stripe payments are not permitted in staging.')
+    if not secret.startswith((f'sk_{mode}_', f'rk_{mode}_')):
+        raise HTTPException(503, 'Stripe credentials do not match the selected mode.')
+    return stripe.StripeClient(secret, stripe_version='2026-11-18.endive')
 
 
 def base_url():
@@ -95,9 +97,10 @@ def billing_snapshot(db, uid):
 @router.post('/checkout')
 def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     stripe = stripe_sdk()
-    plan_key = str(body.get('plan', '')).lower()
+    plan_key = str(body.get('plan', '')).strip().lower()
+    if plan_key == 'pro': plan_key = 'business'
     if plan_key not in ('plus', 'business'):
-        raise HTTPException(422, 'Choose Plus or Business.')
+        raise HTTPException(422, 'Choose Plus or Pro.')
     plan = get_plan(db, plan_key)
     if not plan['stripe_price_id']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
@@ -114,6 +117,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'A checkout session was created recently. Complete or cancel it before retrying.')
     kwargs = {
         'mode': 'subscription',
+        'integration_identifier': 'pruvs_membership_qnvkthmz',
         'line_items': [{'price': plan['stripe_price_id'], 'quantity': 1}],
         'client_reference_id': str(uid),
         'billing_address_collection': 'required',
@@ -129,7 +133,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     else:
         kwargs['customer_email'] = identity[0].email
     try:
-        session = stripe.checkout.Session.create(**kwargs)
+        session = stripe.v1.checkout.sessions.create(kwargs)
     except Exception:
         raise HTTPException(502, 'Could not start Stripe Checkout. Try again.')
     session_id = identifier(session)
@@ -156,7 +160,7 @@ def cancel(identity=Depends(current), db=Depends(get_db)):
     if row.cancel_at_period_end:
         return {'ok': True, 'cancel_at_period_end': True}
     try:
-        subscription = stripe.Subscription.modify(row.subscription_id, cancel_at_period_end=True)
+        subscription = stripe.v1.subscriptions.update(row.subscription_id, {'cancel_at_period_end': True})
     except Exception:
         raise HTTPException(502, 'Unable to schedule cancellation. Try again.')
     row.cancel_at_period_end = bool(read(subscription, 'cancel_at_period_end'))
@@ -173,7 +177,7 @@ def resume(identity=Depends(current), db=Depends(get_db)):
     if not row.cancel_at_period_end:
         return {'ok': True, 'cancel_at_period_end': False}
     try:
-        subscription = stripe.Subscription.modify(row.subscription_id, cancel_at_period_end=False)
+        subscription = stripe.v1.subscriptions.update(row.subscription_id, {'cancel_at_period_end': False})
     except Exception:
         raise HTTPException(502, 'Unable to resume renewal. Your plan may have expired.')
     row.cancel_at_period_end = bool(read(subscription, 'cancel_at_period_end'))
@@ -188,8 +192,11 @@ def portal(identity=Depends(current), db=Depends(get_db)):
     if not row or not row.customer_id:
         raise HTTPException(409, 'There is no billing customer on this account.')
     try:
-        session = stripe.billing_portal.Session.create(customer=row.customer_id,
-                                                        return_url=base_url()+'/account#membership')
+        params = {'customer': row.customer_id, 'return_url': base_url()+'/account#membership'}
+        config = os.getenv('STRIPE_PORTAL_CONFIG_ID', '').strip()
+        if config:
+            params['configuration'] = config
+        session = stripe.v1.billing_portal.sessions.create(params)
     except Exception:
         raise HTTPException(502, 'Billing portal is not yet configured in Stripe.')
     return {'url': read(session,'url')}
@@ -202,7 +209,7 @@ def invoices(identity=Depends(current), db=Depends(get_db)):
     if not row or not row.customer_id:
         return []
     try:
-        result = stripe.Invoice.list(customer=row.customer_id, limit=20)
+        result = stripe.v1.invoices.list({'customer': row.customer_id, 'limit': 20})
     except Exception:
         raise HTTPException(502, 'Cannot load invoices right now.')
     return [{'id': read(inv,'id'), 'status': read(inv,'status'),
@@ -210,6 +217,28 @@ def invoices(identity=Depends(current), db=Depends(get_db)):
              'total_minor': read(inv,'total',0), 'currency': read(inv,'currency'),
              'invoice_url': read(inv,'hosted_invoice_url'), 'pdf_url': read(inv,'invoice_pdf')}
             for inv in read(result,'data',[]) or []]
+
+
+@router.get('/admin/readiness')
+def stripe_readiness(identity=Depends(admin)):
+    """Read-only API probe, including while customer checkout is disabled."""
+    mode = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower()
+    result = {
+        'mode': mode, 'payments_enabled': enabled(),
+        'api_key_present': bool(os.getenv('STRIPE_SECRET_KEY')),
+        'webhook_secret_present': os.getenv('STRIPE_WEBHOOK_SECRET', '').startswith('whsec_'),
+        'api_connected': False, 'mode_verified': False,
+        'email_sender_configured': bool(os.getenv('RESEND_API_KEY') and os.getenv('PRUVS_INVOICE_FROM_EMAIL')),
+        'owner_copy_configured': bool(os.getenv('STRIPE_OWNER_EMAIL', '').strip()),
+    }
+    try:
+        client = stripe_sdk(require_enabled=False)
+        balance = client.v1.balance.retrieve()
+        result['api_connected'] = True
+        result['mode_verified'] = read(balance, 'livemode') is (mode == 'live')
+    except Exception:
+        result['message'] = 'Unable to verify Stripe API; check key, Balance read permission and environment.'
+    return result
 
 
 @router.get('/admin/plans')
@@ -247,20 +276,19 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     price_id = row.stripe_price_id
     try:
         if not product_id:
-            product = stripe.Product.create(name='Pruvs '+key.title(),
-                  description=row.description,
-                  metadata={'pruvs_plan':key},
-                  idempotency_key=f'pruvs-{key}-product')
+            product = stripe.v1.products.create({'name': 'Pruvs Core '+PLAN_NAMES[key],
+                  'description': row.description, 'metadata': {'pruvs_plan':key}},
+                  {'idempotency_key': f'pruvs-{key}-product'})
             product_id = identifier(product)
         else:
-            stripe.Product.modify(product_id, name='Pruvs '+key.title(),
-                    description=row.description)
+            stripe.v1.products.update(product_id, {'name': 'Pruvs Core '+PLAN_NAMES[key],
+                    'description': row.description})
         if not price_id:
-            price = stripe.Price.create(product=product_id, currency=row.currency,
-                        unit_amount=row.price_minor,
-                        recurring={'interval':row.interval,'interval_count':row.interval_count},
-                        metadata={'pruvs_plan':key,'catalog_version':str(row.version)},
-                        idempotency_key=f'pruvs-{key}-v{row.version}-price')
+            price = stripe.v1.prices.create({'product': product_id, 'currency': row.currency,
+                        'unit_amount': row.price_minor,
+                        'recurring': {'interval':row.interval,'interval_count':row.interval_count},
+                        'metadata': {'pruvs_plan':key,'catalog_version':str(row.version)}},
+                        {'idempotency_key': f'pruvs-{key}-v{row.version}-price'})
             price_id = identifier(price)
     except Exception:
         db.rollback()
@@ -284,7 +312,7 @@ def attach_price(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     if not price_id.startswith('price_') or int(body.get('version',-1)) != row.version:
         raise HTTPException(422, 'Provide a valid Stripe Price ID and current version.')
     try:
-        p = stripe.Price.retrieve(price_id)
+        p = stripe.v1.prices.retrieve(price_id)
     except Exception:
         raise HTTPException(422, 'Stripe Price not found in the configured account.')
     recurring = read(p,'recurring')
@@ -384,8 +412,8 @@ def _on_event(db, event, stripe):
             row.customer_id = identifier(read(data,'customer'))
     elif event_type in ('invoice.paid','invoice.payment_succeeded'):
         sid = _invoice_subscription_id(data)
-        if sid and read(data,'paid') is True:
-            subscription = stripe.Subscription.retrieve(sid)
+        if sid and (read(data,'status') == 'paid' or (read(data,'status') is None and read(data,'paid') is True)):
+            subscription = stripe.v1.subscriptions.retrieve(sid)
             if read(subscription,'status') in ('active','trialing'):
                 uid = _sync_paid(db, subscription)
                 if uid:
@@ -457,6 +485,11 @@ def send_invoice_notice(invoice_id):
                 'subject':'Your Pruvs subscription invoice',
                 'html':f'<p>Hello {html.escape(name)},</p><p>{html.escape(message)}</p>'+
                        f'<p><a href="{html.escape(link,quote=True)}">View invoice</a></p><p>Pruvs — https://pruvs.io</p>'}
+        owner = os.getenv('STRIPE_OWNER_EMAIL', '').strip()
+        if owner and owner.casefold() != notice.email.casefold():
+            data['bcc'] = [owner]
+        if os.getenv('PRUVS_STRIPE_MODE', 'test').lower() == 'test':
+            data['subject'] = '[SANDBOX] ' + data['subject']
         try:
             result = requests.post('https://api.resend.com/emails',json=data,timeout=12,
                   headers={'Authorization':'Bearer '+token,
@@ -464,7 +497,7 @@ def send_invoice_notice(invoice_id):
                            'Idempotency-Key':'pruvs-invoice-'+invoice_id})
             result.raise_for_status()
         except Exception as error:
-            notice.state='error';notice.error=str(error)[:400]
+            notice.state='error';notice.error='Invoice email delivery failed; check email provider status.'
             db.commit()
             return False
         notice.state='sent';notice.sent_at=datetime.utcnow();notice.error=None
@@ -491,7 +524,8 @@ def retry_invoice(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
 
 @webhook_router.post('/webhook')
 async def webhook(request: Request, db=Depends(get_db)):
-    stripe = stripe_sdk()
+    client = stripe_sdk()
+    import stripe
     body = await request.body()
     if len(body)>1024*1024:
         raise HTTPException(413,'Webhook payload too large.')
@@ -501,6 +535,9 @@ async def webhook(request: Request, db=Depends(get_db)):
             os.environ['STRIPE_WEBHOOK_SECRET'])
     except (ValueError, stripe.error.SignatureVerificationError):
         raise HTTPException(400,'Invalid Stripe webhook signature.')
+    expected_live = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower() == 'live'
+    if read(event, 'livemode') is not expected_live:
+        raise HTTPException(400, 'Stripe webhook mode does not match the configured environment.')
     event_id=identifier(event)
     if not event_id:
         raise HTTPException(400,'Missing Stripe event id.')
@@ -509,12 +546,14 @@ async def webhook(request: Request, db=Depends(get_db)):
     invoice_email = None
     try:
         # Work and event marker commit together; failing work can be safely retried.
-        invoice_email = _on_event(db,event,stripe)
+        invoice_email = _on_event(db,event,client)
         db.add(PruvsStripeEvent(event_id=event_id,event_type=read(event,'type','unknown')))
         db.commit()
     except IntegrityError:
-        db.rollback()  # concurrent retry already wrote the event
-        return {'received':True,'duplicate':True}
+        db.rollback()
+        if db.get(PruvsStripeEvent,event_id):
+            return {'received':True,'duplicate':True}
+        raise HTTPException(503,'Webhook processing failed; Stripe should retry.')
     except Exception:
         db.rollback()
         raise HTTPException(503,'Webhook processing failed; Stripe should retry.')
