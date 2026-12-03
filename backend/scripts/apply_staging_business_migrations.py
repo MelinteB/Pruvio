@@ -263,6 +263,9 @@ def main() -> None:
                     print(f"Migration already present: {filename}", flush=True)
                     continue
             if not can_create:
+                if filename == "b19_0728_merchant_billing.sql":
+                    print("Business billing migration requires the temporary staging database-owner credential; billing remains unavailable.", flush=True)
+                    continue
                 raise RuntimeError(
                     f"Migration {filename} is missing and the Business app role lacks DDL permission"
                 )
