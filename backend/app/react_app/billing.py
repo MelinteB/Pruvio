@@ -107,6 +107,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     if not plan['stripe_price_id']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
     uid = identity[0].id
+    db.query(User).filter_by(id=uid).with_for_update().first()
     existing = db.get(PruvsStripeAccount, uid)
     if existing and existing.subscription_id and existing.status not in ('canceled', 'incomplete_expired', 'none'):
         raise HTTPException(409, 'Manage or cancel your existing paid subscription first.')
@@ -127,7 +128,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         'success_url': base_url() + '/account?stripe=success&session_id={CHECKOUT_SESSION_ID}#membership',
         'cancel_url': base_url() + '/account?stripe=cancelled#membership',
         'metadata': {'pruvs_app':'core', 'pruvs_user_id': str(uid), 'pruvs_plan': plan_key},
-        'subscription_data': {'metadata': {'pruvs_user_id': str(uid), 'pruvs_plan': plan_key}},
+        'subscription_data': {'metadata': {'pruvs_app':'core','pruvs_user_id': str(uid), 'pruvs_plan': plan_key}},
         'customer_update': {'address': 'auto', 'name': 'auto'} if existing and existing.customer_id else None,
     }
     kwargs = {key: value for key, value in kwargs.items() if value is not None}
@@ -429,7 +430,7 @@ def _match_user(db, subscription):
     return uid
 
 
-def _sync_paid(db, subscription):
+def _sync_paid(db, subscription, stripe):
     uid = _match_user(db, subscription)
     if not uid:
         return None
@@ -440,25 +441,34 @@ def _sync_paid(db, subscription):
     # A Checkout request for this user and plan must exist. No arbitrary
     # subscription to the Stripe account can grant Pruvs entitlements.
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
-    checkout = db.query(PruvsStripeCheckout).filter_by(user_id=uid, plan=plan).order_by(PruvsStripeCheckout.created_at.desc()).first()
-    if not checkout:
-        return None
+    db.query(User).filter_by(id=uid).with_for_update().first()
     previous=db.get(PruvsStripeAccount,uid)
+    checkout=None
+    if not (previous and previous.subscription_id==sub_id):
+        sessions=stripe.v1.checkout.sessions.list({'subscription':sub_id,'limit':100})
+        for session in read(sessions,'data',[]) or []:
+            if identifier(read(session,'customer'))!=customer_id or str(read(session,'client_reference_id'))!=str(uid):
+                continue
+            candidate=db.get(PruvsStripeCheckout,identifier(session))
+            if candidate and candidate.user_id==uid and candidate.plan==plan and candidate.customer_id in (None,customer_id):
+                checkout=candidate
+                break
+        if checkout is None:
+            return None
     if previous and previous.customer_id and previous.customer_id != customer_id:
         return None
     if previous and previous.subscription_id and previous.subscription_id != sub_id and previous.status not in ('canceled','none','incomplete_expired'):
         return None
     items = read(read(subscription,'items'),'data',[]) or []
     paid_price_id = identifier(read(items[0],'price')) if items else None
-    if paid_price_id and paid_price_id != checkout.price_id:
-        # Customer portal changes must not activate unrecognized replacement subscriptions.
-        if not (previous and previous.subscription_id == sub_id):
-            return None
+    expected_price=checkout.price_id if checkout else previous.price_id
+    if len(items)!=1 or not paid_price_id or paid_price_id!=expected_price or not period_end(subscription):
+        return None
     row = previous or stripe_account(db,uid)
     row.customer_id = customer_id
     row.subscription_id = sub_id
     row.plan = plan
-    row.price_id = paid_price_id or checkout.price_id
+    row.price_id = paid_price_id
     row.status = str(read(subscription,'status','active'))
     row.cancel_at_period_end = bool(read(subscription,'cancel_at_period_end',False))
     row.current_period_end = period_end(subscription)
@@ -478,17 +488,17 @@ def _on_event(db, event, stripe):
     event_type = read(event,'type','')
     data = read(read(event,'data'),'object')
     invoice_for_email = None
-    if event_type == 'checkout.session.completed':
+    if event_type in ('checkout.session.completed','checkout.session.async_payment_succeeded'):
         # Associate the signed Checkout Session with our previously created DB row.
         row = db.get(PruvsStripeCheckout, identifier(data))
         if row and str(read(data,'client_reference_id'))==str(row.user_id):
             row.customer_id = identifier(read(data,'customer'))
     elif event_type in ('invoice.paid','invoice.payment_succeeded'):
         sid = _invoice_subscription_id(data)
-        if sid and (read(data,'status') == 'paid' or (read(data,'status') is None and read(data,'paid') is True)):
+        if sid and int(read(data,'amount_paid',0) or 0)>0 and read(data,'paid_out_of_band') is not True and (read(data,'status') == 'paid' or (read(data,'status') is None and read(data,'paid') is True)):
             subscription = stripe.v1.subscriptions.retrieve(sid)
             if read(subscription,'status') in ('active','trialing'):
-                uid = _sync_paid(db, subscription)
+                uid = _sync_paid(db, subscription, stripe)
                 if uid:
                     user = db.get(User,uid)
                     invoice_id = identifier(data)
@@ -510,7 +520,7 @@ def _on_event(db, event, stripe):
             else:
                 row.status = str(status)
             row.cancel_at_period_end = bool(read(data,'cancel_at_period_end',False))
-            row.current_period_end = period_end(data) or row.current_period_end
+            # Only a paid invoice can extend paid-through access.
             row.updated_at = datetime.utcnow()
     elif event_type == 'invoice.payment_failed':
         sid = _invoice_subscription_id(data)
@@ -599,7 +609,7 @@ def retry_invoice(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
 
 @webhook_router.post('/webhook')
 async def webhook(request: Request, db=Depends(get_db)):
-    client = stripe_sdk()
+    client = stripe_sdk(require_enabled=False)
     import stripe
     body = await request.body()
     if len(body)>1024*1024:
