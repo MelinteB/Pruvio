@@ -241,6 +241,66 @@ def stripe_readiness(identity=Depends(admin)):
     return result
 
 
+@router.get('/admin/finance')
+def stripe_finance(identity=Depends(admin), db=Depends(get_db)):
+    """Read-only consolidated sandbox view; never equate Stripe balance to accounting profit."""
+    from collections import defaultdict
+    from datetime import timedelta, timezone
+    from sqlalchemy import func
+    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower() != 'true' or os.getenv('PRUVS_STRIPE_MODE','test').lower() != 'test':
+        raise HTTPException(503,'Consolidated financial preview is sandbox-only.')
+    core = db.query(PruvsStripeAccount.plan, PruvsStripeAccount.status, func.count()).group_by(
+        PruvsStripeAccount.plan,PruvsStripeAccount.status).all()
+    result = {'core_subscriptions':[{'plan':PLAN_NAMES.get(p,p),'status':s,'count':n} for p,s,n in core],
+              'business_subscriptions':[], 'business_available':False,
+              'transactions':[], 'payouts':[], 'daily_totals':[], 'truncated':False,
+              'stripe_available':False,'mode':'sandbox','period_days':30}
+    # Each session uses its own application's database role. Read-only platform
+    # administration is the sole cross-application reporting boundary.
+    try:
+        from business.db import SessionLocal as BusinessSession
+        from business.billing_models import BusinessBillingAccount, BusinessBillingInvoice
+        with BusinessSession()() as merchant_db:
+            counts=merchant_db.query(BusinessBillingAccount.plan,BusinessBillingAccount.status,func.count()).group_by(
+                BusinessBillingAccount.plan,BusinessBillingAccount.status).all()
+            result['business_subscriptions']=[{'plan':p,'status':s,'count':n} for p,s,n in counts]
+            result['business_available']=True
+    except Exception:
+        pass
+    try:
+        stripe = stripe_sdk(require_enabled=False)
+        since=int((datetime.now(timezone.utc)-timedelta(days=30)).timestamp())
+        page = stripe.v1.balance_transactions.list({'created':{'gte':since},'limit':100})
+        totals=defaultdict(lambda:{'gross_payments_minor':0,'refunds_minor':0,'transaction_fees_minor':0,'separate_stripe_fees_minor':0})
+        for item in read(page,'data',[]) or []:
+            kind=read(item,'type','unknown')
+            currency=read(item,'currency','unknown')
+            amount=int(read(item,'amount',0));fee=int(read(item,'fee',0))
+            when=dt(read(item,'created'))
+            result['transactions'].append({'id':identifier(item),'date':when.isoformat()+'Z' if when else None,
+                'type':kind,'currency':currency,'amount_minor':amount,'fee_minor':fee,
+                'net_minor':int(read(item,'net',0)),'status':read(item,'status')})
+            day=when.date().isoformat() if when else 'unknown'
+            entry=totals[(day,currency)]
+            if kind in ('charge','payment'):
+                entry['gross_payments_minor']+=amount
+            if kind in ('refund','payment_refund'):
+                entry['refunds_minor']+=amount
+            if kind in ('stripe_fee','stripe_fx_fee','tax_fee'):
+                entry['separate_stripe_fees_minor']+=amount
+            entry['transaction_fees_minor']+=fee
+        result['daily_totals']=[dict(date=day,currency=currency,**values) for (day,currency),values in sorted(totals.items())]
+        payouts=stripe.v1.payouts.list({'created':{'gte':since},'limit':100})
+        result['payouts']=[{'id':identifier(p),'amount_minor':read(p,'amount'),'currency':read(p,'currency'),
+                           'status':read(p,'status'),'arrival_date':dt(read(p,'arrival_date'))}
+                           for p in read(payouts,'data',[]) or []]
+        result['truncated']=bool(read(page,'has_more') or read(payouts,'has_more'))
+        result['stripe_available']=True
+    except Exception:
+        result['message']='Stripe financial data is unavailable. Verify Balance transactions and Payouts read permissions.'
+    return result
+
+
 @router.get('/admin/plans')
 def all_plans(identity=Depends(admin), db=Depends(get_db)):
     return plan_catalog(db)
