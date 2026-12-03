@@ -581,6 +581,19 @@ def reconcile(invoice_id:str,staff=Depends(operator),db:Session=Depends(get_db))
         raise HTTPException(409,'Stripe fees are not yet fully matchable. Retry or review the payment.')
     return invoice_json(row)
 
+@router.get('/v1/platform/billing/invoices/{invoice_id}/fiscal-preview')
+def admin_fiscal_preview(invoice_id:str, staff=Depends(operator),db:Session=Depends(get_db)):
+    from app.react_app.fiscal_preview import fiscal_preview
+    if not billing_schema_ready(db) or not db.get(Invoice,invoice_id):
+        raise HTTPException(404,'No recorded Business invoice.')
+    stripe=client(require_enabled=False)
+    try:
+        invoice=stripe.v1.invoices.retrieve(invoice_id)
+    except Exception:
+        raise HTTPException(502,'Stripe invoice could not be retrieved.')
+    return fiscal_preview(invoice,'business')
+
+
 @router.get('/v1/platform/billing/email-outbox')
 def outbox(staff=Depends(operator),db:Session=Depends(get_db)):
     if not billing_schema_ready(db):
