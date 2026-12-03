@@ -234,3 +234,32 @@ def test_business_billing_owner_role_and_sandbox_only(monkeypatch):
     monkeypatch.setenv('PRUVS_STRIPE_MODE','live')
     with pytest.raises(HTTPException):
         client()
+
+
+def test_catalog_tax_policy_requires_explicit_confirmation(monkeypatch):
+    from app.react_app.stripe_tax_policy import catalog_tax_policy
+    from fastapi import HTTPException
+    import pytest
+    monkeypatch.delenv('STRIPE_TAX_POLICY', raising=False)
+    with pytest.raises(HTTPException) as exc:
+        catalog_tax_policy(None)
+    assert exc.value.status_code==409
+    monkeypatch.setenv('STRIPE_TAX_POLICY','not_registered')
+    assert catalog_tax_policy(None)=={'tax_behavior':'inclusive','automatic_tax':False,'tax_code':None}
+
+
+def test_fiscal_preview_never_issues_or_submits_a_fiscal_invoice():
+    from app.react_app.fiscal_preview import fiscal_preview
+    import pytest
+    from fastapi import HTTPException
+    invoice={'id':'in_test','livemode':False,'status':'paid','currency':'ron',
+             'total':1999,'subtotal':1999,'amount_paid':1999,'lines':{'data':[]}}
+    preview=fiscal_preview(invoice,'core')
+    assert preview['total_minor']==1999
+    assert preview['document_type']=='non_fiscal_sandbox_preview'
+    assert preview['fiscal_number'] is None
+    assert preview['anaf_status']=='not_submitted'
+    with pytest.raises(HTTPException):
+        fiscal_preview({**invoice,'livemode':True},'core')
+    with pytest.raises(HTTPException):
+        fiscal_preview({**invoice,'status':'open'},'core')
