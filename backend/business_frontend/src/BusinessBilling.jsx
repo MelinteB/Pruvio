@@ -84,6 +84,7 @@ export function BusinessFinance({token}){
         <div className="pruvs-billing-usage">{['price','locations','staff','programs','ai_credits'].map(k=><label key={k}>{k.replaceAll('_',' ')}<input type="number" min="1" step={k==='price'?'.01':'1'} value={d[k]} onChange={e=>set(p.key,k,e.target.value)}/></label>)}</div>
         <label>Description<textarea value={d.description} onChange={e=>set(p.key,'description',e.target.value)}/></label>
         <button className="btn outline" disabled={busy||!data.schema_ready} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key,'PUT',{version:p.version,price:d.price,locations:d.locations,staff:d.staff,programs:d.programs,ai_credits:d.ai_credits,description:d.description})}>Save configuration</button>
+        <button className="btn outline" disabled={busy||!data.schema_ready||!p.version} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key+'/publish','POST',{version:p.version})}>Publish to Stripe sandbox</button>
         <label>Sandbox Stripe Price ID <input value={d.attach} placeholder="price_..." onChange={e=>set(p.key,'attach',e.target.value)}/></label>
         <button className="btn outline" disabled={busy||!data.schema_ready||!d.attach||!p.version} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key+'/attach-price','POST',{version:p.version,price_id:d.attach})}>Verify and attach</button>
       </details>})}
