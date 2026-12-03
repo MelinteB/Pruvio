@@ -590,6 +590,20 @@ def send_invoice_notice(invoice_id):
         return True
 
 
+@router.get('/admin/invoices/{invoice_id}/fiscal-preview')
+def admin_fiscal_preview(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
+    from app.react_app.fiscal_preview import fiscal_preview
+    notice=db.get(PruvsInvoiceEmail,invoice_id)
+    if not notice:
+        raise HTTPException(404,'No recorded Pruvs invoice.')
+    stripe=stripe_sdk(require_enabled=False)
+    try:
+        invoice=stripe.v1.invoices.retrieve(invoice_id)
+    except Exception:
+        raise HTTPException(502,'Stripe invoice could not be retrieved.')
+    return fiscal_preview(invoice,'core')
+
+
 @router.get('/admin/invoice-emails')
 def invoice_email_status(identity=Depends(admin), db=Depends(get_db)):
     rows = db.query(PruvsInvoiceEmail).order_by(PruvsInvoiceEmail.invoice_id.desc()).limit(100).all()
