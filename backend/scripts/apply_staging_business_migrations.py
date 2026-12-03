@@ -39,6 +39,10 @@ MIGRATIONS = (
             "merchant_campaign_widget_usage_v0727",
         ),
     ),
+    ("b19_0728_merchant_billing.sql", (
+        "merchant_billing_plans", "merchant_billing_accounts", "merchant_billing_checkouts",
+        "merchant_billing_events", "merchant_billing_invoices", "merchant_billing_email_outbox",
+    )),
 )
 
 
