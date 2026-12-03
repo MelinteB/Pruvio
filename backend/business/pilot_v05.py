@@ -519,6 +519,19 @@ def issue_purchase(payload:IssuePurchaseIn,staff:Staff=Depends(merchant_actor),d
             'amount_minor':row.amount_minor,'currency':p.currency,
             'message':'Give this one-use code to the customer after the completed sale.'}
 
+@router.post('/v1/merchant/pilot/purchases/amount')
+def lookup_purchase_amount(payload:CodeIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Return the stored completed-sale amount for this merchant's code, including historical claims."""
+    pilot_enabled();can_manage(staff)
+    program=owned_program(db,staff,payload.program_id)
+    digest=hashlib.sha256(payload.code.upper().encode('ascii')).hexdigest()
+    row=db.scalar(select(PurchaseCode).where(
+        PurchaseCode.code_hash==digest,
+        PurchaseCode.merchant_id==staff.merchant_id,
+        PurchaseCode.program_id==program.id))
+    if not row:raise HTTPException(404,'Purchase code was not found for this loyalty program.')
+    return {'program_id':program.id,'amount_minor':row.amount_minor,'currency':program.currency}
+
 @router.post('/v1/customer/pilot/purchases/preview')
 def preview_purchase(payload:CodeIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     pilot_enabled()

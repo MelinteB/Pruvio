@@ -120,7 +120,7 @@ function App(){
  if(!me)return <div role="status" className="login-side">Loading your workspace…</div>;
  if(me.role==='platform_admin')return <AdminWorkspace token={token} operator={me} onLogout={()=>{updateSession('');setMe(null);navigate('overview')}}/>;
  const title=t(nav.find(n=>n[0]===page)?.[1]||'Overview');
- return <div className="shell pruvs-business-2027"><aside className={`sidebar ${menu?'show':''}`}><div className="brand"><img className="brand-symbol pruvs-business-icon" src="/business/business-favicon.svg" alt="" aria-hidden="true"/><div>pruvs <span>business</span></div></div><div className="tenant"><span className="tenant-avatar">{(me?.merchant_name||'P').slice(0,1)}</span><div><b>{me?.merchant_name||'Merchant account'}</b><small>{t('Merchant workspace')}</small></div></div><nav aria-label="Merchant workspace navigation">{navGroups.map(([group,items])=><div className="pruvs-nav-group" key={group}><small>{t(group)}</small>{items.map(([id,label,Icon])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{navigate(id);setMenu(false);setNotice(null)}} className={`nav-link ${page===id?'active':''}`}><Icon size={19}/><span>{t(label)}</span>{page===id&&<ChevronRight size={14}/>}</button>)}</div>)}</nav><div className="sidebar-foot"><div className="pilot-chip"><span className="dot"/> Pilot environment</div><button className="nav-link logout" onClick={()=>{updateSession('');setMe(null);navigate('overview')}}><LogOut size={18}/> {t('Sign out')}</button><div className="foot-caption">Pruvs Business · v0.6.31</div></div></aside>{menu&&<button type="button" className="pruvs-business-nav-scrim" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
+ return <div className="shell pruvs-business-2027"><aside className={`sidebar ${menu?'show':''}`}><div className="brand"><img className="brand-symbol pruvs-business-icon" src="/business/business-favicon.svg" alt="" aria-hidden="true"/><div>pruvs <span>business</span></div></div><div className="tenant"><span className="tenant-avatar">{(me?.merchant_name||'P').slice(0,1)}</span><div><b>{me?.merchant_name||'Merchant account'}</b><small>{t('Merchant workspace')}</small></div></div><nav aria-label="Merchant workspace navigation">{navGroups.map(([group,items])=><div className="pruvs-nav-group" key={group}><small>{t(group)}</small>{items.map(([id,label,Icon])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{navigate(id);setMenu(false);setNotice(null)}} className={`nav-link ${page===id?'active':''}`}><Icon size={19}/><span>{t(label)}</span>{page===id&&<ChevronRight size={14}/>}</button>)}</div>)}</nav><div className="sidebar-foot"><div className="pilot-chip"><span className="dot"/> Pilot environment</div><button className="nav-link logout" onClick={()=>{updateSession('');setMe(null);navigate('overview')}}><LogOut size={18}/> {t('Sign out')}</button><div className="foot-caption">Pruvs Business · v0.6.32</div></div></aside>{menu&&<button type="button" className="pruvs-business-nav-scrim" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
       <div className="main"><header className="topbar"><button className="hamburger" type="button" aria-label="Toggle workspace navigation" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Menu size={23}/></button><span className="pruvs-business-compact-brand"><img src="/business/business-favicon.svg" alt=""/><b>Business</b></span><div className="breadcrumb">Workspace <ChevronRight size={15}/> <b>{title}</b></div><div className="top-right"><span className="env-label"><span className="dot"/> PILOT</span><LanguageSwitcher/>{['owner','manager'].includes(me.role)&&<ReceiptPackageNotifications token={token} onOpen={()=>navigate('claims')}/>}<span className="user-circle">{(me?.email||'M')[0].toUpperCase()}</span></div></header><main className="content"><div className="page-head"><div><h1>{title}</h1><p>{t(page==='overview'?'Your loyalty business at a glance.':page==='integrations'?'Connect loyalty activity to your merchant checkout infrastructure.':page==='customer-demo'?'Simulate what a customer will see in Pruvs. Local development only.':'Manage your merchant loyalty experience.')}</p></div>{page==='stores'&&<button className="btn primary" onClick={()=>setModal('store')}><Plus size={16}/> {t('Add location')}</button>}{page==='loyalty'&&<button className="btn primary" onClick={()=>setModal('program')}><Plus size={16}/> {t('New program')}</button>}</div><Notice msg={notice} onDismiss={()=>setNotice(null)}/>
  {page==='customer-demo'&&<CustomerDemo merchantToken={token} request={request} onClaims={()=>{navigate('claims');reload()}} onCheckout={()=>navigate('integrations')}/> }
  {page==='overview'&&<MerchantOverview
@@ -142,9 +142,28 @@ function RedemptionForm({token,onSuccess,onError}){
  const {t}=useBusinessLanguage();
  const scanInput=useRef(null);
  const [code,setCode]=useState(''),[quote,setQuote]=useState(null),[loading,setLoading]=useState(false);
- const [saleRef,setSaleRef]=useState(''),[saleAmount,setSaleAmount]=useState('');
+ const [saleRef,setSaleRef]=useState(''),[saleAmount,setSaleAmount]=useState(''),[purchaseAmountSource,setPurchaseAmountSource]=useState('');
  const saleAmountMinor=Math.round(Number(saleAmount)*100);
  const saleAmountValid=saleAmount.trim()!==''&&Number.isFinite(Number(saleAmount))&&saleAmountMinor>=(quote?.reward_minor||0);
+ useEffect(()=>{
+  const normalized=saleRef.trim().toUpperCase();
+  if(!quote?.program_id||!(/^[A-F0-9]{24}$/.test(normalized))){setPurchaseAmountSource('');return;}
+  let cancelled=false;
+  setPurchaseAmountSource('checking');
+  const timer=setTimeout(async()=>{
+   try{
+    const result=await request('/v1/merchant/pilot/purchases/amount',token,'POST',{program_id:quote.program_id,code:normalized});
+    if(cancelled)return;
+    setSaleAmount((result.amount_minor/100).toFixed(2));
+    setPurchaseAmountSource('loaded');
+   }catch(e){
+    if(cancelled)return;
+    setPurchaseAmountSource('');
+    if(e.status!==404)onError(e.message);
+   }
+  },300);
+  return()=>{cancelled=true;clearTimeout(timer)};
+ },[saleRef,quote?.program_id,token]);
  async function scanQr(file){
    if(!file)return;
    try{
@@ -161,7 +180,7 @@ function RedemptionForm({token,onSuccess,onError}){
  }
  async function lookup(){setLoading(true);setQuote(null);try{
    const result=await request('/v1/merchant/redemptions/lookup',token,'POST',{code:code.trim().toUpperCase()});
-   setQuote(result);setSaleRef('');setSaleAmount('');
+   setQuote(result);setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
  }catch(e){onError(e.message)}finally{setLoading(false)}}
  async function confirm(){setLoading(true);try{
    if(!saleRef.trim()||!saleAmountValid)throw Error('Enter the actual completed sale total before discount and a sale reference.');
@@ -169,7 +188,7 @@ function RedemptionForm({token,onSuccess,onError}){
      code:code.trim().toUpperCase(),sale_reference:saleRef.trim(),
      sale_amount_minor:Math.round(Number(saleAmount)*100)
    });
-   setQuote(null);setCode('');setSaleRef('');setSaleAmount('');
+   setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
    onSuccess?.(result);
  }catch(e){onError(e.message)}finally{setLoading(false)}}
  return <div className="redeem-box">
@@ -181,8 +200,10 @@ function RedemptionForm({token,onSuccess,onError}){
     <div className="pruvs-checkout-step"><span>2</span><div><b>Complete customer payment</b><small>Record the sale and apply the verified campaign discount.</small></div></div>
     <div className="redeem-quote"><b>{quote.program_title}</b><strong>{money(quote.reward_minor)}</strong>
     <p>Apply this discount at the merchant checkout before confirming. The sale reference is recorded for reconciliation.</p></div>
-    <Field label="Completed sale / fiscal receipt reference"><input required minLength={3} maxLength={120} placeholder="Receipt or POS transaction reference" value={saleRef} onChange={e=>setSaleRef(e.target.value)}/></Field>
-    <Field label={t('Sale total before discount (RON)')}><input type="number" min={(quote.reward_minor/100).toFixed(2)} step="0.01" required placeholder={t('Enter full sale total before applying the voucher')} value={saleAmount} onChange={e=>setSaleAmount(e.target.value)}/></Field>
+    <Field label={t('Completed sale / fiscal receipt reference')}><input required minLength={3} maxLength={120} placeholder={t('Receipt reference or Pruvs purchase code')} value={saleRef} onChange={e=>{if(purchaseAmountSource==='loaded')setSaleAmount('');setPurchaseAmountSource('');setSaleRef(e.target.value)}}/></Field>
+    {purchaseAmountSource==='checking'&&<small role="status">{t('Looking up purchase code…')}</small>}
+    {purchaseAmountSource==='loaded'&&<small role="status">{t('Sale total loaded from the purchase code. Confirm it is the same sale.')}</small>}
+    <Field label={t('Sale total before discount (RON)')}><input type="number" min={(quote.reward_minor/100).toFixed(2)} step="0.01" required placeholder={t('Enter full sale total before applying the voucher')} value={saleAmount} onChange={e=>{setSaleAmount(e.target.value);setPurchaseAmountSource('')}}/></Field>
     <div className="pruvs-discount-breakdown" aria-live="polite">
      <div><span>{t('Sale before discount')}</span><strong>{saleAmount?money(saleAmountMinor):t('Amount not entered')}</strong></div>
      <div><span>{t('Voucher discount')}</span><strong>−{money(quote.reward_minor)}</strong></div>

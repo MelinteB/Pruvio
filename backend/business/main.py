@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.31',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.32',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -87,7 +87,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.31','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.32','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -96,10 +96,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.31'})
-        return {'status':'ready','version':'0.6.31'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.32'})
+        return {'status':'ready','version':'0.6.32'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.31'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.32'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
@@ -586,7 +586,7 @@ def lookup_redemption(payload:ConfirmIn,staff:Staff=Depends(merchant_actor),db:S
     if not r or r.status!='reserved' or not aware(r.reserved_until) or aware(r.reserved_until)<=utcnow():
         raise HTTPException(404,'Active reward code not found')
     p=db.get(Program,r.program_id)
-    return {'reward_id':r.id,'program_title':p.title,'reward_minor':p.reward_minor,
+    return {'reward_id':r.id,'program_id':p.id,'program_title':p.title,'reward_minor':p.reward_minor,
             'currency':p.currency,'expires_at':r.reserved_until.isoformat(),
             'message':'Apply discount in fiscal checkout first, then confirm redemption after completed sale.'}
 

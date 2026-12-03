@@ -5,6 +5,10 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 const RO={
   'Issue purchase verification code':'Emite codul de verificare a cumpărăturii',
   'Sale total before discount (RON)':'Valoarea vânzării înainte de reducere (RON)',
+  'Completed sale / fiscal receipt reference':'Referința vânzării finalizate / bonului fiscal',
+  'Receipt reference or Pruvs purchase code':'Referința bonului sau codul de cumpărare Pruvs',
+  'Looking up purchase code…':'Se caută codul de cumpărare…',
+  'Sale total loaded from the purchase code. Confirm it is the same sale.':'Valoarea totală a vânzării a fost preluată din codul de cumpărare. Confirmă că este aceeași vânzare.',
   'Enter full sale total before applying the voucher':'Introdu valoarea integrală a vânzării înainte de aplicarea voucherului',
   'Sale before discount':'Vânzare înainte de reducere',
   'Voucher discount':'Reducerea voucherului',
