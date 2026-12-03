@@ -375,7 +375,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     }finally{setBusy(false)}
   }
   return <section id="pruvs-business-campaign-workspace" className="panel promo-console">
-    <div className="panel-heading"><h2>{t(mode==='promotions'?'Campaigns':'Merchant purchase verification code')}</h2>{mode!=='promotions'&&<span>PRUVS PILOT</span>}</div>
+    <div className="panel-heading"><h2>{t(mode==='promotions'?'Campaigns':'Issue purchase verification code')}</h2>{mode!=='promotions'&&<span>PRUVS PILOT</span>}</div>
     {error&&<p className="promo-error" role="alert"><AlertCircle size={16}/>{t(error)}</p>}
     {notice&&<p className="promo-notice" role="status"><CheckCircle2 size={16}/>{t(notice)}</p>}
     {mode==='promotions'?<>

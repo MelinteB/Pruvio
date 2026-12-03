@@ -27,14 +27,15 @@ export function saveBusinessSession(token, storage = globalThis.sessionStorage) 
 export function restoreBusinessPage(storage = globalThis.sessionStorage) {
   try {
     const page = storage?.getItem(PAGE_KEY);
-    return ROUTES.has(page) ? page : 'overview';
+    return ROUTES.has(page) ? (page === 'pilot' ? 'integrations' : page) : 'overview';
   } catch {
     return 'overview';
   }
 }
 
 export function saveBusinessPage(page, storage = globalThis.sessionStorage) {
-  const value = ROUTES.has(page) ? page : 'overview';
+  const normalized = page === 'pilot' ? 'integrations' : page;
+  const value = ROUTES.has(normalized) ? normalized : 'overview';
   try { storage?.setItem(PAGE_KEY, value); } catch {}
   return value;
 }

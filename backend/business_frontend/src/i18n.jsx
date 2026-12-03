@@ -3,6 +3,7 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+  'Issue purchase verification code':'Emite codul de verificare a cumpărăturii',
   'Sale total before discount (RON)':'Valoarea vânzării înainte de reducere (RON)',
   'Enter full sale total before applying the voucher':'Introdu valoarea integrală a vânzării înainte de aplicarea voucherului',
   'Sale before discount':'Vânzare înainte de reducere',
