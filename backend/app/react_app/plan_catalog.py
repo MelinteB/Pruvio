@@ -133,6 +133,38 @@ def update_plan(db, key, body, admin_id):
     return get_plan(db, key)
 
 
+
+def seed_staging_core_catalog(db):
+    """Populate missing plans and replace only unpublished legacy defaults.
+
+    Called only by the isolated staging entry point after database verification.
+    Never overwrite an administrator-customized row or an attached Stripe price.
+    """
+    legacy = {'free': (0, 3, 1), 'plus': (299, 50, 10), 'business': (599, 75, 25)}
+    for key, values in DEFAULTS.items():
+        row = db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
+        if row is not None:
+            current = (row.price_minor, row.ocr_allowance, row.expense_reports)
+            if (row.stripe_price_id or row.stripe_product_id or row.updated_by is not None
+                    or row.currency != 'eur' or row.interval != 'month'
+                    or row.interval_count != 1 or current != legacy[key]):
+                continue
+        else:
+            row = PruvsPlanConfig(key=key, version=0)
+            db.add(row)
+        row.price_minor = values['price_minor']
+        row.currency = DEFAULT_CURRENCY
+        row.interval = 'month'
+        row.interval_count = 1
+        row.ocr_allowance = values['ocr_allowance']
+        row.expense_reports = values['expense_reports']
+        row.description = values['description']
+        row.features_json = json.dumps(FEATURES)
+        row.version = (row.version or 0) + 1
+        row.updated_at = datetime.utcnow()
+    db.commit()
+
+
 def credit_costs(db):
     from app.models.pruvs_billing import PruvsCreditCostConfig
     row=db.get(PruvsCreditCostConfig,1)
