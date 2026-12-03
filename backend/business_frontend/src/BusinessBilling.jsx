@@ -35,6 +35,7 @@ export default function MerchantBilling({token,role}){
     {error&&<p className="error-text" role="alert">{error}</p>}
     <button className="btn outline" type="button" onClick={load}>{t('Refresh billing')}</button>
     {data&&<>
+      {data.schema_ready===false&&<p role="status" className="info-banner">{t('Billing database migration pending. Plans are visible, but checkout is disabled.')}</p>}
       <h3>{t('Current subscription')}: {current?.name||t('No paid subscription')}</h3>
       <p>{t('Status')}: {data.status} · {data.paid_through?new Date(data.paid_through).toLocaleDateString():'—'}</p>
       <div className="pruvs-billing-usage">
@@ -72,6 +73,7 @@ export function BusinessFinance({token}){
     <h2>Business subscription management</h2><p>Sandbox data. Merchant payments to Pruvs only; loyalty discount reconciliation is separate.</p>
     <button className="btn outline" onClick={reload}>Refresh</button>{error&&<p className="error-text" role="alert">{error}</p>}
     {data&&<>
+      {data.schema_ready===false&&<p role="status" className="info-banner">Business billing database migration pending. Catalog is read-only.</p>}
       <h3>Recorded payment totals</h3><div className="pruvs-billing-usage">{data.paid_invoices_by_currency.map(x=><article key={x.currency}><strong>{money(x.amount_minor,x.currency)}</strong><p>{x.count} paid invoices</p></article>)}</div>
       {!data.paid_invoices_by_currency.length&&<p>No paid invoices recorded.</p>}
       <h3>Subscriptions by plan and status</h3>
@@ -81,9 +83,9 @@ export function BusinessFinance({token}){
       {data.plans.map(p=>{const d=draft[p.key];if(!d)return null;return <details key={p.key}><summary>{p.name} · {money(p.price_minor,p.currency)} · {p.stripe_ready?'Price attached':'Unpublished'}</summary>
         <div className="pruvs-billing-usage">{['price','locations','staff','programs','ai_credits'].map(k=><label key={k}>{k.replaceAll('_',' ')}<input type="number" min="1" step={k==='price'?'.01':'1'} value={d[k]} onChange={e=>set(p.key,k,e.target.value)}/></label>)}</div>
         <label>Description<textarea value={d.description} onChange={e=>set(p.key,'description',e.target.value)}/></label>
-        <button className="btn outline" disabled={busy} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key,'PUT',{version:p.version,price:d.price,locations:d.locations,staff:d.staff,programs:d.programs,ai_credits:d.ai_credits,description:d.description})}>Save configuration</button>
+        <button className="btn outline" disabled={busy||!data.schema_ready} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key,'PUT',{version:p.version,price:d.price,locations:d.locations,staff:d.staff,programs:d.programs,ai_credits:d.ai_credits,description:d.description})}>Save configuration</button>
         <label>Sandbox Stripe Price ID <input value={d.attach} placeholder="price_..." onChange={e=>set(p.key,'attach',e.target.value)}/></label>
-        <button className="btn outline" disabled={busy||!d.attach||!p.version} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key+'/attach-price','POST',{version:p.version,price_id:d.attach})}>Verify and attach</button>
+        <button className="btn outline" disabled={busy||!data.schema_ready||!d.attach||!p.version} onClick={()=>mutate('/v1/platform/billing/plans/'+p.key+'/attach-price','POST',{version:p.version,price_id:d.attach})}>Verify and attach</button>
       </details>})}
       <h3>Invoice reconciliation</h3><p>Stripe fee matching does not confirm bank payout or fiscal invoice submission.</p>
       <div className="pruvs-billing-table"><table><thead><tr>{['Merchant','Invoice','Gross','Stripe fee','Stripe net','Matching status','Fiscal status','Action'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{data.invoices.map(x=><tr key={x.invoice_id}><td>{x.merchant_id}</td><td>{x.invoice_id}</td><td>{money(x.amount_paid,x.currency)}</td><td>{money(x.stripe_fee_minor,x.settlement_currency||x.currency)}</td><td>{money(x.stripe_net_minor,x.settlement_currency||x.currency)}</td><td>{x.reconciliation_status}</td><td>{x.fiscal_status}</td><td><button className="btn outline" disabled={busy} onClick={()=>mutate('/v1/platform/billing/invoices/'+encodeURIComponent(x.invoice_id)+'/reconcile','POST',{})}>Match Stripe</button></td></tr>)}</tbody></table></div>
