@@ -48,6 +48,7 @@ function AdminSocialAccounts({userId}) {
   </section>;
 }
 
+const corePlanName=key=>key==='business'?'PRO':String(key||'free').toUpperCase();
 function AdminMembership({userId}) {
   const {data,reload,error,loading} = useLoad(() => request('/commerce/admin/users/'+userId+'/membership'), [userId]);
   const [plan,setPlan] = useState('free');
@@ -56,16 +57,16 @@ function AdminMembership({userId}) {
   const [balance,setBalance]=useState('0');
   React.useEffect(() => { if(data){setPlan(data.plan);setBalance(String(data.credits??0));} }, [data?.plan,data?.credits]);
   async function update() {
-    if (!window.confirm(`Assign ${plan.toUpperCase()} to user #${userId}? No payment will be collected.`)) return;
+    if (!window.confirm(`Assign ${corePlanName(plan)} to user #${userId}? No payment will be collected.`)) return;
     setSaving(true); setNotice('');
     try { await send('/commerce/admin/users/'+userId+'/subscription',{plan},'PUT'); await reload(); setNotice('Membership updated; no charge made.'); }
     catch (e) {setNotice(e.message)}
     finally {setSaving(false)}
   }
   return <section className="admin-membership"><h3>{t("User membership")}</h3>
-    {error&&<Message error={error}/>}{loading?<Spinner/>:<><p>{t("Assigned plan:")} <strong>{(data?.plan||'free').toUpperCase()}</strong> {t("· Promotional credits:")} <strong>{data?.credits ?? 0} PC</strong></p>
+    {error&&<Message error={error}/>}{loading?<Spinner/>:<><p>{t("Assigned plan:")} <strong>{corePlanName(data?.plan)}</strong> {t("· Promotional credits:")} <strong>{data?.credits ?? 0} PC</strong></p>
     <p className="muted">{t("Monthly AI OCR:")} {data?.usage?.ocr?.used ?? '—'} / {data?.usage?.ocr?.allowance ?? '—'} {t("· Reports:")} {data?.usage?.expense_report?.used ?? '—'} / {data?.usage?.expense_report?.allowance ?? '—'}{t(". Online checkout is handled by Stripe if enabled.")}</p>
-    <div className="row wrap"><label>{t("Subscription")} <select aria-label={t("Assign user subscription" )} value={plan} onChange={e=>setPlan(e.target.value)}>{['free','plus','business'].map(k=><option key={k} value={k}>{k.toUpperCase()}</option>)}</select></label><button className="primary" disabled={saving||plan===data?.plan} onClick={update}>{t("Assign subscription")}</button></div>
+    <div className="row wrap"><label>{t("Subscription")} <select aria-label={t("Assign user subscription" )} value={plan} onChange={e=>setPlan(e.target.value)}>{['free','plus','business'].map(k=><option key={k} value={k}>{corePlanName(k)}</option>)}</select></label><button className="primary" disabled={saving||plan===data?.plan} onClick={update}>{t("Assign subscription")}</button></div>
     <div className="row wrap"><label>{t("Set Pruvs Credits balance (PC)")} <input type="number" min="0" step="1" value={balance} onChange={e=>setBalance(e.target.value)}/></label><button disabled={saving||String(data?.credits??0)===balance} onClick={async()=>{
       if(!window.confirm(`Set user #${userId} balance to ${balance} PC?`))return;
       setSaving(true);setNotice('');try{await send('/commerce/admin/users/'+userId+'/credits',{balance:Number(balance),expected_balance:data?.credits??0},'PUT');await reload();setNotice('Balance updated.');}catch(e){setNotice(e.message)}finally{setSaving(false)}
@@ -95,13 +96,13 @@ function PlanConfiguration() {
       ...item,features:item.features_text.split(/\n/).map(x=>x.trim()).filter(Boolean)
     },'PUT');
     if(what==='publish'){
-      if(!window.confirm('Publish a NEW Stripe Price for '+key.toUpperCase()+'? Existing subscriptions are not repriced.'))return;
+      if(!window.confirm('Publish a NEW Stripe Price for '+corePlanName(key)+'? Existing subscriptions are not repriced.'))return;
       await send('/commerce/billing/admin/plans/'+key+'/publish',{version:item.version});
     }
     if(what==='attach')await send('/commerce/billing/admin/plans/'+key+'/attach-price',{
       version:item.version,price_id:item.attach_price_id
     });
-    await reload();setNote(key.toUpperCase()+' updated.');
+    await reload();setNote(corePlanName(key)+' updated.');
     window.dispatchEvent(new Event('pruvs:membership-updated'));
   }catch(e){setNote(e.message)}finally{setPending('')}}
   const set=(key,field,value)=>setDraft(d=>({...d,[key]:{...d[key],[field]:value}}));
@@ -116,9 +117,10 @@ function PlanConfiguration() {
     <label>{t("Extra OCR scan (PC)")} <input type="number" min="0" value={pcDraft.ocr_pc} onChange={e=>setPcDraft(p=>({...p,ocr_pc:e.target.value}))}/></label>
     <label>{t("Extra expense report (PC)")} <input type="number" min="0" value={pcDraft.report_pc} onChange={e=>setPcDraft(p=>({...p,report_pc:e.target.value}))}/></label>
     <button disabled={!!pending} onClick={async()=>{setPending('pc');setNote('');try{await send('/commerce/billing/admin/pc-costs',pcDraft,'PUT');await costs.reload();setNote('PC spending costs updated.');window.dispatchEvent(new Event('pruvs:membership-updated'));}catch(e){setNote(e.message)}finally{setPending('')}}}>{t("Save PC costs")}</button></div>}
-    {['free','plus','business'].map(key=>{const item=draft[key],original=data?.[key];if(!item)return null;return <details key={key} open={key==='plus'} className="billing-plan-config"><summary><strong>{key.toUpperCase()}</strong> — {original?.price_display} {t("per")} {original?.interval_count>1?original.interval_count+' ':''}{original?.interval}{original?.stripe_ready?' · Stripe published':''}</summary>
+    {['free','plus','business'].map(key=>{const item=draft[key],original=data?.[key];if(!item)return null;return <details key={key} open={key==='plus'} className="billing-plan-config"><summary><strong>{corePlanName(key)}</strong> — {original?.price_display} {t("per")} {original?.interval_count>1?original.interval_count+' ':''}{original?.interval}{original?.stripe_ready?' · Stripe published':''}</summary>
       <div className="form-grid">
-        <Field label={t("Price (EUR)" )}><input type="number" step="0.01" min="0" disabled={key==='free'} value={item.price} onChange={e=>set(key,'price',e.target.value)}/></Field>
+        <Field label={t("Currency")}><select value={item.currency} onChange={e=>set(key,'currency',e.target.value)}><option value="ron">RON</option><option value="eur">EUR</option></select></Field>
+        <Field label={t("Price")+" ("+item.currency.toUpperCase()+")"}><input type="number" step="0.01" min="0" disabled={key==='free'} value={item.price} onChange={e=>set(key,'price',e.target.value)}/></Field>
         <Field label={t("Billing interval" )}><select disabled={key==='free'} value={item.interval} onChange={e=>set(key,'interval',e.target.value)}><option value="month">{t("Month")}</option><option value="year">{t("Year")}</option></select></Field>
         <Field label={t("Every N intervals" )}><input disabled={key==='free'} type="number" min="1" max={item.interval==='year'?3:12} value={item.interval_count} onChange={e=>set(key,'interval_count',e.target.value)}/></Field>
         <Field label={t("AI scans / calendar month" )}><input type="number" min="0" value={item.ocr_allowance} onChange={e=>set(key,'ocr_allowance',e.target.value)}/></Field>
@@ -154,7 +156,7 @@ function PendingUpgrades() {
   const {data,reload,error}=useLoad(()=>request('/commerce/admin/upgrade-requests'),[]);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   async function act(row,approve){
-    if(approve&&!window.confirm(`Assign ${row.requested_plan.toUpperCase()} to ${row.name} without charging payment?`))return;
+    if(approve&&!window.confirm(`Assign ${row.requested_corePlanName(plan)} to ${row.name} without charging payment?`))return;
     setBusy(true);setNotice('');
     try{
       if(approve)await send('/commerce/admin/users/'+row.user_id+'/subscription',{plan:row.requested_plan},'PUT');
@@ -163,7 +165,7 @@ function PendingUpgrades() {
     }catch(e){setNotice(e.message)}finally{setBusy(false)}
   }
   return <Panel title={t("Subscription upgrade requests" )}>{error&&<Message error={error}/>}{notice&&<Message>{notice}</Message>}
-    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{row.current_plan.toUpperCase()} → {row.requested_plan.toUpperCase()} · {row.requested_at.slice(0,16)} UTC</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
+    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{row.current_corePlanName(plan)} → {row.requested_corePlanName(plan)} · {row.requested_at.slice(0,16)} UTC</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
   </Panel>;
 }
 
