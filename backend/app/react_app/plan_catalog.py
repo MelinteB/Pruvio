@@ -10,13 +10,17 @@ from fastapi import HTTPException
 from app.models.pruvs_billing import PruvsPlanConfig
 
 DEFAULTS = {
-    'free': {'price_minor': 0, 'ocr_allowance': 3, 'expense_reports': 1,
-             'description': 'Free receipt and expense management'},
-    'plus': {'price_minor': 299, 'ocr_allowance': 50, 'expense_reports': 10,
-             'description': 'AI receipt scanning and expense reports for individuals'},
-    'business': {'price_minor': 599, 'ocr_allowance': 75, 'expense_reports': 25,
-                 'description': 'Additional AI scans and reporting for business users'},
+    'free': {'price_minor': 0, 'ocr_allowance': 2, 'expense_reports': 1,
+             'description': 'Essential receipt scanning, bill splitting and expense tracking. 2 receipt scans and 1 expense report per month.'},
+    'plus': {'price_minor': 1999, 'ocr_allowance': 15, 'expense_reports': 10,
+             'description': 'Personal expense management for everyday purchases and travel. 15 receipt scans and 10 expense reports per month.'},
+    'business': {'price_minor': 3999, 'ocr_allowance': 45, 'expense_reports': 25,
+                 'description': 'Pro expense management for frequent users and professionals. 45 receipt scans and 25 expense reports per month.'},
 }
+PLAN_NAMES = {'free': 'Free', 'plus': 'Plus', 'business': 'Pro'}
+# Preserve the legacy Core key for existing entitlement and Stripe records.
+DEFAULT_CURRENCY = 'ron'
+
 FEATURES = ['Split bill and settlement history', 'Receipt history and corrections',
             'Expense tracking and reporting', 'Company and trip profiles',
             'Notifications and shared bills']
@@ -25,7 +29,7 @@ FEATURES = ['Split bill and settlement history', 'Receipt history and correction
 def as_dict(row, key):
     if row is None:
         d = dict(DEFAULTS[key])
-        d.update(key=key, currency='eur', interval='month', interval_count=1,
+        d.update(key=key, currency=DEFAULT_CURRENCY, interval='month', interval_count=1,
                  stripe_price_id=None, stripe_product_id=None, version=0,
                  features=FEATURES)
     else:
@@ -35,6 +39,7 @@ def as_dict(row, key):
              'description': row.description, 'version': row.version,
              'stripe_price_id': row.stripe_price_id, 'stripe_product_id': row.stripe_product_id,
              'features': json.loads(row.features_json or '[]')}
+    d['name'] = PLAN_NAMES[key]
     d['price_eur'] = f"{d['price_minor'] / 100:.2f}" if d['currency'] == 'eur' else None
     d['price_display'] = f"{d['price_minor'] / 100:.2f} {d['currency'].upper()}"
     d['stripe_ready'] = bool(d.get('stripe_price_id'))
@@ -91,12 +96,12 @@ def update_plan(db, key, body, admin_id):
     interval_count = _count(body.get('interval_count', previous['interval_count']), 'Billing interval count', 12)
     if interval not in ('month', 'year') or not 1 <= interval_count <= (12 if interval == 'month' else 3):
         raise HTTPException(422, 'Choose 1–12 months or 1–3 years per billing period.')
-    if currency != 'eur':
-        raise HTTPException(422, 'Only EUR is supported in this release.')
+    if currency not in ('ron', 'eur'):
+        raise HTTPException(422, 'Choose RON or EUR.')
     if key == 'free' and minor != 0:
         raise HTTPException(422, 'The Free plan must remain free.')
     if key != 'free' and minor < 50:
-        raise HTTPException(422, 'Paid plans must be at least €0.50.')
+        raise HTTPException(422, 'Paid plans must be at least 0.50 in the selected currency.')
     ocr = _count(body.get('ocr_allowance', previous['ocr_allowance']), 'OCR allowance', 100000)
     reports = _count(body.get('expense_reports', previous['expense_reports']), 'Expense reports', 100000)
     description = str(body.get('description', previous['description'])).strip()
