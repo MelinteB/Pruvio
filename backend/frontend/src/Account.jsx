@@ -139,7 +139,7 @@ export default function Account() {
             }
           }, contactChallenge ? t("Contact updated.") : t("Verification code requested."))}>{contactChallenge ? t("Confirm change") : t("Send verification code")}</button>{contactChallenge && <button disabled={busy} onClick={() => run(async () => setContactChallenge(await send('/account/contact', contact)), t("New verification code requested."))}>{t("Resend code")}</button>}</Panel>
  </AccountSection>
-<AccountSection id="account-membership" title={t("Membership & credits" )} description={t("Your subscription, usage and credits" )}><Membership/></AccountSection>
+<AccountSection id="account-membership" title={t("Subscription & billing")} description={t("Plans, Stripe payments, invoices and credits")}><Membership/></AccountSection>
 <AccountSection id="preferences" title={t("Notifications & preferences" )} description={t("Language, push alerts and permissions" )}><Panel title={t("Preferences")}><Field label={t("Language")}><select value={form.preferred_language || 'en'} onChange={e => setForm({
               ...form,
               preferred_language: e.target.value
