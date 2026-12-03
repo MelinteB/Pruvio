@@ -98,7 +98,15 @@ async def lifespan(_app: FastAPI):
         _verify_schema(conn, "pruvs_core_staging", CoreBase.metadata.tables,
                        {"users", "pruvs_social_accounts"})
     with business_engine().begin() as conn:
-        _verify_schema(conn, "pruvs_business_staging", BusinessBase.metadata.tables,
+        # Billing can remain read-only until its separate additive migration is installed.
+        from business.billing_models import (BusinessBillingPlan, BusinessBillingAccount,
+            BusinessBillingCheckout, BusinessBillingEvent, BusinessBillingInvoice, BusinessBillingEmail)
+        billing_tables = {m.__tablename__ for m in (BusinessBillingPlan, BusinessBillingAccount,
+            BusinessBillingCheckout, BusinessBillingEvent, BusinessBillingInvoice, BusinessBillingEmail)}
+        installed = set(inspect(conn).get_table_names(schema="public"))
+        mapped = {name: table for name,table in BusinessBase.metadata.tables.items()
+                  if name not in billing_tables or billing_tables.issubset(installed)}
+        _verify_schema(conn, "pruvs_business_staging", mapped,
                        {"merchants", "merchant_staff",
                         "merchant_staff_actions_v1", "merchant_signup_rates"})
         # The migration already created all tables. Runtime must never own or
