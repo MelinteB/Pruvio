@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -95,10 +95,27 @@ def operator(staff=Depends(merchant_actor)):
         raise HTTPException(403, 'Platform administrator access required.')
     return staff
 
+def billing_schema_ready(db):
+    inspector = inspect(db.connection())
+    for model in (Plan, Account, Checkout, Invoice, Event, Email):
+        name = model.__tablename__
+        if not inspector.has_table(name):
+            return False
+        actual = {column['name'] for column in inspector.get_columns(name)}
+        if not set(model.__table__.columns.keys()).issubset(actual):
+            return False
+    return True
+
+
+def require_billing_schema(db: Session = Depends(get_db)):
+    if not billing_schema_ready(db):
+        raise HTTPException(503, 'Business billing database migration is pending.')
+
+
 def plan_dict(db, key):
     if key not in DEFAULTS:
         raise HTTPException(404, 'Unknown Business plan.')
-    row = db.get(Plan, key)
+    row = db.get(Plan, key) if billing_schema_ready(db) else None
     if row is None:
         return dict(DEFAULTS[key], key=key, currency='ron', stripe_ready=False,
                     stripe_price_id=None, version=0)
@@ -128,10 +145,17 @@ def usage(db, mid):
 
 @router.get('/v1/merchant/billing')
 def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
+    ready = billing_schema_ready(db)
+    if not ready:
+        return {'mode':'sandbox','payment_available':False,'schema_ready':False,
+                'plans':catalog(db),'plan':None,'status':'migration_pending','paid_through':None,
+                'has_customer':False,'cancel_at_period_end':False,
+                'usage':usage(db,staff.merchant_id),'invoices':[],
+                'allowance_enforcement':False,'fiscal_provider_configured':False}
     row = db.get(Account, staff.merchant_id)
     invoices = db.scalars(select(Invoice).where(Invoice.merchant_id == staff.merchant_id)
                          .order_by(Invoice.paid_at.desc()).limit(50)).all()
-    return {'mode':'sandbox', 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured(),
+    return {'mode':'sandbox', 'schema_ready':True, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured(),
             'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
             'has_customer':bool(row and row.customer_id),
@@ -154,7 +178,7 @@ def bounded_int(value, label, maximum=100000):
         raise HTTPException(422, label + ' is outside the permitted range.')
     return result
 
-@router.put('/v1/platform/billing/plans/{key}')
+@router.put('/v1/platform/billing/plans/{key}', dependencies=[Depends(require_billing_schema)])
 def save_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(get_db)):
     if not sandbox():
         raise HTTPException(503, 'Sandbox catalog only.')
@@ -186,7 +210,7 @@ def save_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(ge
     db.commit()
     return plan_dict(db,key)
 
-@router.post('/v1/platform/billing/plans/{key}/attach-price')
+@router.post('/v1/platform/billing/plans/{key}/attach-price', dependencies=[Depends(require_billing_schema)])
 def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends(get_db)):
     row = db.scalar(select(Plan).where(Plan.key == key).with_for_update())
     price_id = str(body.get('price_id','')).strip()
@@ -210,7 +234,7 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
     db.commit()
     return plan_dict(db,key)
 
-@router.post('/v1/merchant/billing/checkout')
+@router.post('/v1/merchant/billing/checkout', dependencies=[Depends(require_billing_schema)])
 def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
     stripe = client()
     mid = staff.merchant_id
@@ -279,7 +303,7 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
         db.rollback()
         raise HTTPException(502, 'Could not create merchant sandbox checkout.')
 
-@router.post('/v1/merchant/billing/portal')
+@router.post('/v1/merchant/billing/portal', dependencies=[Depends(require_billing_schema)])
 def portal(staff=Depends(owner),db:Session=Depends(get_db)):
     stripe = client()
     row = db.get(Account,staff.merchant_id)
@@ -420,7 +444,7 @@ def deliver_email(db, key):
     db.commit()
     return notice.status=='sent'
 
-@router.post('/v1/stripe/webhook')
+@router.post('/v1/stripe/webhook', dependencies=[Depends(require_billing_schema)])
 async def webhook(request:Request,db:Session=Depends(get_db)):
     stripe_client=client()
     import stripe
@@ -459,16 +483,18 @@ async def webhook(request:Request,db:Session=Depends(get_db)):
 @router.get('/v1/platform/billing/finance')
 def finance(staff=Depends(operator),db:Session=Depends(get_db)):
     # Local invoice totals are not bank settlement or fiscal revenue.
+    if not billing_schema_ready(db):
+        return {'plans':catalog(db),'schema_ready':False,'subscriptions':[], 'paid_invoices_by_currency':[], 'email_counts':{},'invoices':[], 'fiscal_provider_configured':False,'bank_reconciliation_configured':False}
     invoices=db.scalars(select(Invoice).order_by(Invoice.paid_at.desc()).limit(100)).all()
     stats=db.execute(select(Account.plan,Account.status,func.count()).group_by(Account.plan,Account.status)).all()
     totals=db.execute(select(Invoice.currency,func.sum(Invoice.amount_paid),func.count()).group_by(Invoice.currency)).all()
     notices=db.execute(select(Email.status,func.count()).group_by(Email.status)).all()
-    return {'plans':catalog(db),'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
+    return {'plans':catalog(db),'schema_ready':True,'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
             'paid_invoices_by_currency':[{'currency':c,'amount_minor':a,'count':n} for c,a,n in totals],
             'email_counts':{s:n for s,n in notices},'invoices':[invoice_json(x) for x in invoices],
             'fiscal_provider_configured':False,'bank_reconciliation_configured':False}
 
-@router.post('/v1/platform/billing/invoices/{invoice_id}/reconcile')
+@router.post('/v1/platform/billing/invoices/{invoice_id}/reconcile', dependencies=[Depends(require_billing_schema)])
 def reconcile(invoice_id:str,staff=Depends(operator),db:Session=Depends(get_db)):
     """Match Stripe invoice payments to actual charge balance transactions, not bank deposits."""
     row=db.scalar(select(Invoice).where(Invoice.invoice_id == invoice_id).with_for_update())
@@ -512,11 +538,13 @@ def reconcile(invoice_id:str,staff=Depends(operator),db:Session=Depends(get_db))
 
 @router.get('/v1/platform/billing/email-outbox')
 def outbox(staff=Depends(operator),db:Session=Depends(get_db)):
+    if not billing_schema_ready(db):
+        return []
     rows=db.scalars(select(Email).order_by(Email.id.desc()).limit(100)).all()
     return [{'id':r.id,'invoice_id':r.invoice_id,'recipient_role':r.recipient_role,
              'status':r.status,'attempts':r.attempts} for r in rows]
 
-@router.post('/v1/platform/billing/email-outbox/{key}/retry')
+@router.post('/v1/platform/billing/email-outbox/{key}/retry', dependencies=[Depends(require_billing_schema)])
 def retry(key:str,staff=Depends(operator),db:Session=Depends(get_db)):
     if not db.get(Email,key):
         raise HTTPException(404,'Email not found.')
