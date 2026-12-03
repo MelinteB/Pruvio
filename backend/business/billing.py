@@ -234,8 +234,9 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
                     return {'checkout_url':url}
                 raise HTTPException(502, 'Checkout URL is unavailable.')
             recent.state = 'expired' if read(old,'status') == 'expired' else 'complete'
-            db.commit()
+            db.flush()
             if recent.state == 'complete':
+                db.commit()
                 raise HTTPException(409, 'Your previous checkout is awaiting payment confirmation.')
         elif recent and recent.state == 'complete':
             raise HTTPException(409, 'Your previous checkout is awaiting payment confirmation.')
@@ -251,6 +252,8 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
             if not account.customer_id:
                 raise HTTPException(502, 'Could not identify Stripe customer.')
         meta = {'pruvs_app':'business','merchant_id':mid,'pruvs_plan':plan['key']}
+        # Per-merchant lock prevents competing requests; Stripe idempotency covers an ambiguous API response.
+        attempt = int(utcnow().timestamp()) // 60
         result = stripe.v1.checkout.sessions.create({
             'mode':'subscription','integration_identifier':'pruvs_business_mynkqphw',
             'customer':account.customer_id, 'client_reference_id':mid,
@@ -258,9 +261,10 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
             'billing_address_collection':'required','tax_id_collection':{'enabled':True},
             'customer_update':{'name':'auto','address':'auto'},
             'metadata':meta, 'subscription_data':{'metadata':meta},
-            'expires_at':int((utcnow()+timedelta(minutes=35)).timestamp()),
+            'expires_at':attempt*60+35*60,
             'success_url':origin()+'/business/?billing=success',
-            'cancel_url':origin()+'/business/?billing=cancelled'})
+            'cancel_url':origin()+'/business/?billing=cancelled'},
+            {'idempotency_key':f'pruvs-business-{mid}-{plan["stripe_price_id"]}-{attempt}'})
         url = secure_stripe_url(read(result,'url'))
         if not url or not ident(result):
             raise HTTPException(502, 'Stripe returned an invalid checkout.')
