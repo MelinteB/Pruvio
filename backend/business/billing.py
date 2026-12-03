@@ -12,6 +12,7 @@ from sqlalchemy import func, select, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.react_app.stripe_tax_policy import catalog_tax_policy
 from .db import get_db
 from .models import Merchant, Staff, Store, Program, utcnow
 from .security import merchant_actor
@@ -210,6 +211,46 @@ def save_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(ge
     db.commit()
     return plan_dict(db,key)
 
+@router.post('/v1/platform/billing/plans/{key}/publish', dependencies=[Depends(require_billing_schema)])
+def publish_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(get_db)):
+    stripe=client(require_enabled=False)
+    policy=catalog_tax_policy(stripe)
+    row=db.scalar(select(Plan).where(Plan.key==key).with_for_update())
+    if not row or body.get('version')!=row.version or key not in DEFAULTS:
+        raise HTTPException(409,'Save the plan and use its current version before publishing.')
+    product_id='pruvs_business_'+key
+    metadata={'pruvs_app':'business','pruvs_plan':key}
+    params={'name':'Pruvs Business '+row.name,'description':row.description,'metadata':metadata}
+    if policy['tax_code']:
+        params['tax_code']=policy['tax_code']
+    try:
+        # Fixed product identity allows retries without creating duplicate products.
+        import stripe as stripe_module
+        try:
+            product=stripe.v1.products.retrieve(product_id)
+        except stripe_module.InvalidRequestError as exc:
+            if getattr(exc,'code',None)!='resource_missing':
+                raise
+            product=stripe.v1.products.create({'id':product_id,**params},
+                    {'idempotency_key':'pruvs-business-product-'+key})
+        if read(read(product,'metadata',{}),'pruvs_app')!='business' or read(read(product,'metadata',{}),'pruvs_plan')!=key:
+            raise ValueError('Product identity conflict')
+        stripe.v1.products.update(product_id,params)
+        if not row.stripe_price_id:
+            price=stripe.v1.prices.create({'product':product_id,'currency':'ron','unit_amount':row.price_minor,
+                     'tax_behavior':policy['tax_behavior'],'recurring':{'interval':'month'},
+                     'metadata':{**metadata,'catalog_version':str(row.version)}},
+                     {'idempotency_key':f'pruvs-business-{key}-v{row.version}'})
+            row.stripe_price_id=ident(price)
+        if not row.stripe_price_id:
+            raise ValueError('No Stripe Price ID')
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(502,'Could not publish Business sandbox price.')
+    return plan_dict(db,key)
+
+
 @router.post('/v1/platform/billing/plans/{key}/attach-price', dependencies=[Depends(require_billing_schema)])
 def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends(get_db)):
     row = db.scalar(select(Plan).where(Plan.key == key).with_for_update())
@@ -217,6 +258,7 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
     if row is None or body.get('version') != row.version or not price_id.startswith('price_'):
         raise HTTPException(409, 'Save the plan and supply its current version and Stripe Price ID.')
     stripe = client(require_enabled=False)
+    policy = catalog_tax_policy(stripe)
     try:
         price = stripe.v1.prices.retrieve(price_id, {'expand':['product']})
     except Exception:
@@ -225,6 +267,8 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
     meta = read(product,'metadata',{})
     if (read(price,'livemode') is not False or read(price,'active') is not True
             or read(price,'currency') != 'ron' or read(price,'unit_amount') != row.price_minor
+            or read(price,'tax_behavior') != policy['tax_behavior']
+            or (policy['tax_code'] and read(product,'tax_code') != policy['tax_code'])
             or read(recurring,'interval') != 'month' or read(recurring,'interval_count') != 1
             or read(product,'active') is not True or read(meta,'pruvs_app') != 'business'
             or read(meta,'pruvs_plan') != key):
@@ -237,6 +281,7 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
 @router.post('/v1/merchant/billing/checkout', dependencies=[Depends(require_billing_schema)])
 def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
     stripe = client()
+    policy = catalog_tax_policy(stripe)
     mid = staff.merchant_id
     merchant = db.scalar(select(Merchant).where(Merchant.id == mid).with_for_update())
     plan = plan_dict(db, str(body.get('plan','')).lower())
@@ -279,7 +324,7 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
         # Per-merchant lock prevents competing requests; Stripe idempotency covers an ambiguous API response.
         attempt = int(utcnow().timestamp()) // 60
         result = stripe.v1.checkout.sessions.create({
-            'mode':'subscription','integration_identifier':'pruvs_business_mynkqphw',
+            'mode':'subscription','automatic_tax':{'enabled':policy['automatic_tax']},'integration_identifier':'pruvs_business_mynkqphw',
             'customer':account.customer_id, 'client_reference_id':mid,
             'line_items':[{'price':plan['stripe_price_id'],'quantity':1}],
             'billing_address_collection':'required','tax_id_collection':{'enabled':True},
