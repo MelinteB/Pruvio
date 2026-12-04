@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.react_app.stripe_tax_policy import catalog_tax_policy
+from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready
 from .db import get_db
 from .models import Merchant, Staff, Store, Program, utcnow
 from .security import merchant_actor
@@ -156,7 +157,7 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     row = db.get(Account, staff.merchant_id)
     invoices = db.scalars(select(Invoice).where(Invoice.merchant_id == staff.merchant_id)
                          .order_by(Invoice.paid_at.desc()).limit(50)).all()
-    return {'mode':'sandbox', 'schema_ready':True, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured(),
+    return {'mode':'sandbox', 'schema_ready':True, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
             'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
             'has_customer':bool(row and row.customer_id),
@@ -280,6 +281,8 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
 
 @router.post('/v1/merchant/billing/checkout', dependencies=[Depends(require_billing_schema)])
 def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
+    if not stage_catalog_ready('business'):
+        raise HTTPException(503,'Staging Business Stripe catalog verification is pending.')
     stripe = client()
     policy = catalog_tax_policy(stripe)
     mid = staff.merchant_id
