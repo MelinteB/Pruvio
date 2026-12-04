@@ -203,13 +203,16 @@ def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
             or len(items)!=1 or read(items[0],'quantity',1)!=1
             or identifier(read(items[0],'price'))!=row.price_id):
             raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
+        open_invoices=stripe.v1.invoices.list({'subscription':row.subscription_id,'status':'open','limit':1})
+        if read(open_invoices,'data',[]):
+            raise HTTPException(409,'Resolve the open invoice before changing plans.')
         config=stripe.v1.billing_portal.configurations.create({
             'name':'Pruvs Core change '+key,
             'default_return_url':base_url()+'/account?stripe=changed#membership',
-            'features':{'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
-                'proration_behavior':'always_invoice','restrictions':{'on_open_invoices':'block'},
+            'features':{'payment_method_update':{'enabled':True},'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
+                'proration_behavior':'always_invoice',
                 'products':[{'product':product_id,'prices':[offer['stripe_price_id']]}]}}},
-            {'idempotency_key':'pruvs-core-change-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
+            {'idempotency_key':'pruvs-core-change-v2-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
         session=stripe.v1.billing_portal.sessions.create({'customer':row.customer_id,
             'configuration':identifier(config),'return_url':base_url()+'/account#membership',
             'locale':'ro' if body.get('language')=='ro' else 'en',
@@ -224,7 +227,9 @@ def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
         return {'url':url}
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger('pruvs.billing').warning('Stripe plan-change confirmation failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
         raise HTTPException(502,'Stripe could not open the plan change confirmation.')
 
 
