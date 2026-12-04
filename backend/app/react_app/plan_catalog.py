@@ -64,7 +64,8 @@ def as_dict(row, key):
     d.update(localized_content(row,key))
     d['price_eur'] = f"{d['price_minor'] / 100:.2f}" if d['currency'] == 'eur' else None
     d['price_display'] = f"{d['price_minor'] / 100:.2f} {d['currency'].upper()}"
-    d['stripe_ready'] = bool(d.get('stripe_price_id'))
+    from app.react_app.staging_stripe_catalog import core_offer_ready
+    d['stripe_ready'] = core_offer_ready(key,d.get('stripe_price_id'))
     return d
 
 
