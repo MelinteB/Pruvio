@@ -760,6 +760,7 @@ Object.assign(RO, {
   "Merchant fiscal identification must be verified before fiscal issuance.": "Identificarea fiscală a comerciantului trebuie verificată înainte de emitere."
 });
 
+Object.assign(RO, {"Plan name (EN)":"Denumire plan (EN)","Plan name (RO)":"Denumire plan (RO)","Description (EN)":"Descriere (EN)","Description (RO)":"Descriere (RO)","Features (EN), one per line":"Beneficii (EN), câte unul pe rând","Features (RO), one per line":"Beneficii (RO), câte unul pe rând"});
 function translate(language,key,values={}){
   if(typeof key!=='string')return key;
   const message=language==='ro'&&Object.hasOwn(RO,key)?RO[key]:key;
