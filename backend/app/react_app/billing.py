@@ -304,6 +304,9 @@ def portal(body:dict, identity=Depends(current), db=Depends(get_db)):
     try:
         params = {'customer': row.customer_id, 'locale':'ro' if body.get('language')=='ro' else 'en', 'return_url': base_url()+'/account#membership'}
         config = os.getenv('STRIPE_PORTAL_CONFIG_ID', '').strip()
+        if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
+            from app.react_app.staging_stripe_catalog import core_portal_id, resolve_core_portal
+            config=core_portal_id() or resolve_core_portal(stripe)
         if config:
             params['configuration'] = config
         session = stripe.v1.billing_portal.sessions.create(params)
@@ -342,6 +345,8 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
         'owner_copy_configured': bool(os.getenv('STRIPE_OWNER_EMAIL', '').strip()),
         'tax_policy': os.getenv('STRIPE_TAX_POLICY','unconfigured'),
         'catalog_verified':stage_catalog_ready('core'),
+        'catalog_diagnostic':__import__('app.react_app.staging_stripe_catalog',fromlist=['core_diagnostic']).core_diagnostic(),
+        'portal_verified':bool(__import__('app.react_app.staging_stripe_catalog',fromlist=['core_portal_id']).core_portal_id()),
         'plans':[{k:v for k,v in p.items() if k in ('key','price_minor','currency','interval','interval_count','ocr_allowance','expense_reports','stripe_ready')} for p in plan_catalog(db).values()],
     }
     try:
