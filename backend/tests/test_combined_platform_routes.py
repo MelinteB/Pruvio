@@ -420,3 +420,15 @@ def test_plan_change_portal_config_uses_supported_stripe_parameters():
         assert "'restrictions'" not in handler
         assert "'status':'open'" in handler
         assert "'subscription_update_confirm'" in handler
+
+
+def test_invalid_core_offer_isolated_from_other_paid_plans(monkeypatch):
+    from app.react_app import staging_stripe_catalog as catalog
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    monkeypatch.setattr(catalog,'_core_blocked_prices',{('plus','price_stale')})
+    assert not catalog.core_offer_ready('plus','price_stale')
+    assert catalog.core_offer_ready('business','price_pro')
+    assert not catalog.core_offer_ready('plus',None)
+    assert catalog.core_offer_ready('plus','price_replacement')
+    catalog.mark_core_price_verified('plus','price_stale')
+    assert catalog.core_offer_ready('plus','price_stale')
