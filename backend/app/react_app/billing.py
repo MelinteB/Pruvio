@@ -416,7 +416,7 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     price_id = row.stripe_price_id
     try:
         if not product_id:
-            product = stripe.v1.products.create({'name': 'Pruvs Core '+PLAN_NAMES[key],
+            product = stripe.v1.products.create({'name': 'Pruvs Core '+get_plan(db,key)['name'],
                   'description': row.description, 'metadata': {'pruvs_app':'core','pruvs_plan':key},
                   **({'tax_code':policy['tax_code']} if policy['tax_code'] else {})},
                   {'idempotency_key': f'pruvs-{key}-product'})
