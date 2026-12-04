@@ -1,0 +1,39 @@
+name: Verify Business subscription lifecycle
+on:
+  pull_request:
+    branches:
+      - staging/core-7.1.74-business-0.6.27-loyalty-management
+    paths:
+      - 'backend/business/**'
+      - 'backend/business_frontend/**'
+      - 'backend/business_migrations/**'
+      - 'backend/tests/test_combined_platform_routes.py'
+      - 'backend/app/react_app/staging_stripe_catalog.py'
+      - '.github/workflows/verify-business-subscription-lifecycle.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies and run isolated backend tests
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt -r business-requirements.txt
+          python -m compileall -q business app/react_app
+          python -m pytest -q tests/test_combined_platform_routes.py tests/test_stage_schema_v066.py
+      - name: Build Business frontend
+        working-directory: backend/business_frontend
+        env:
+          VITE_API_BASE: /business
+          VITE_PRUVS_CUSTOMER_URL: ''
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build -- --base=/business/
