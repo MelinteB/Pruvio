@@ -126,6 +126,12 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     plan = get_plan(db, plan_key)
     if not plan['stripe_price_id']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
+    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
+        from app.react_app.staging_stripe_catalog import verify_price
+        try:
+            verify_price(stripe,plan['stripe_price_id'],'core',plan_key,plan['price_minor'],plan['interval'],plan['interval_count'],plan['currency'])
+        except Exception:
+            raise HTTPException(409,'Stripe price verification failed. Contact Pruvs support.')
     uid = identity[0].id
     db.query(User).filter_by(id=uid).with_for_update().first()
     existing = db.get(PruvsStripeAccount, uid)
@@ -540,6 +546,8 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     if len(items)!=1 or read(items[0],'quantity',1)!=1 or not paid_price_id or not period_end(subscription):
         return None
     if invoice is None or identifier(read(subscription,'latest_invoice')) not in (None,identifier(invoice)):
+        return None
+    if identifier(read(invoice,'customer')) not in (None,customer_id):
         return None
     if checkout:
         if paid_price_id!=expected_price or int(read(invoice,'amount_paid',0) or 0)<=0:
