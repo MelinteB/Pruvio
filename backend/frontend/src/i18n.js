@@ -426,6 +426,7 @@ Object.assign(ro, {
 });
 let language='en';
 export function setLanguage(value){language=value==='ro'?'ro':'en';document.documentElement.lang=language;}
+export function getLanguage(){return language;}
 export function t(value){return language==='ro'?(ro[value]||value):value;}
 Object.assign(ro, {
  'Choose receipts and split shares':'Alege bonuri și părți din note împărțite',
