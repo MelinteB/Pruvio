@@ -321,6 +321,8 @@ def test_paid_business_location_limit_and_monthly_ai_credits(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             require_capacity(db,'merchant1','locations')
         assert exc.value.status_code==409
+        assert exc.value.detail['code']=='SUBSCRIPTION_LOCATION_LIMIT'
+        assert exc.value.detail['used']==exc.value.detail['limit']==1
         with ai_generation(db,'merchant1','artwork'):
             pass
         assert ai_used(db,'merchant1')==3
