@@ -516,6 +516,15 @@ def record_paid(db, stripe, data):
     if local is None or local.merchant_id != account.merchant_id or local.customer_id != cid:
         raise ValueError('No matching merchant checkout')
     plan_key=local.plan
+    price_changed=account.subscription_id==sid and actual_price!=account.price_id
+    latest_invoice=ident(read(sub,'latest_invoice'))
+    if recorded and not price_changed:
+        return []
+    if latest_invoice and latest_invoice!=iid:
+        # Never grant a new or extended paid period from a stale invoice event.
+        if recorded:
+            return []
+        raise ValueError('Historical invoice requires reconciliation')
     if account.subscription_id==sid:
         plan_key=account.plan
         if actual_price!=account.price_id:
@@ -544,7 +553,7 @@ def record_paid(db, stripe, data):
         raise ValueError('Missing subscription billing period')
     account.subscription_id,account.price_id,account.plan = sid,actual_price,plan_key
     account.status = read(sub,'status')
-    account.paid_through = max(aware(account.paid_through),end) if account.paid_through else end
+    account.paid_through = end if price_changed or not account.paid_through else max(aware(account.paid_through),end)
     account.cancel_at_period_end = bool(read(sub,'cancel_at_period_end'))
     account.updated_at = utcnow()
     local.subscription_id,local.state = sid,'paid'
