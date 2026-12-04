@@ -443,6 +443,7 @@ def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeyp
     monkeypatch.setattr('app.react_app.subscription_schedule.time.time',lambda:1900000000)
     assert lower_tier('core','business','plus') and lower_tier('business','growth','starter')
     assert not lower_tier('core','plus','business') and not lower_tier('business','starter','enterprise')
+    from stripe import StripeObject
     for app,current,target in [('core','business','plus'),('business','growth','starter')]:
         stripe=Mock()
         end=1901000000; start=1898400000
@@ -455,18 +456,23 @@ def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeyp
         original={'id':'sub_sched_test','livemode':False,'status':'active','subscription':'sub_test','customer':'cus_test',
                   'current_phase':{'start_date':start,'end_date':end},
                   'phases':[{'start_date':start,'end_date':end,'items':[{'price':'price_old','quantity':1}]}]}
-        api.create.return_value=original
+        # Reproduce SDK v17 objects, including empty metadata, rather than only dicts.
+        original['phases'][0]['metadata']={}
+        original['phases'][0]['items'][0]['metadata']={'preserve':'yes'}
+        api.create.return_value=StripeObject.construct_from(original,None)
         def apply_schedule(sid,body,options):
             assert body['proration_behavior']=='none' and body['end_behavior']=='release'
             first,second=body['phases']
             assert first['items'][0]['price']=='price_old' and first['end_date']==end
+            assert first['items'][0]['metadata']=={'preserve':'yes'}
+            assert 'metadata' not in first
             assert second['items'][0]['price']=='price_new' and second['start_date']==end
             assert second['end_date']>end and 'duration' not in second
             assert 'billing_cycle_anchor' not in second
             assert first['proration_behavior']==second['proration_behavior']=='none'
             updated={**original,'phases':body['phases'],'metadata':body['metadata']}
-            api.retrieve.return_value=updated
-            return updated
+            api.retrieve.return_value=StripeObject.construct_from(updated,None)
+            return api.retrieve.return_value
         api.update.side_effect=apply_schedule
         paid=datetime.fromtimestamp(end,timezone.utc)
         with pytest.raises(HTTPException):
@@ -522,3 +528,11 @@ def test_schedule_next_phase_uses_calendar_months_and_years():
     assert next_phase_end(ts(2027,1,31),'month',1)==ts(2027,2,28)
     assert next_phase_end(ts(2028,2,29),'year',1)==ts(2029,2,28)
     assert next_phase_end(ts(2027,12,4),'month',3)==ts(2028,3,4)
+
+
+def test_stripe_sdk_metadata_conversion():
+    from stripe import StripeObject
+    from app.react_app.subscription_schedule import metadata_dict
+    assert metadata_dict(StripeObject.construct_from({},None))=={}
+    assert metadata_dict(StripeObject.construct_from({'preserve':'yes'},None))=={'preserve':'yes'}
+    assert metadata_dict(None)=={}
