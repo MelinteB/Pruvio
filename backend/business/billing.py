@@ -167,9 +167,24 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     row = db.get(Account, staff.merchant_id)
     invoices = db.scalars(select(Invoice).where(Invoice.merchant_id == staff.merchant_id)
                          .order_by(Invoice.paid_at.desc()).limit(50)).all()
-    return {'mode':'sandbox', 'schema_ready':True, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
+    pending_change=None
+    current_price=None
+    if row and row.subscription_id and configured():
+        try:
+            api=client(require_enabled=False)
+            if row.price_id:
+                price=api.v1.prices.retrieve(row.price_id)
+                recurring=read(price,'recurring')
+                current_price={'price_minor':read(price,'unit_amount'),'currency':read(price,'currency'),
+                    'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
+            subscription=api.v1.subscriptions.retrieve(row.subscription_id)
+            pending_change=bool(read(subscription,'schedule') or read(subscription,'pending_update'))
+        except Exception:
+            pass
+    return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
             'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
+            'current_price_id':row.price_id if row else None,
             'has_customer':bool(row and row.customer_id),
             'cancel_at_period_end':bool(row and row.cancel_at_period_end),
             'usage':usage(db, staff.merchant_id), 'invoices':[invoice_json(x) for x in invoices],
@@ -450,7 +465,7 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
 
 
 @router.post('/v1/merchant/billing/portal', dependencies=[Depends(require_billing_schema)])
-def portal(staff=Depends(owner),db:Session=Depends(get_db)):
+def portal(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
     stripe = client()
     row = db.get(Account,staff.merchant_id)
     config = os.getenv('STRIPE_BUSINESS_PORTAL_CONFIG_ID','').strip()
@@ -458,7 +473,7 @@ def portal(staff=Depends(owner),db:Session=Depends(get_db)):
         raise HTTPException(409,'Business billing portal is not configured.')
     try:
         session = stripe.v1.billing_portal.sessions.create({'customer':row.customer_id,
-                  'configuration':config,'return_url':origin()+'/business/'})
+                  'configuration':config,'locale':'ro' if body.get('language')=='ro' else 'en','return_url':origin()+'/business/'})
         url = secure_stripe_url(read(session,'url'))
     except Exception:
         raise HTTPException(502,'Unable to open billing portal.')
