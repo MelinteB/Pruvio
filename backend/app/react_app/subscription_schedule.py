@@ -66,39 +66,45 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     if (not schedule_id or read(schedule,'livemode') is not False
         or ident(read(schedule,'subscription'))!=subscription_id or read(schedule,'status')!='active'):
         raise ValueError('Unexpected schedule ownership or state')
-    current_phase=read(schedule,'current_phase')
-    phases=read(schedule,'phases',[]) or []
-    phase_start=read(current_phase,'start_date')
-    if len(phases)!=1 or not phase_start or phase_start>=end:
-        raise ValueError('Unexpected existing schedule phases')
-    phase=phases[0]
-    phase_items=read(phase,'items',[]) or []
-    if len(phase_items)!=1 or ident(read(phase_items[0],'price'))!=ident(current):
-        raise ValueError('Schedule current price mismatch')
-    # Preserve the copied phase's ordinary billing overrides. Other customized
-    # settings require manual review, not destructive replacement.
-    if any(read(phase,k) for k in ('discounts','default_tax_rates','add_invoice_items','trial_end','pause_collection','billing_thresholds','transfer_data','on_behalf_of','application_fee_percent')) or read(phase_items[0],'discounts') or read(phase_items[0],'tax_rates'):
-        raise ValueError('Unsupported phase customization')
-    common={'proration_behavior':'none','automatic_tax':{'enabled':False}}
-    for field in ('collection_method','description'):
-        if read(phase,field):common[field]=read(phase,field)
-    if ident(read(phase,'default_payment_method')):
-        common['default_payment_method']=ident(read(phase,'default_payment_method'))
-    if read(phase,'invoice_settings'):
-        # Default invoice settings from the cloned schedule remain in force;
-        # refuse unusual phase-specific overrides rather than dropping them.
-        raise ValueError('Unsupported phase invoice settings')
-    old_item={'price':ident(current),'quantity':1}
-    if read(phase_items[0],'metadata'):old_item['metadata']=dict(read(phase_items[0],'metadata'))
-    old={**common,'start_date':phase_start,'end_date':end,'items':[old_item]}
-    if read(phase,'billing_cycle_anchor'):old['billing_cycle_anchor']=read(phase,'billing_cycle_anchor')
-    if read(phase,'metadata'):old['metadata']=dict(read(phase,'metadata'))
-    new={**common,'start_date':end,'duration':{'interval':offer['interval'],'interval_count':offer['interval_count']},
-         'billing_cycle_anchor':'phase_start','items':[{'price':offer['stripe_price_id'],'quantity':1}],
-         'metadata':{'pruvs_app':application,'pruvs_plan':offer['key']}}
-    metadata={'pruvs_downgrade_app':application,'pruvs_target_plan':offer['key'],
-              'pruvs_target_price':offer['stripe_price_id'],'pruvs_effective_at':str(end)}
     try:
+        current_phase=read(schedule,'current_phase')
+        phases=read(schedule,'phases',[]) or []
+        phase_start=read(current_phase,'start_date')
+        if len(phases)!=1 or not phase_start or phase_start>=end:
+            raise ValueError('Unexpected existing schedule phases')
+        phase=phases[0]
+        phase_items=read(phase,'items',[]) or []
+        if len(phase_items)!=1 or ident(read(phase_items[0],'price'))!=ident(current):
+            raise ValueError('Schedule current price mismatch')
+        # Preserve the copied phase's ordinary billing overrides. Other customized
+        # settings require manual review, not destructive replacement.
+        if any(read(phase,k) for k in ('discounts','default_tax_rates','add_invoice_items','trial_end','pause_collection','billing_thresholds','transfer_data','on_behalf_of','application_fee_percent')) or read(phase_items[0],'discounts') or read(phase_items[0],'tax_rates'):
+            raise ValueError('Unsupported phase customization')
+        common={'proration_behavior':'none','automatic_tax':{'enabled':False}}
+        for field in ('collection_method','description'):
+            if read(phase,field):common[field]=read(phase,field)
+        if ident(read(phase,'default_payment_method')):
+            common['default_payment_method']=ident(read(phase,'default_payment_method'))
+        invoice_settings=read(phase,'invoice_settings')
+        if invoice_settings:
+            settings={}
+            issuer=read(invoice_settings,'issuer')
+            if issuer:
+                if read(issuer,'type')!='self':raise ValueError('Unsupported invoice issuer')
+                settings['issuer']={'type':'self'}
+            if read(invoice_settings,'days_until_due') is not None:settings['days_until_due']=read(invoice_settings,'days_until_due')
+            if read(invoice_settings,'account_tax_ids'):settings['account_tax_ids']=[ident(x) for x in read(invoice_settings,'account_tax_ids')]
+            if settings:common['invoice_settings']=settings
+        old_item={'price':ident(current),'quantity':1}
+        if read(phase_items[0],'metadata'):old_item['metadata']=dict(read(phase_items[0],'metadata'))
+        old={**common,'start_date':phase_start,'end_date':end,'items':[old_item]}
+        if read(phase,'billing_cycle_anchor'):old['billing_cycle_anchor']=read(phase,'billing_cycle_anchor')
+        if read(phase,'metadata'):old['metadata']=dict(read(phase,'metadata'))
+        new={**common,'start_date':end,'duration':{'interval':offer['interval'],'interval_count':offer['interval_count']},
+             'billing_cycle_anchor':'phase_start','items':[{'price':offer['stripe_price_id'],'quantity':1}],
+             'metadata':{'pruvs_app':application,'pruvs_plan':offer['key']}}
+        metadata={'pruvs_downgrade_app':application,'pruvs_target_plan':offer['key'],
+                  'pruvs_target_price':offer['stripe_price_id'],'pruvs_effective_at':str(end)}
         updated=api.update(schedule_id,{'end_behavior':'release','proration_behavior':'none',
             'phases':[old,new],'metadata':metadata},{'idempotency_key':'pruvs-downgrade-update-'+token})
     except Exception:
@@ -120,7 +126,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
 
 def cancel_downgrade(stripe,sub,application):
     pending=pending_downgrade(stripe,sub,application)
-    if not pending or read(sub,'status')!='active':
+    if not pending or read(sub,'status')!='active' or datetime.fromisoformat(pending['effective_at']).timestamp()<=time.time()+60:
         raise HTTPException(409,'No future Pruvs downgrade to cancel.')
     schedule_id=ident(read(sub,'schedule'))
     stripe.v1.subscription_schedules.release(schedule_id,{})
