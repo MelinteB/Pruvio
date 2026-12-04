@@ -17,6 +17,7 @@ from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
     PruvsStripeCheckout, PruvsStripeEvent, PruvsInvoiceEmail)
 from app.react_app.auth import current, admin
 from app.react_app.stripe_tax_policy import catalog_tax_policy
+from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready
 from app.react_app.plan_catalog import PLAN_NAMES, get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
 
 router = APIRouter(prefix='/api/v1/commerce/billing', tags=['Stripe subscriptions'])
@@ -84,7 +85,7 @@ def stripe_account(db, uid):
 def billing_snapshot(db, uid):
     row = db.get(PruvsStripeAccount, uid)
     return {
-        'payment_available': enabled() and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(os.getenv('STRIPE_WEBHOOK_SECRET')),
+        'payment_available': enabled() and stage_catalog_ready('core') and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(os.getenv('STRIPE_WEBHOOK_SECRET')),
         'mode': os.getenv('PRUVS_STRIPE_MODE', 'test'),
         'status': row.status if row else 'none',
         'plan': row.plan if row else None,
@@ -97,6 +98,8 @@ def billing_snapshot(db, uid):
 
 @router.post('/checkout')
 def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
+    if not stage_catalog_ready('core'):
+        raise HTTPException(503,'Staging Stripe catalog verification is pending.')
     stripe = stripe_sdk()
     plan_key = str(body.get('plan', '')).strip().lower()
     if plan_key == 'pro': plan_key = 'business'
@@ -235,6 +238,7 @@ def stripe_readiness(identity=Depends(admin)):
         'email_sender_configured': bool(os.getenv('RESEND_API_KEY') and os.getenv('PRUVS_INVOICE_FROM_EMAIL')),
         'owner_copy_configured': bool(os.getenv('STRIPE_OWNER_EMAIL', '').strip()),
         'tax_policy': os.getenv('STRIPE_TAX_POLICY','unconfigured'),
+        'catalog_verified':stage_catalog_ready('core'),
     }
     try:
         client = stripe_sdk(require_enabled=False)
