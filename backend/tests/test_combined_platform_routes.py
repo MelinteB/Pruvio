@@ -448,7 +448,7 @@ def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeyp
         end=1901000000; start=1898400000
         sub={'id':'sub_test','customer':'cus_test','livemode':False,'status':'active',
              'collection_method':'charge_automatically',
-             'items':{'data':[{'price':{'id':'price_old','currency':'ron'},'quantity':1,
+             'items':{'data':[{'price':{'id':'price_old','currency':'ron','recurring':{'interval':'month','interval_count':1}},'quantity':1,
                               'current_period_start':start,'current_period_end':end}]}}
         offer={'key':target,'stripe_price_id':'price_new','currency':'ron','interval':'month','interval_count':1}
         api=stripe.v1.subscription_schedules
@@ -461,6 +461,8 @@ def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeyp
             first,second=body['phases']
             assert first['items'][0]['price']=='price_old' and first['end_date']==end
             assert second['items'][0]['price']=='price_new' and second['start_date']==end
+            assert second['end_date']>end and 'duration' not in second
+            assert 'billing_cycle_anchor' not in second
             assert first['proration_behavior']==second['proration_behavior']=='none'
             updated={**original,'phases':body['phases'],'metadata':body['metadata']}
             api.retrieve.return_value=updated
@@ -509,3 +511,14 @@ def test_core_portal_recovery_selects_only_dedicated_sandbox_config(monkeypatch)
     monkeypatch.setenv('STRIPE_PORTAL_CONFIG_ID','bpc_core')
     api.retrieve.return_value=core
     assert resolve_core_portal(stripe)=='bpc_core'
+
+
+def test_schedule_next_phase_uses_calendar_months_and_years():
+    from datetime import datetime, timezone
+    from app.react_app.subscription_schedule import next_phase_end
+    def ts(y,m,d):
+        return int(datetime(y,m,d,10,30,tzinfo=timezone.utc).timestamp())
+    assert next_phase_end(ts(2027,1,4),'month',1)==ts(2027,2,4)
+    assert next_phase_end(ts(2027,1,31),'month',1)==ts(2027,2,28)
+    assert next_phase_end(ts(2028,2,29),'year',1)==ts(2029,2,28)
+    assert next_phase_end(ts(2027,12,4),'month',3)==ts(2028,3,4)
