@@ -432,3 +432,50 @@ def test_invalid_core_offer_isolated_from_other_paid_plans(monkeypatch):
     assert catalog.core_offer_ready('plus','price_replacement')
     catalog.mark_core_price_verified('plus','price_stale')
     assert catalog.core_offer_ready('plus','price_stale')
+
+
+def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import Mock
+    from app.react_app.subscription_schedule import schedule_downgrade, cancel_downgrade, lower_tier
+    from fastapi import HTTPException
+    import pytest
+    monkeypatch.setattr('app.react_app.subscription_schedule.time.time',lambda:1900000000)
+    assert lower_tier('core','business','plus') and lower_tier('business','growth','starter')
+    assert not lower_tier('core','plus','business') and not lower_tier('business','starter','enterprise')
+    for app,current,target in [('core','business','plus'),('business','growth','starter')]:
+        stripe=Mock()
+        end=1901000000; start=1898400000
+        sub={'id':'sub_test','customer':'cus_test','livemode':False,'status':'active',
+             'collection_method':'charge_automatically',
+             'items':{'data':[{'price':{'id':'price_old','currency':'ron'},'quantity':1,
+                              'current_period_start':start,'current_period_end':end}]}}
+        offer={'key':target,'stripe_price_id':'price_new','currency':'ron','interval':'month','interval_count':1}
+        api=stripe.v1.subscription_schedules
+        original={'id':'sub_sched_test','livemode':False,'status':'active','subscription':'sub_test','customer':'cus_test',
+                  'current_phase':{'start_date':start,'end_date':end},
+                  'phases':[{'start_date':start,'end_date':end,'items':[{'price':'price_old','quantity':1}]}]}
+        api.create.return_value=original
+        def apply_schedule(sid,body,options):
+            assert body['proration_behavior']=='none' and body['end_behavior']=='release'
+            first,second=body['phases']
+            assert first['items'][0]['price']=='price_old' and first['end_date']==end
+            assert second['items'][0]['price']=='price_new' and second['start_date']==end
+            assert first['proration_behavior']==second['proration_behavior']=='none'
+            updated={**original,'phases':body['phases'],'metadata':body['metadata']}
+            api.retrieve.return_value=updated
+            return updated
+        api.update.side_effect=apply_schedule
+        paid=datetime.fromtimestamp(end,timezone.utc)
+        with pytest.raises(HTTPException):
+            schedule_downgrade(stripe,sub,offer,app,paid,False)
+        api.create.assert_not_called()
+        with pytest.raises(HTTPException):
+            schedule_downgrade(stripe,sub,offer,app,datetime.fromtimestamp(end-1,timezone.utc),True)
+        api.create.assert_not_called()
+        result=schedule_downgrade(stripe,sub,offer,app,paid,True)
+        assert result['scheduled'] and result['plan']==target
+        assert datetime.fromisoformat(result['effective_at'])==paid
+        stripe.v1.subscriptions.update.assert_not_called()
+        assert cancel_downgrade(stripe,{**sub,'schedule':'sub_sched_test'},app)=={'cancelled':True}
+        api.release.assert_called_once_with('sub_sched_test',{})
