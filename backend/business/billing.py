@@ -2,6 +2,7 @@
 import html
 import json
 import os
+import hashlib
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -20,8 +21,10 @@ from .security import merchant_actor
 from .billing_models import (
     BusinessBillingPlan as Plan, BusinessBillingAccount as Account,
     BusinessBillingCheckout as Checkout, BusinessBillingInvoice as Invoice,
-    BusinessBillingEvent as Event, BusinessBillingEmail as Email,
+    BusinessBillingEvent as Event, BusinessBillingEmail as Email, BusinessPlanDetails as Details,
 )
+
+from .subscription_entitlements import extension_ready, usage_counts, ai_used
 
 router = APIRouter(tags=['Merchant SaaS billing'])
 
@@ -114,17 +117,30 @@ def require_billing_schema(db: Session = Depends(get_db)):
         raise HTTPException(503, 'Business billing database migration is pending.')
 
 
+RO_DEFAULTS = {
+    'starter':('Starter','Programe de fidelitate, vouchere QR și instrumente pentru campanii într-o singură locație.'),
+    'growth':('Growth','Fidelizare în mai multe locații, instrumente pentru campanii și rapoarte avansate.'),
+    'enterprise':('Enterprise','Operațiuni în mai multe locații și limite extinse pentru campanii.'),
+}
+
+def details_dict(db,key):
+    d=db.get(Details,key) if extension_ready(db) else None
+    name,desc=RO_DEFAULTS[key]
+    return dict(name_ro=d.name_ro if d else name,description_ro=d.description_ro if d else desc,
+                interval=d.interval if d else 'month',interval_count=d.interval_count if d else 1,
+                features_en=json.loads(d.features_en) if d else [],features_ro=json.loads(d.features_ro) if d else [])
+
 def plan_dict(db, key):
     if key not in DEFAULTS:
         raise HTTPException(404, 'Unknown Business plan.')
     row = db.get(Plan, key) if billing_schema_ready(db) else None
     if row is None:
         return dict(DEFAULTS[key], key=key, currency='ron', stripe_ready=False,
-                    stripe_price_id=None, version=0)
+                    stripe_price_id=None, version=0, **details_dict(db,key))
     return dict(key=key, name=row.name, price_minor=row.price_minor, currency=row.currency,
                 locations=row.locations, staff=row.staff, programs=row.programs,
                 ai_credits=row.ai_credits, description=row.description, version=row.version,
-                stripe_price_id=row.stripe_price_id, stripe_ready=bool(row.stripe_price_id))
+                stripe_price_id=row.stripe_price_id, stripe_ready=bool(row.stripe_price_id), **details_dict(db,key))
 
 def catalog(db):
     return [plan_dict(db, key) for key in DEFAULTS]
@@ -137,13 +153,7 @@ def invoice_json(row):
                 fiscal_status=row.fiscal_status, hosted_invoice_url=secure_stripe_url(row.hosted_invoice_url))
 
 def usage(db, mid):
-    def count(model, condition=None):
-        statement = select(func.count()).select_from(model).where(model.merchant_id == mid)
-        if condition is not None:
-            statement = statement.where(condition)
-        return db.scalar(statement)
-    return {'locations': count(Store, Store.active == True), 'staff': count(Staff, Staff.active == True),
-            'programs': count(Program), 'ai_credits_consumed': None}
+    return {**usage_counts(db,mid),'ai_credits_consumed':ai_used(db,mid)}
 
 @router.get('/v1/merchant/billing')
 def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
@@ -163,7 +173,7 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
             'has_customer':bool(row and row.customer_id),
             'cancel_at_period_end':bool(row and row.cancel_at_period_end),
             'usage':usage(db, staff.merchant_id), 'invoices':[invoice_json(x) for x in invoices],
-            'allowance_enforcement':False, 'fiscal_provider_configured':False}
+            'allowance_enforcement':bool(row and row.subscription_id), 'extension_ready':extension_ready(db), 'fiscal_provider_configured':False}
 
 @router.get('/v1/platform/billing/plans')
 def admin_plans(staff=Depends(operator), db:Session=Depends(get_db)):
@@ -199,16 +209,45 @@ def save_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(ge
     if not 1 <= len(desc) <= 400:
         raise HTTPException(422, 'Description must contain 1–400 characters.')
     limits = {k:bounded_int(body.get(k, before[k]), k) for k in ('locations','staff','programs','ai_credits')}
+    if not extension_ready(db):
+        raise HTTPException(503,'Extended subscription catalog migration is pending.')
+    def txt(field,maximum):
+        v=str(body.get(field,before[field])).strip()
+        if not 1<=len(v)<=maximum:
+            raise HTTPException(422,'Invalid subscription text.')
+        return v
+    name=txt('name',60)
+    name_ro=txt('name_ro',60)
+    desc_ro=txt('description_ro',400)
+    interval=str(body.get('interval',before['interval']))
+    if interval not in ('month','year'):
+        raise HTTPException(422,'Choose monthly or annual billing.')
+    interval_count=bounded_int(body.get('interval_count',before['interval_count']),'Billing period',12 if interval=='month' else 3)
+    features={}
+    for field in ('features_en','features_ro'):
+        lines=body.get(field,before[field])
+        if not isinstance(lines,list) or len(lines)>20 or any(not isinstance(x,str) or not x.strip() or len(x)>150 for x in lines):
+            raise HTTPException(422,'Provide up to 20 feature descriptions per language.')
+        features[field]=json.dumps([x.strip() for x in lines])
+
     if row is None:
         row = Plan(key=key, name=before['name'], currency='ron')
         db.add(row)
-    if minor != before['price_minor']:
+    if minor != before['price_minor'] or interval!=before['interval'] or interval_count!=before['interval_count']:
         row.stripe_price_id = None
+    row.name=name
     row.price_minor = minor
     row.description = desc
     for k,v in limits.items():
         setattr(row,k,v)
     row.version = before['version'] + 1
+    db.flush()
+    details=db.get(Details,key)
+    if details is None:
+        details=Details(key=key);db.add(details)
+    details.name_ro,details.description_ro=name_ro,desc_ro
+    details.interval,details.interval_count=interval,interval_count
+    details.features_en,details.features_ro=features['features_en'],features['features_ro']
     db.commit()
     return plan_dict(db,key)
 
@@ -219,6 +258,7 @@ def publish_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends
     row=db.scalar(select(Plan).where(Plan.key==key).with_for_update())
     if not row or body.get('version')!=row.version or key not in DEFAULTS:
         raise HTTPException(409,'Save the plan and use its current version before publishing.')
+    offer=plan_dict(db,key)
     product_id='pruvs_business_'+key
     metadata={'pruvs_app':'business','pruvs_plan':key}
     params={'name':'Pruvs Business '+row.name,'description':row.description,'metadata':metadata}
@@ -239,7 +279,7 @@ def publish_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends
         stripe.v1.products.update(product_id,params)
         if not row.stripe_price_id:
             price=stripe.v1.prices.create({'product':product_id,'currency':'ron','unit_amount':row.price_minor,
-                     'tax_behavior':policy['tax_behavior'],'recurring':{'interval':'month'},
+                     'tax_behavior':policy['tax_behavior'],'recurring':{'interval':offer['interval'],'interval_count':offer['interval_count']},
                      'metadata':{**metadata,'catalog_version':str(row.version)}},
                      {'idempotency_key':f'pruvs-business-{key}-v{row.version}'})
             row.stripe_price_id=ident(price)
@@ -264,16 +304,17 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
         price = stripe.v1.prices.retrieve(price_id, {'expand':['product']})
     except Exception:
         raise HTTPException(422, 'Price could not be verified in the sandbox.')
+    offer=plan_dict(db,key)
     recurring, product = read(price,'recurring'), read(price,'product')
     meta = read(product,'metadata',{})
     if (read(price,'livemode') is not False or read(price,'active') is not True
             or read(price,'currency') != 'ron' or read(price,'unit_amount') != row.price_minor
             or read(price,'tax_behavior') != policy['tax_behavior']
             or (policy['tax_code'] and read(product,'tax_code') != policy['tax_code'])
-            or read(recurring,'interval') != 'month' or read(recurring,'interval_count') != 1
+            or read(recurring,'interval') != offer['interval'] or read(recurring,'interval_count') != offer['interval_count']
             or read(product,'active') is not True or read(meta,'pruvs_app') != 'business'
             or read(meta,'pruvs_plan') != key):
-        raise HTTPException(422, 'Price must match the Business product, RON amount and monthly interval.')
+        raise HTTPException(422, 'Price must match the Business product, RON amount and billing interval.')
     row.stripe_price_id = price_id
     row.version += 1
     db.commit()
@@ -327,7 +368,7 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
         # Per-merchant lock prevents competing requests; Stripe idempotency covers an ambiguous API response.
         attempt = int(utcnow().timestamp()) // 60
         result = stripe.v1.checkout.sessions.create({
-            'mode':'subscription','automatic_tax':{'enabled':policy['automatic_tax']},'integration_identifier':'pruvs_business_mynkqphw',
+            'mode':'subscription','locale':'ro' if body.get('language')=='ro' else 'en','automatic_tax':{'enabled':policy['automatic_tax']},'integration_identifier':'pruvs_business_mynkqphw',
             'customer':account.customer_id, 'client_reference_id':mid,
             'line_items':[{'price':plan['stripe_price_id'],'quantity':1}],
             'billing_address_collection':'required','tax_id_collection':{'enabled':True},
@@ -537,7 +578,7 @@ def finance(staff=Depends(operator),db:Session=Depends(get_db)):
     stats=db.execute(select(Account.plan,Account.status,func.count()).group_by(Account.plan,Account.status)).all()
     totals=db.execute(select(Invoice.currency,func.sum(Invoice.amount_paid),func.count()).group_by(Invoice.currency)).all()
     notices=db.execute(select(Email.status,func.count()).group_by(Email.status)).all()
-    return {'plans':catalog(db),'schema_ready':True,'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
+    return {'plans':catalog(db),'schema_ready':True,'extension_ready':extension_ready(db),'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
             'paid_invoices_by_currency':[{'currency':c,'amount_minor':a,'count':n} for c,a,n in totals],
             'email_counts':{s:n for s,n in notices},'invoices':[invoice_json(x) for x in invoices],
             'fiscal_provider_configured':False,'bank_reconciliation_configured':False}
