@@ -350,3 +350,54 @@ def test_business_plan_editor_localization_and_interval(monkeypatch):
         assert result['name_ro']=='Start' and result['features_ro']==['Română']
         assert result['stripe_price_id'] is None
     engine.dispose()
+
+
+def test_core_bilingual_catalog_uses_stable_keys_and_preserves_old_price():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.pruvs_billing import PruvsPlanConfig
+    from app.react_app.plan_catalog import seed_staging_core_catalog, get_plan, update_plan
+    engine=create_engine('sqlite:///:memory:')
+    PruvsPlanConfig.__table__.create(engine)
+    with Session(engine) as db:
+        seed_staging_core_catalog(db)
+        row=db.get(PruvsPlanConfig,'plus')
+        row.stripe_price_id='price_existing'
+        db.commit()
+        before=get_plan(db,'plus')
+        assert before['features_ro'] and before['description_ro']
+        result=update_plan(db,'plus',{'version':before['version'],'name':'Plus','name_ro':'Plus personal',
+            'description':'English description','description_ro':'Descriere română','features':['Feature'],
+            'features_ro':['Beneficiu'],'ocr_allowance':17},1)
+        assert result['key']=='plus' and result['name_ro']=='Plus personal'
+        assert result['features_ro']==['Beneficiu'] and result['ocr_allowance']==17
+        assert result['stripe_price_id']=='price_existing'
+        result=update_plan(db,'plus',{'version':result['version'],'interval':'year','price':'199.90'},1)
+        assert result['interval']=='year' and result['stripe_price_id'] is None
+        seed_staging_core_catalog(db)
+        assert get_plan(db,'plus')['price_minor']==19990
+    engine.dispose()
+
+
+def test_core_paid_plan_change_only_from_matching_invoice_and_application():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.react_app.billing import _sync_paid
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    db=Mock()
+    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active')
+    member=SimpleNamespace(plan='plus',status='stripe_paid')
+    db.query.return_value.filter_by.return_value.first.return_value=row
+    db.get.side_effect=lambda model,key: row if model is PruvsStripeAccount else member if model is DemoSubscription else None
+    stripe=Mock()
+    sub={'id':'sub_core','customer':'cus_core','status':'active','latest_invoice':'in_change',
+         'items':{'data':[{'price':{'id':'price_pro'},'quantity':1,'current_period_end':2000000000}]}}
+    invoice={'id':'in_change','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
+    stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'business','pruvs_plan':'business'}}}
+    assert _sync_paid(db,sub,stripe,invoice) is None
+    assert row.plan=='plus'
+    stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'core','pruvs_plan':'business'}}}
+    assert _sync_paid(db,sub,stripe,{**invoice,'id':'in_old'}) is None
+    assert _sync_paid(db,sub,stripe,invoice)==7
+    assert row.plan=='business' and row.price_id=='price_pro' and member.plan=='business'
