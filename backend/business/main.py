@@ -129,6 +129,8 @@ def get_stores(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
 def add_store(payload:StoreIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
     merchant_check(staff)
     management.lock_merchant(db,staff.merchant_id)
+    from .subscription_entitlements import require_capacity
+    if getattr(payload,'active',True): require_capacity(db,staff.merchant_id,'locations')
     management.prevent_duplicate_location(db,staff,payload)
     place = validate_store_place(db, payload.google_place_id) if payload.google_place_id else None
     s = Store(merchant_id=staff.merchant_id, **payload.model_dump(exclude={'google_place_id'}))
@@ -154,6 +156,9 @@ def update_store(store_id:str,payload:StoreUpdate,staff:Staff=Depends(merchant_a
     if not payload.active:management.require_retirable(db,store)
     management.prevent_duplicate_location(db,staff,payload,exclude=store.id)
     before=store.active
+    if payload.active and not before:
+        from .subscription_entitlements import require_capacity
+        require_capacity(db,staff.merchant_id,'locations')
     for key,value in payload.model_dump().items():setattr(store,key,value)
     management.audit(db,staff,'location',store.id,'update',{'active_before':before,'active_after':store.active})
     db.commit();db.refresh(store)
@@ -213,6 +218,8 @@ def add_program(payload:ProgramIn,staff:Staff=Depends(merchant_actor),db:Session
     if not store.active:raise HTTPException(409,detail={'code':'PROGRAM_LOCATION_INACTIVE',
         'message':'Activate the program location before creating a program.',
         'blockers':[{'type':'location','view':'stores','location_id':store.id,'store_id':store.id,'title':store.name,'status':'inactive','count':1}]})
+    from .subscription_entitlements import require_capacity
+    require_capacity(db,staff.merchant_id,'programs')
     p=Program(merchant_id=staff.merchant_id,**payload.model_dump())
     db.add(p);db.flush();management.audit(db,staff,'program',p.id,'create');db.commit();db.refresh(p)
     return program_json(p)
@@ -293,6 +300,8 @@ def duplicate_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sess
         Program.description==original.description,Program.stamps_required==original.stamps_required,
         Program.min_purchase_minor==original.min_purchase_minor,Program.reward_minor==original.reward_minor).limit(1))
     if existing:return program_json(existing)
+    from .subscription_entitlements import require_capacity
+    require_capacity(db,staff.merchant_id,'programs')
     copy=Program(merchant_id=staff.merchant_id,store_id=original.store_id,title=title,
         description=original.description,stamps_required=original.stamps_required,
         min_purchase_minor=original.min_purchase_minor,reward_minor=original.reward_minor,
@@ -325,6 +334,8 @@ def restore_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     if p.status!='archived':raise HTTPException(409,'Only archived programs may be restored.')
     if any(db.scalar(select(model.id).where(model.program_id==p.id).limit(1)) for model in (Membership,ReceiptClaim,Reward)):
         raise HTTPException(409,'This program has customer history. Duplicate it to create a new draft.')
+    from .subscription_entitlements import require_capacity
+    require_capacity(db,staff.merchant_id,'programs')
     p.status='draft';management.audit(db,staff,'program',p.id,'restore');db.commit();return program_json(p)
 
 @app.delete('/v1/merchant/programs/{program_id}')
