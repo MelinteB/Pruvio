@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.react_app.stripe_tax_policy import catalog_tax_policy
+from app.react_app.subscription_schedule import lower_tier, schedule_downgrade, pending_downgrade, cancel_downgrade
 from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready
 from .db import get_db
 from .models import Merchant, Staff, Store, Program, utcnow
@@ -168,6 +169,7 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     invoices = db.scalars(select(Invoice).where(Invoice.merchant_id == staff.merchant_id)
                          .order_by(Invoice.paid_at.desc()).limit(50)).all()
     pending_change=None
+    scheduled_downgrade=None
     current_price=None
     if row and row.subscription_id and configured():
         try:
@@ -179,9 +181,10 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
                     'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
             subscription=api.v1.subscriptions.retrieve(row.subscription_id)
             pending_change=bool(read(subscription,'schedule') or read(subscription,'pending_update'))
+            scheduled_downgrade=pending_downgrade(api,subscription,'business')
         except Exception:
             pass
-    return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
+    return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
             'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
             'current_price_id':row.price_id if row else None,
@@ -421,14 +424,15 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
     counts=usage(db,staff.merchant_id)
     if any(counts[k]>offer[k] for k in ('locations','staff','programs')):
         raise HTTPException(409,'Reduce current resource usage before switching to this plan.')
-    if counts['ai_credits_consumed'] is not None and counts['ai_credits_consumed']>offer['ai_credits']:
+    if not lower_tier('business',account.plan,offer['key']) and counts['ai_credits_consumed'] is not None and counts['ai_credits_consumed']>offer['ai_credits']:
         raise HTTPException(409,'Current monthly AI usage exceeds the selected plan allowance.')
     try:
         sub=stripe.v1.subscriptions.retrieve(account.subscription_id)
         items=records(read(sub,'items'))
         if (ident(read(sub,'customer'))!=account.customer_id or read(sub,'status')!='active'
             or read(sub,'cancel_at_period_end') or read(sub,'pending_update') or read(sub,'schedule')
-            or len(items)!=1 or read(items[0],'quantity',1)!=1):
+            or len(items)!=1 or read(items[0],'quantity',1)!=1
+            or ident(read(items[0],'price'))!=account.price_id):
             raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
         price=stripe.v1.prices.retrieve(offer['stripe_price_id'],{'expand':['product']})
         product=read(price,'product')
@@ -442,6 +446,8 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
         open_invoices=stripe.v1.invoices.list({'subscription':account.subscription_id,'status':'open','limit':1})
         if read(open_invoices,'data',[]):
             raise HTTPException(409,'Resolve the open invoice before changing plans.')
+        if lower_tier('business',account.plan,offer['key']):
+            return schedule_downgrade(stripe,sub,offer,'business',account.paid_through,body.get('confirm_downgrade'))
         # Target-specific portal config, separate from the normal billing portal.
         config=stripe.v1.billing_portal.configurations.create({
             'name':'Pruvs Business change '+offer['key'],
@@ -466,6 +472,20 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
         import logging
         logging.getLogger('pruvs.billing').warning('Stripe plan-change confirmation failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
         raise HTTPException(502,'Stripe could not open the plan change confirmation.')
+
+
+@router.post('/v1/merchant/billing/cancel-downgrade',dependencies=[Depends(require_billing_schema)])
+def cancel_scheduled_downgrade(staff=Depends(owner),db:Session=Depends(get_db)):
+    stripe=client()
+    account=db.get(Account,staff.merchant_id)
+    if not account or not account.subscription_id:raise HTTPException(409,'No active subscription.')
+    try:
+        sub=stripe.v1.subscriptions.retrieve(account.subscription_id)
+        if ident(read(sub,'customer'))!=account.customer_id or ident(sub)!=account.subscription_id or read(sub,'livemode') is not False:
+            raise HTTPException(409,'Subscription ownership could not be verified.')
+        return cancel_downgrade(stripe,sub,'business')
+    except HTTPException:raise
+    except Exception:raise HTTPException(502,'Unable to cancel the scheduled downgrade. Refresh billing.')
 
 
 @router.post('/v1/merchant/billing/portal', dependencies=[Depends(require_billing_schema)])
