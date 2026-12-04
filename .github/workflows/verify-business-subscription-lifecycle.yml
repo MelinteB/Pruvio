@@ -1,9 +1,11 @@
-name: Verify Business subscription lifecycle
+name: Verify Core and Business subscription lifecycle
 on:
   pull_request:
     branches:
       - staging/core-7.1.74-business-0.6.27-loyalty-management
     paths:
+      - 'backend/app/react_app/**'
+      - 'backend/frontend/**'
       - 'backend/business/**'
       - 'backend/business_frontend/**'
       - 'backend/business_migrations/**'
@@ -37,3 +39,9 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build -- --base=/business/
+      - name: Build Core frontend
+        working-directory: backend/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          python ../scripts/check_react_build.py
