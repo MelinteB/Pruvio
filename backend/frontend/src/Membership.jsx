@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { t, getLanguage } from './i18n';
 import React, { useEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { Check, ShieldCheck, CreditCard, ReceiptText, RefreshCw, Wallet, ScanLine, FileText } from 'lucide-react';
@@ -10,7 +10,7 @@ const ORDER=['free','plus','business'];
 const planName=key=>({free:'Free',plus:'Plus',business:'Pro',pro:'Pro'}[key]||String(key||'Free'));
 const resourceLabel=resource=>resource==='ocr'?t('AI receipt scans'):t('Expense reports');
 function amount(minor,currency){return Number.isFinite(Number(minor))&&minor!=null?(Number(minor)/100).toFixed(2)+' '+String(currency||'').toUpperCase():'—'}
-function dateLabel(value){if(!value)return '—';const date=new Date(value);return Number.isNaN(date.getTime())?'—':date.toLocaleDateString();}
+function dateLabel(value){if(!value)return '—';const date=new Date(value);return Number.isNaN(date.getTime())?'—':date.toLocaleDateString(getLanguage()==='ro'?'ro-RO':'en-GB');}
 function safeStripeUrl(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&(u.hostname==='stripe.com'||u.hostname.endsWith('.stripe.com'))?u.href:null;}catch{return null;}
 }
@@ -39,6 +39,8 @@ export default function Membership(){
   const [invoices,setInvoices]=useState(null),[check,setCheck]=useState(null);
   const billing=membership?.billing||{},plans=membership?.plans||{};
   const plan=membership?.plan==='pro'?'business':membership?.plan||'free';
+  const language=getLanguage();
+  const displayName=key=>(language==='ro'?plans[key]?.name_ro:plans[key]?.name)||planName(key);
   const current=plans[plan];
   const available=membership?.payment_available===true;
   const isPaying=billing.has_subscription&&!['canceled','incomplete_expired','none'].includes(billing.status);
@@ -46,14 +48,14 @@ export default function Membership(){
   useEffect(()=>{if(stripeResult)setTab('billing');},[stripeResult]);
   async function run(action){
     setSaving(true);setNotice('');setError('');
-    try{await action();}catch(e){setError(e.message||t('Could not complete the request.'));}finally{setSaving(false);}
+    try{await action();}catch(e){setError(t(e.message||'Could not complete the request.'));}finally{setSaving(false);}
   }
   function refresh(){return run(async()=>{await refreshMembership?.();setNotice(t('Subscription status refreshed.'));});}
-  function startCheckout(key){return run(async()=>{const r=await send('/commerce/billing/checkout',{plan:key});redirectToStripe(r.checkout_url);});}
+  function startCheckout(key){const downgrade=isPaying&&plan==='business'&&key==='plus';if(downgrade&&!window.confirm(t('Schedule downgrade at the end of the paid period?')+' '+dateLabel(billing.period_end)+' · '+displayName(key)+' · '+(plans[key]?.price_display||'')+' / '+(plans[key]?.interval_count>1?plans[key].interval_count+' ':'')+t(plans[key]?.interval||'month')))return;return run(async()=>{const r=await send('/commerce/billing/'+(isPaying?'change-plan':'checkout'),{plan:key,language,confirm_downgrade:downgrade});if(r.scheduled){await refreshMembership?.();setNotice(t('Downgrade scheduled for the end of the paid period.'));return;}redirectToStripe(r.checkout_url||r.url);});}
   function billingAction(path,confirmMessage){
     if(confirmMessage&&!window.confirm(confirmMessage))return;
     return run(async()=>{
-      const r=await send('/commerce/billing/'+path,{});
+      const r=await send('/commerce/billing/'+path,{language});
       if(r.url){redirectToStripe(r.url);return;}
       await refreshMembership?.();
       setNotice(path==='cancel'?t('Cancellation scheduled for the end of your paid period.'):t('Subscription renewal resumed.'));
@@ -74,7 +76,7 @@ export default function Membership(){
   return <section id="membership" className="psub" aria-label={t('Subscription & billing')}>
     <header className="psub-hero">
       <div><span className="psub-eyebrow">PRUVS CORE</span><h2>{t('Subscription & billing')}</h2><p>{t('Manage your plan, receipt allowance, payments and invoices in one place.')}</p></div>
-      <div className="psub-hero-plan"><span className="psub-eyebrow">{t('Your current plan')}</span><strong>{planName(plan)}</strong><small>{membership?.source==='administrator'?t('Assigned by administration'):membership?.source==='stripe'?t('Paid through Stripe'):t('Free membership')}</small></div>
+      <div className="psub-hero-plan"><span className="psub-eyebrow">{t('Your current plan')}</span><strong>{displayName(plan)}</strong><small>{membership?.source==='administrator'?t('Assigned by administration'):membership?.source==='stripe'?t('Paid through Stripe'):t('Free membership')}</small></div>
     </header>
     <nav className="psub-tabs" aria-label={t('Billing workspace')}>
       {[['plans',t('Subscriptions')],['billing',t('Payments & invoices')],['credits',t('Pruvs Credits')]].map(([key,title])=><button type="button" key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{title}</button>)}
@@ -83,7 +85,9 @@ export default function Membership(){
     {error&&<Message error={error}/>}
     {notice&&<Message>{notice}</Message>}
     {stripeResult==='success'&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
+    {stripeResult==='changed'&&<Message>{t('Plan change submitted. Refresh to check the verified subscription.')}</Message>}
     {stripeResult==='cancelled'&&<Message>{t('Checkout was cancelled. No plan change was made.')}</Message>}
+    {billing.scheduled_downgrade&&<section className="psub-section"><strong>{t('Scheduled downgrade')}: {displayName(billing.scheduled_downgrade.plan)} · {dateLabel(billing.scheduled_downgrade.effective_at)}</strong><p>{t('Your current plan remains active until the paid period ends.')}</p><button className="secondary" disabled={saving} onClick={()=>{if(window.confirm(t('Cancel the scheduled downgrade?')))run(async()=>{await send('/commerce/billing/cancel-downgrade',{});await refreshMembership?.();setNotice(t('Scheduled downgrade cancelled.'));})}}>{t('Cancel scheduled downgrade')}</button></section>}
     {tab==='plans'&&<>
       <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{membership?.month||'—'} · UTC</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
         <div className="psub-meters"><Meter title={t('AI receipt scans')} value={membership?.usage?.ocr} unit={t('scan')}/><Meter title={t('Expense reports')} value={membership?.usage?.expense_report} unit={t('report')}/></div>
@@ -92,16 +96,17 @@ export default function Membership(){
       <div className="psub-row"><div><span className="psub-eyebrow psub-muted">{t('Choose your membership')}</span><h3>{t('Compare plans')}</h3></div><span className="psub-tag">{t('Secure checkout with Stripe')}</span></div>
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <div className="psub-plans">{ORDER.map(key=>{
-        const item=plans[key],active=plan===key,paid=key!=='free';
-        const disabled=saving||active||!paid||isPaying||!available||!item?.stripe_ready;
-        const reason=!paid?t('Included with every account'):active?t('Current plan'):isPaying?t('Manage your current subscription first'):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):'';
+        const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||(isPaying&&billing.current_price_id===item?.stripe_price_id));
+        const changeAllowed=isPaying&&billing.status==='active'&&!billing.pending_change&&!billing.cancel_at_period_end&&billing.mode==='test';
+        const disabled=saving||active||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
+        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?t('Resolve the existing subscription change or cancellation first.'):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
-          <div className="psub-plan-heading"><h3>{planName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
+          <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>
-          <p className="psub-muted">{item?.description||t('Loading plan details…')}</p>
+          <p className="psub-muted">{(language==='ro'?item?.description_ro:item?.description)||t('Plan description not configured for this language.')}</p>
           <div className="psub-quota-grid"><div className="psub-quota"><ScanLine size={17}/><strong>{item?.ocr_allowance??'—'}</strong><small>{t('Receipts / month')}</small></div><div className="psub-quota"><FileText size={17}/><strong>{item?.expense_reports??'—'}</strong><small>{t('Reports / month')}</small></div></div>
-          <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{(item?.features||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
-          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>startCheckout(key)}>{active?t('Current plan'):!paid?t('Included'):t('Subscribe with Stripe')}</button>
+          <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
+          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?t('Schedule downgrade'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
             {reason&&<small className="psub-muted">{reason}</small>}
             {paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)&&<button type="button" className="secondary psub-secondary-action" disabled={saving||membership?.upgrade_request?.plan===key} onClick={()=>requestPlan(key)}>{membership?.upgrade_request?.plan===key?t('Upgrade request pending'):t('Request admin upgrade')}</button>}
           </div>
@@ -113,7 +118,8 @@ export default function Membership(){
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <section className="psub-section">
         <div className="psub-row"><div><h3>{t('Subscription status')}</h3><p className="psub-muted">{t('Payment provider')}: Stripe</p></div><button type="button" className="secondary psub-secondary-action" disabled={saving} onClick={refresh}><RefreshCw size={15}/>{t('Refresh')}</button></div>
-        <div className="psub-facts"><div className="psub-fact"><small>{t('Plan')}</small><strong>{planName(plan)}</strong></div><div className="psub-fact"><small>{t('Billing price')}</small><strong>{current?.price_display||'—'}</strong></div><div className="psub-fact"><small>{t('Stripe status')}</small><strong>{billing.status||'none'}</strong></div><div className="psub-fact"><small>{t('Paid period ends')}</small><strong>{dateLabel(billing.period_end)}</strong></div></div>
+        <div className="psub-facts"><div className="psub-fact"><small>{t('Plan')}</small><strong>{planName(plan)}</strong></div><div className="psub-fact"><small>{t('Billing price')}</small><strong>{isPaying?(billing.current_price?amount(billing.current_price.price_minor,billing.current_price.currency)+' / '+(billing.current_price.interval_count>1?billing.current_price.interval_count+' ':'')+t(billing.current_price.interval):'—'):current?.price_display||'—'}</strong></div><div className="psub-fact"><small>{t('Stripe status')}</small><strong>{t(billing.status||'none')}</strong></div><div className="psub-fact"><small>{t('Paid period ends')}</small><strong>{dateLabel(billing.period_end)}</strong></div></div>
+        {billing.pending_change&&<p className="psub-muted">{t('A subscription change is pending. Refresh after Stripe confirmation.')}</p>}
         {billing.cancel_at_period_end&&<p className="psub-muted">{t('Automatic renewal is scheduled to stop at the end of the current paid period.')}</p>}
         <div className="row wrap">
           {isPaying&&billing.cancel_at_period_end?<button type="button" className="secondary" disabled={saving||!available} onClick={()=>billingAction('resume',t('Resume automatic renewal?'))}>{t('Resume subscription')}</button>:isPaying?<button type="button" className="secondary" disabled={saving||!available} onClick={()=>billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{t('Cancel subscription')}</button>:<button type="button" className="secondary" onClick={()=>setTab('plans')}>{t('Compare plans')}</button>}
@@ -124,11 +130,11 @@ export default function Membership(){
         <div className="psub-billrow"><div className="psub-details"><CreditCard size={23}/><div><strong>{t('Stripe Customer Portal')}</strong><small className="psub-muted">{billing.has_customer?t('Update your payment method and billing address securely through Stripe.'):t('A billing customer is created when you start a paid subscription.')}</small></div></div><button type="button" className="psub-stripe" disabled={saving||!billing.has_customer||!available} onClick={()=>billingAction('portal')}>{t('Manage payment details')}</button></div>
       </section>
       <section className="psub-section"><div className="psub-row"><div><h3>{t('Invoices & payment history')}</h3><p className="psub-muted">{t('Stripe payment invoices and downloadable PDFs. Fiscal invoicing is not yet available.')}</p></div><button className="secondary" type="button" disabled={saving||!billing.has_customer||!available} onClick={loadInvoices}><ReceiptText size={16}/>{t('Load invoices')}</button></div>
-        {!billing.has_customer?<p className="psub-muted">{t('No paid subscription or billing history yet.')}</p>:invoices===null?<p className="psub-muted">{t('Load invoices to view your Stripe payment history.')}</p>:!invoices.length?<p className="psub-muted">{t('No invoices found.')}</p>:invoices.map(inv=><div className="psub-billrow" key={inv.id}><div className="psub-details"><ReceiptText size={20}/><div><strong>{amount(inv.total_minor,inv.currency)}</strong><small className="psub-muted">{dateLabel(inv.created)} · {inv.status}</small></div></div><div className="psub-invoice-actions">{safeStripeUrl(inv.invoice_url)&&<a className="secondary" href={safeStripeUrl(inv.invoice_url)} target="_blank" rel="noopener noreferrer">{t('View invoice')}</a>}{safeStripeUrl(inv.pdf_url)&&<a className="secondary" href={safeStripeUrl(inv.pdf_url)} target="_blank" rel="noopener noreferrer">{t('Download PDF')}</a>}</div></div>)}
+        {!billing.has_customer?<p className="psub-muted">{t('No paid subscription or billing history yet.')}</p>:invoices===null?<p className="psub-muted">{t('Load invoices to view your Stripe payment history.')}</p>:!invoices.length?<p className="psub-muted">{t('No invoices found.')}</p>:invoices.map(inv=><div className="psub-billrow" key={inv.id}><div className="psub-details"><ReceiptText size={20}/><div><strong>{amount(inv.total_minor,inv.currency)}</strong><small className="psub-muted">{dateLabel(inv.created)} · {t(inv.status)}</small></div></div><div className="psub-invoice-actions">{safeStripeUrl(inv.invoice_url)&&<a className="secondary" href={safeStripeUrl(inv.invoice_url)} target="_blank" rel="noopener noreferrer">{t('View invoice')}</a>}{safeStripeUrl(inv.pdf_url)&&<a className="secondary" href={safeStripeUrl(inv.pdf_url)} target="_blank" rel="noopener noreferrer">{t('Download PDF')}</a>}</div></div>)}
       </section>
       {user?.is_admin&&<section className="psub-section psub-admin"><div className="psub-row"><div><span className="psub-eyebrow psub-muted">{t('Administrator only')}</span><h3>{t('Stripe setup')}</h3></div><span className="psub-tag">{billing.mode==='live'?'LIVE':'SANDBOX'}</span></div>
         <p className="psub-muted">{t('Check server credentials and payment availability without exposing API keys. Publish or attach subscription prices in Admin.')}</p>
-        <div className="psub-facts">{['plus','business'].map(key=><div key={key} className="psub-fact"><small>{planName(key)}</small><strong>{plans[key]?.stripe_ready?t('Price attached'):t('Price not published')}</strong></div>)}</div>
+        <div className="psub-facts">{['plus','business'].map(key=><div key={key} className="psub-fact"><small>{displayName(key)}</small><strong>{plans[key]?.stripe_ready?t('Price attached'):t('Price not published')}</strong></div>)}</div>
         <div className="row wrap"><button type="button" className="secondary" disabled={saving} onClick={checkStripe}>{t('Check Stripe configuration')}</button><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>
         {check&&<div className="psub-facts" role="status">{[[t('API connection'),check.api_connected],[t('Stripe mode verified'),check.mode_verified],[t('Webhook secret configured'),check.webhook_secret_present],[t('Checkout enabled'),check.payments_enabled],[t('Invoice sender configured'),check.email_sender_configured],[t('Owner copy configured'),check.owner_copy_configured]].map(([name,value])=><div className="psub-fact" key={name}><small>{name}</small><strong>{value?t('Yes'):t('No')}</strong></div>)}{check.message&&<p className="psub-error">{check.message}</p>}</div>}
       </section>}

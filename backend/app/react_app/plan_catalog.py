@@ -26,6 +26,28 @@ FEATURES = ['Split bill and settlement history', 'Receipt history and correction
             'Notifications and shared bills']
 
 
+# Preserve stable internal keys, with separate customer-facing text per locale.
+RO_DESCRIPTIONS = {
+    'free':'Scanarea bonurilor, împărțirea notei și gestionarea cheltuielilor. Include 2 scanări și 1 raport de cheltuieli pe lună.',
+    'plus':'Gestionarea cheltuielilor zilnice și de călătorie. Include 15 scanări și 10 rapoarte de cheltuieli pe lună.',
+    'business':'Gestionarea avansată a cheltuielilor pentru utilizatori frecvenți și profesioniști. Include 45 de scanări și 25 de rapoarte pe lună.',
+}
+RO_FEATURES = ['Împărțirea notei și istoricul decontărilor','Istoricul și corectarea bonurilor',
+               'Gestionarea cheltuielilor și rapoarte','Profiluri de companie și călătorie',
+               'Notificări și note partajate']
+
+def localized_content(row, key):
+    # Existing rows contain a list; extended rows contain a versioned object.
+    raw=json.loads(row.features_json or '[]') if row else FEATURES
+    if isinstance(raw,dict):
+        return {'name':raw.get('name',PLAN_NAMES[key]),'name_ro':raw.get('name_ro',PLAN_NAMES[key]),
+                'description_ro':raw.get('description_ro',''),
+                'features':raw.get('features',[]),'features_ro':raw.get('features_ro',[])}
+    default_desc=not row or row.description==DEFAULTS[key]['description']
+    return {'name':PLAN_NAMES[key],'name_ro':PLAN_NAMES[key],
+            'description_ro':RO_DESCRIPTIONS[key] if default_desc else '',
+            'features':raw,'features_ro':RO_FEATURES if raw==FEATURES else []}
+
 def as_dict(row, key):
     if row is None:
         d = dict(DEFAULTS[key])
@@ -38,11 +60,12 @@ def as_dict(row, key):
              'ocr_allowance': row.ocr_allowance, 'expense_reports': row.expense_reports,
              'description': row.description, 'version': row.version,
              'stripe_price_id': row.stripe_price_id, 'stripe_product_id': row.stripe_product_id,
-             'features': json.loads(row.features_json or '[]')}
-    d['name'] = PLAN_NAMES[key]
+             'features': []}
+    d.update(localized_content(row,key))
     d['price_eur'] = f"{d['price_minor'] / 100:.2f}" if d['currency'] == 'eur' else None
     d['price_display'] = f"{d['price_minor'] / 100:.2f} {d['currency'].upper()}"
-    d['stripe_ready'] = bool(d.get('stripe_price_id'))
+    from app.react_app.staging_stripe_catalog import core_offer_ready
+    d['stripe_ready'] = core_offer_ready(key,d.get('stripe_price_id'))
     return d
 
 
@@ -123,7 +146,20 @@ def update_plan(db, key, body, admin_id):
     existing.ocr_allowance = ocr
     existing.expense_reports = reports
     existing.description = description
-    existing.features_json = json.dumps(features)
+    def local_text(field, maximum):
+        value=str(body.get(field, previous[field])).strip()
+        if not value or len(value)>maximum:
+            raise HTTPException(422,'Provide the subscription text in both languages.')
+        return value
+    features_ro=body.get('features_ro',previous['features_ro'])
+    if not isinstance(features_ro,list) or len(features_ro)>30 or any(not isinstance(x,str) or not x.strip() or len(x)>150 for x in features_ro):
+        raise HTTPException(422,'Provide up to 30 valid Romanian feature labels.')
+    # Require explicit Romanian text when changing it through the extended editor,
+    # but preserve legacy API clients that do not send localized fields.
+    localized={'name':local_text('name',60),'name_ro':local_text('name_ro',60),
+               'description_ro':local_text('description_ro',400) if 'description_ro' in body else previous['description_ro'],
+               'features':features,'features_ro':features_ro}
+    existing.features_json = json.dumps(localized,ensure_ascii=False)
     existing.updated_at = datetime.utcnow()
     existing.updated_by = admin_id
     existing.version = previous['version'] + 1

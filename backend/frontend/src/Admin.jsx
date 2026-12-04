@@ -90,12 +90,12 @@ function PlanConfiguration() {
   useEffect(()=>{if(data){const next={};for(const [key,p] of Object.entries(data))next[key]={
     version:p.version,price:p.price_minor/100,currency:p.currency,interval:p.interval,
     interval_count:p.interval_count,ocr_allowance:p.ocr_allowance,expense_reports:p.expense_reports,
-    description:p.description,features_text:(p.features||[]).join('\n'),attach_price_id:''};
+    name:p.name,name_ro:p.name_ro,description:p.description,description_ro:p.description_ro||'',features_text:(p.features||[]).join('\n'),features_ro_text:(p.features_ro||[]).join('\n'),attach_price_id:''};
     setDraft(next);}},[data]);
   async function modify(key,what){setPending(key);setNote('');try{
     const item=draft[key];
     if(what==='save')await send('/commerce/billing/admin/plans/'+key,{
-      ...item,features:item.features_text.split(/\n/).map(x=>x.trim()).filter(Boolean)
+      ...item,features:item.features_text.split(/\n/).map(x=>x.trim()).filter(Boolean),features_ro:item.features_ro_text.split(/\n/).map(x=>x.trim()).filter(Boolean)
     },'PUT');
     if(what==='publish'){
       if(!window.confirm('Publish a NEW Stripe Price for '+corePlanName(key)+'? Existing subscriptions are not repriced.'))return;
@@ -110,7 +110,7 @@ function PlanConfiguration() {
   const set=(key,field,value)=>setDraft(d=>({...d,[key]:{...d[key],[field]:value}}));
   return <Panel title={t("Subscription plans & pricing" )}>
     <div className="billing-credit-costs"><h3>{t("Stripe connection")}</h3><button type="button" disabled={checkingStripe} onClick={checkStripe}>{checkingStripe?t("Checking…"):t("Check Stripe configuration")}</button>
-      {stripeCheck&&<div role="status"><p>{t("Mode")}: {stripeCheck.mode||'—'} · {t("Checkout")}: {stripeCheck.payments_enabled?t("Enabled"):t("Disabled")}</p><p>{t("API connection")}: {stripeCheck.api_connected?t("Connected"):t("Not verified")} · {t("Mode verified")}: {stripeCheck.mode_verified?t("Yes"):t("No")}</p><p>{t("Webhook secret configured")}: {stripeCheck.webhook_secret_present?t("Yes"):t("No")} · {t("Invoice sender configured")}: {stripeCheck.email_sender_configured?t("Yes"):t("No")} · {t("Owner copy configured")}: {stripeCheck.owner_copy_configured?t("Yes"):t("No")}</p>{stripeCheck.message&&<p>{stripeCheck.message}</p>}</div>}
+      {stripeCheck&&<div role="status"><p>{t("Mode")}: {stripeCheck.mode||'—'} · {t("Checkout")}: {stripeCheck.payments_enabled?t("Enabled"):t("Disabled")}</p><p>{t("API connection")}: {stripeCheck.api_connected?t("Connected"):t("Not verified")} · {t("Mode verified")}: {stripeCheck.mode_verified?t("Yes"):t("No")}</p><p>{t("Webhook secret configured")}: {stripeCheck.webhook_secret_present?t("Yes"):t("No")} · {t("Invoice sender configured")}: {stripeCheck.email_sender_configured?t("Yes"):t("No")} · {t("Owner copy configured")}: {stripeCheck.owner_copy_configured?t("Yes"):t("No")}</p><p>{t('Catalog verified')}: {stripeCheck.catalog_verified?t('Yes'):t('No')}</p>{stripeCheck.plans?.map(p=><p key={p.key}>{corePlanName(p.key)}: {(p.price_minor/100).toFixed(2)} {p.currency.toUpperCase()} / {p.interval_count} {t(p.interval)} · {p.stripe_ready?t('Price attached'):t('Price not published')}</p>)}{stripeCheck.message&&<p>{t(stripeCheck.message)}</p>}</div>}
     </div>
     <p className="muted">{t("Edit subscription price, period, quotas and features. Quota changes apply to all accounts immediately; price changes must be published as a new Stripe Price. Existing paying customers retain their existing billed price until migrated separately.")}</p>
     {error&&<Message error={error}/>}{note&&<Message>{note}</Message>}{loading&&<Spinner/>}
@@ -122,7 +122,7 @@ function PlanConfiguration() {
     <label>{t("Extra OCR scan (PC)")} <input type="number" min="0" value={pcDraft.ocr_pc} onChange={e=>setPcDraft(p=>({...p,ocr_pc:e.target.value}))}/></label>
     <label>{t("Extra expense report (PC)")} <input type="number" min="0" value={pcDraft.report_pc} onChange={e=>setPcDraft(p=>({...p,report_pc:e.target.value}))}/></label>
     <button disabled={!!pending} onClick={async()=>{setPending('pc');setNote('');try{await send('/commerce/billing/admin/pc-costs',pcDraft,'PUT');await costs.reload();setNote('PC spending costs updated.');window.dispatchEvent(new Event('pruvs:membership-updated'));}catch(e){setNote(e.message)}finally{setPending('')}}}>{t("Save PC costs")}</button></div>}
-    {['free','plus','business'].map(key=>{const item=draft[key],original=data?.[key];if(!item)return null;return <details key={key} open={key==='plus'} className="billing-plan-config"><summary><strong>{corePlanName(key)}</strong> — {original?.price_display} {t("per")} {original?.interval_count>1?original.interval_count+' ':''}{original?.interval}{original?.stripe_ready?' · Stripe published':''}</summary>
+    {['free','plus','business'].map(key=>{const item=draft[key],original=data?.[key];if(!item)return null;return <details key={key} open={key==='plus'} className="billing-plan-config"><summary><strong>{corePlanName(key)}</strong> — {original?.price_display} {t("per")} {original?.interval_count>1?original.interval_count+' ':''}{t(original?.interval)}{original?.stripe_ready?' · '+t('Price attached'):''}</summary>
       <div className="form-grid">
         <Field label={t("Currency")}><select value={item.currency} onChange={e=>set(key,'currency',e.target.value)}><option value="ron">RON</option><option value="eur">EUR</option></select></Field>
         <Field label={t("Price")+" ("+item.currency.toUpperCase()+")"}><input type="number" step="0.01" min="0" disabled={key==='free'} value={item.price} onChange={e=>set(key,'price',e.target.value)}/></Field>
@@ -130,10 +130,14 @@ function PlanConfiguration() {
         <Field label={t("Every N intervals" )}><input disabled={key==='free'} type="number" min="1" max={item.interval==='year'?3:12} value={item.interval_count} onChange={e=>set(key,'interval_count',e.target.value)}/></Field>
         <Field label={t("AI scans / calendar month" )}><input type="number" min="0" value={item.ocr_allowance} onChange={e=>set(key,'ocr_allowance',e.target.value)}/></Field>
         <Field label={t("Expense reports / calendar month" )}><input type="number" min="0" value={item.expense_reports} onChange={e=>set(key,'expense_reports',e.target.value)}/></Field>
-        <Field label={t("Description" )}><textarea value={item.description} onChange={e=>set(key,'description',e.target.value)}/></Field>
-        <Field label={t("Included features (one per line)" )}><textarea rows="5" value={item.features_text} onChange={e=>set(key,'features_text',e.target.value)}/></Field>
+        <Field label={t('Plan name (EN)')}><input value={item.name} onChange={e=>set(key,'name',e.target.value)}/></Field>
+        <Field label={t('Plan name (RO)')}><input value={item.name_ro} onChange={e=>set(key,'name_ro',e.target.value)}/></Field>
+        <Field label={t('Description (EN)')}><textarea value={item.description} onChange={e=>set(key,'description',e.target.value)}/></Field>
+        <Field label={t('Description (RO)')}><textarea value={item.description_ro} onChange={e=>set(key,'description_ro',e.target.value)}/></Field>
+        <Field label={t('Features (EN), one per line')}><textarea rows="5" value={item.features_text} onChange={e=>set(key,'features_text',e.target.value)}/></Field>
+        <Field label={t('Features (RO), one per line')}><textarea rows="5" value={item.features_ro_text} onChange={e=>set(key,'features_ro_text',e.target.value)}/></Field>
       </div><button disabled={!!pending} onClick={()=>modify(key,'save')}>{t("Save plan settings")}</button>
-      {key!=='free'&&<div className="row wrap"><button className="secondary" disabled={!!pending} onClick={()=>modify(key,'publish')}>{original?.stripe_ready?'Sync product description':'Publish new Stripe Price'}</button>
+      {key!=='free'&&<div className="row wrap"><button className="secondary" disabled={!!pending} onClick={()=>modify(key,'publish')}>{original?.stripe_ready?t('Sync product description'):t('Publish new Stripe Price')}</button>
       <label>{t("Or attach an existing Stripe Price ID")} <input placeholder={t("price_..." )} value={item.attach_price_id} onChange={e=>set(key,'attach_price_id',e.target.value)}/></label>
       <button className="secondary" disabled={!!pending||!item.attach_price_id} onClick={()=>modify(key,'attach')}>{t("Verify and attach price")}</button></div>}
       <small>{t("Stripe Price:")} {original?.stripe_price_id||'Not published'} {t("· Catalog revision")} {original?.version}{t(". Only published paid plans can be purchased.")}</small>
