@@ -56,8 +56,15 @@ def lock_merchant(db,mid):
 def require_capacity(db,mid,resource):
     lock_merchant(db,mid)
     plan=paid_plan(db,mid)
-    if plan and usage_counts(db,mid)[resource]>=getattr(plan,resource):
-        raise HTTPException(409, 'Subscription limit reached. Upgrade your plan or free up capacity.')
+    if plan:
+        used=usage_counts(db,mid)[resource]
+        limit=getattr(plan,resource)
+        if used>=limit:
+            message='Subscription limit reached. Upgrade your plan or free up capacity.'
+            if resource=='locations':
+                raise HTTPException(409, detail={'code':'SUBSCRIPTION_LOCATION_LIMIT','message':message,
+                    'used':used,'limit':limit,'resource':resource})
+            raise HTTPException(409,message)
 
 
 @contextmanager
