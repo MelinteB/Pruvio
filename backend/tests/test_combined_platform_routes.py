@@ -166,7 +166,7 @@ def test_core_subscription_workspace_exposes_separate_billing_and_admin_setup():
     account = (BACKEND / "frontend" / "src" / "Account.jsx").read_text(encoding="utf-8")
     assert "subscription-workspace.css" in source
     assert "tab==='plans'" in source and "tab==='billing'" in source and "tab==='credits'" in source
-    assert "/commerce/billing/checkout" in source
+    assert "/commerce/billing/" in source and "change-plan" in source and "checkout" in source
     assert "/commerce/billing/admin/readiness" in source
     assert "user?.is_admin&&" in source
     assert "safeStripeUrl" in source
@@ -353,6 +353,11 @@ def test_business_plan_editor_localization_and_interval(monkeypatch):
 
 
 def test_core_bilingual_catalog_uses_stable_keys_and_preserves_old_price():
+    import importlib, pkgutil
+    import app.models
+    # Mirror production model registration before configuring SQLAlchemy relationships.
+    for module in pkgutil.iter_modules(app.models.__path__):
+        importlib.import_module('app.models.'+module.name)
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
     from app.models.pruvs_billing import PruvsPlanConfig
@@ -401,3 +406,15 @@ def test_core_paid_plan_change_only_from_matching_invoice_and_application():
     assert _sync_paid(db,sub,stripe,{**invoice,'id':'in_old'}) is None
     assert _sync_paid(db,sub,stripe,invoice)==7
     assert row.plan=='business' and row.price_id=='price_pro' and member.plan=='business'
+
+
+def test_plan_change_portal_config_uses_supported_stripe_parameters():
+    for path in ('business/billing.py','app/react_app/billing.py'):
+        source=(BACKEND/path).read_text(encoding='utf-8')
+        start=source.index('def change_plan(')
+        end=source.index("raise HTTPException(502,'Stripe could not open the plan change confirmation.')",start)
+        handler=source[start:end]
+        assert "'payment_method_update':{'enabled':True}" in handler
+        assert "'restrictions'" not in handler
+        assert "'status':'open'" in handler
+        assert "'subscription_update_confirm'" in handler
