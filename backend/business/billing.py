@@ -445,7 +445,6 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
             'default_return_url':origin()+'/business/?billing=changed',
             'features':{'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
                 'proration_behavior':'always_invoice','restrictions':{'on_open_invoices':'block'},
-                'schedule_at_period_end':{'conditions':[{'type':'decreasing_item_amount'}]},
                 'products':[{'product':ident(product),'prices':[offer['stripe_price_id']]}]}}},
             {'idempotency_key':'pruvs-change-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
         session=stripe.v1.billing_portal.sessions.create({'customer':account.customer_id,
@@ -497,8 +496,7 @@ def record_paid(db, stripe, data):
     account = db.scalar(select(Account).where(Account.customer_id == cid).with_for_update())
     if account is None:
         return []  # Core or unrelated Stripe customer.
-    if db.get(Invoice,iid):
-        return []
+    recorded=db.get(Invoice,iid)
     sub = stripe.v1.subscriptions.retrieve(sid)
     if ident(read(sub,'customer')) != cid or read(sub,'status') not in ('active','trialing'):
         raise ValueError('Subscription not payable for this customer')
@@ -554,6 +552,8 @@ def record_paid(db, stripe, data):
     invoice = Invoice(invoice_id=iid,merchant_id=account.merchant_id,subscription_id=sid,
         plan=plan_key,amount_paid=int(read(data,'amount_paid')),currency='ron',paid_at=date,
         hosted_invoice_url=secure_stripe_url(read(data,'hosted_invoice_url')))
+    if recorded:
+        return []  # refresh account state without duplicating invoice or notifications
     db.add(invoice)
     db.flush()
     recipient = db.get(Staff,local.staff_id)
@@ -593,6 +593,13 @@ def process_event(db,stripe,event):
                 current = stripe.v1.subscriptions.retrieve(sid)
                 account.status = read(current,'status','unknown')
                 account.cancel_at_period_end = bool(read(current,'cancel_at_period_end'))
+                items=records(read(current,'items'))
+                if read(current,'status')=='active' and len(items)==1 and ident(read(items[0],'price'))!=account.price_id:
+                    latest=ident(read(current,'latest_invoice'))
+                    if latest:
+                        invoice=stripe.v1.invoices.retrieve(latest)
+                        if read(invoice,'status')=='paid':
+                            return record_paid(db,stripe,invoice)
             account.updated_at=utcnow()
     return []
 
