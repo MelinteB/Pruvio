@@ -126,7 +126,9 @@ def generate_artwork(payload: ArtworkBrief, staff: Staff = Depends(merchant_acto
     if not media_registry_ready(db):
         raise HTTPException(503,'Campaign media registry is not ready. Apply the reviewed additive migration.')
     client, cfg = storage()
-    raw = request_image(image_prompt(merchant, store, program, payload), secret)
+    from .subscription_entitlements import ai_generation
+    with ai_generation(db,staff.merchant_id,'artwork'):
+        raw = request_image(image_prompt(merchant, store, program, payload), secret)
     key = f'campaigns/{staff.merchant_id}/sources/{uuid4().hex}.jpg'
     from .media_assets_v0725 import register_media
     register_media(db,staff.merchant_id,key,'source')
