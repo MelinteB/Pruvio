@@ -25,7 +25,7 @@ def read(obj,key,default=None):
     return obj.get(key,default) if hasattr(obj,'get') else getattr(obj,key,default)
 
 
-def verify_price(stripe, price_id, application, key, amount):
+def verify_price(stripe, price_id, application, key, amount, interval='month', interval_count=1):
     if not price_id.startswith('price_'):
         raise ValueError('Missing configured Stripe price')
     price=stripe.v1.prices.retrieve(price_id, {'expand':['product']})
@@ -36,7 +36,7 @@ def verify_price(stripe, price_id, application, key, amount):
             or read(price,'active') is not True or read(price,'type')!='recurring'
             or read(price,'currency')!='ron' or read(price,'unit_amount')!=amount
             or read(price,'tax_behavior')!='inclusive'
-            or read(recurring,'interval')!='month' or read(recurring,'interval_count')!=1
+            or read(recurring,'interval')!=interval or read(recurring,'interval_count')!=interval_count
             or read(product,'active') is not True or read(product,'livemode') is not False
             or read(metadata,'pruvs_app')!=application or read(metadata,'pruvs_plan')!=key):
         raise ValueError('Stripe catalog verification failed')
@@ -109,25 +109,23 @@ def bootstrap(core_db, business_db):
         if not os.getenv('STRIPE_BUSINESS_WEBHOOK_SECRET','').startswith('whsec_'):
             raise ValueError('Business webhook not configured')
         verify_portal(client,'STRIPE_BUSINESS_PORTAL_CONFIG_ID')
+        from business.billing import plan_dict
         rows=[]
         for key,env in [('starter','STRIPE_BUSINESS_STARTER_PRICE_ID'),('growth','STRIPE_BUSINESS_GROWTH_PRICE_ID'),('enterprise','STRIPE_BUSINESS_ENTERPRISE_PRICE_ID')]:
             values=BUSINESS[key]
-            price_id=os.getenv(env,'').strip()
             row=business_db.query(BusinessBillingPlan).filter_by(key=key).with_for_update().first()
-            if row is not None and (row.currency!='ron' or row.stripe_price_id not in (None,price_id)
-                    or any(getattr(row,k)!=values[k] for k in ('price_minor','locations','staff','programs','ai_credits'))):
-                raise ValueError('Existing Business plan does not match staging offer')
-            verify_price(client,price_id,'business',key,values['price_minor'])
+            offer=plan_dict(business_db,key)
+            price_id=row.stripe_price_id if row else os.getenv(env,'').strip()
+            if not price_id:
+                continue
+            verify_price(client,price_id,'business',key,offer['price_minor'],offer['interval'],offer['interval_count'])
             rows.append((key,row,price_id,values))
         for key,row,price_id,values in rows:
             if row is None:
                 business_db.add(BusinessBillingPlan(key=key,currency='ron',stripe_price_id=price_id,version=1,**values))
-            elif row.stripe_price_id!=price_id:
-                row.stripe_price_id=price_id
-                row.version=(row.version or 0)+1
         business_db.commit()
         _state['business']=True
-        log.warning('Sandbox Business catalog verified: 3 paid plans attached')
+        log.warning('Sandbox Business catalog verified: %s paid plans attached',len(rows))
     except Exception as exc:
         business_db.rollback()
         log.warning('Sandbox Business catalog blocked (%s); checkout disabled',type(exc).__name__)

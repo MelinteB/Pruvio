@@ -43,6 +43,7 @@ MIGRATIONS = (
         "merchant_billing_plans", "merchant_billing_accounts", "merchant_billing_checkouts",
         "merchant_billing_events", "merchant_billing_invoices", "merchant_billing_email_outbox",
     )),
+    ("b20_0729_subscription_management.sql", ("merchant_billing_plan_details", "merchant_billing_ai_usage")),
 )
 
 
@@ -263,7 +264,7 @@ def main() -> None:
                     print(f"Migration already present: {filename}", flush=True)
                     continue
             if not can_create:
-                if filename == "b19_0728_merchant_billing.sql":
+                if filename in ("b19_0728_merchant_billing.sql", "b20_0729_subscription_management.sql"):
                     print("Business billing migration requires the temporary staging database-owner credential; billing remains unavailable.", flush=True)
                     continue
                 raise RuntimeError(

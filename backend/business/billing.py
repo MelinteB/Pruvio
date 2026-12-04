@@ -2,6 +2,7 @@
 import html
 import json
 import os
+import hashlib
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -20,8 +21,10 @@ from .security import merchant_actor
 from .billing_models import (
     BusinessBillingPlan as Plan, BusinessBillingAccount as Account,
     BusinessBillingCheckout as Checkout, BusinessBillingInvoice as Invoice,
-    BusinessBillingEvent as Event, BusinessBillingEmail as Email,
+    BusinessBillingEvent as Event, BusinessBillingEmail as Email, BusinessPlanDetails as Details,
 )
+
+from .subscription_entitlements import extension_ready, usage_counts, ai_used
 
 router = APIRouter(tags=['Merchant SaaS billing'])
 
@@ -114,17 +117,30 @@ def require_billing_schema(db: Session = Depends(get_db)):
         raise HTTPException(503, 'Business billing database migration is pending.')
 
 
+RO_DEFAULTS = {
+    'starter':('Starter','Programe de fidelitate, vouchere QR și instrumente pentru campanii într-o singură locație.'),
+    'growth':('Growth','Fidelizare în mai multe locații, instrumente pentru campanii și rapoarte avansate.'),
+    'enterprise':('Enterprise','Operațiuni în mai multe locații și limite extinse pentru campanii.'),
+}
+
+def details_dict(db,key):
+    d=db.get(Details,key) if extension_ready(db) else None
+    name,desc=RO_DEFAULTS[key]
+    return dict(name_ro=d.name_ro if d else name,description_ro=d.description_ro if d else desc,
+                interval=d.interval if d else 'month',interval_count=d.interval_count if d else 1,
+                features_en=json.loads(d.features_en) if d else [],features_ro=json.loads(d.features_ro) if d else [])
+
 def plan_dict(db, key):
     if key not in DEFAULTS:
         raise HTTPException(404, 'Unknown Business plan.')
     row = db.get(Plan, key) if billing_schema_ready(db) else None
     if row is None:
         return dict(DEFAULTS[key], key=key, currency='ron', stripe_ready=False,
-                    stripe_price_id=None, version=0)
+                    stripe_price_id=None, version=0, **details_dict(db,key))
     return dict(key=key, name=row.name, price_minor=row.price_minor, currency=row.currency,
                 locations=row.locations, staff=row.staff, programs=row.programs,
                 ai_credits=row.ai_credits, description=row.description, version=row.version,
-                stripe_price_id=row.stripe_price_id, stripe_ready=bool(row.stripe_price_id))
+                stripe_price_id=row.stripe_price_id, stripe_ready=bool(row.stripe_price_id), **details_dict(db,key))
 
 def catalog(db):
     return [plan_dict(db, key) for key in DEFAULTS]
@@ -137,13 +153,7 @@ def invoice_json(row):
                 fiscal_status=row.fiscal_status, hosted_invoice_url=secure_stripe_url(row.hosted_invoice_url))
 
 def usage(db, mid):
-    def count(model, condition=None):
-        statement = select(func.count()).select_from(model).where(model.merchant_id == mid)
-        if condition is not None:
-            statement = statement.where(condition)
-        return db.scalar(statement)
-    return {'locations': count(Store, Store.active == True), 'staff': count(Staff, Staff.active == True),
-            'programs': count(Program), 'ai_credits_consumed': None}
+    return {**usage_counts(db,mid),'ai_credits_consumed':ai_used(db,mid)}
 
 @router.get('/v1/merchant/billing')
 def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
@@ -157,13 +167,28 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     row = db.get(Account, staff.merchant_id)
     invoices = db.scalars(select(Invoice).where(Invoice.merchant_id == staff.merchant_id)
                          .order_by(Invoice.paid_at.desc()).limit(50)).all()
-    return {'mode':'sandbox', 'schema_ready':True, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
+    pending_change=None
+    current_price=None
+    if row and row.subscription_id and configured():
+        try:
+            api=client(require_enabled=False)
+            if row.price_id:
+                price=api.v1.prices.retrieve(row.price_id)
+                recurring=read(price,'recurring')
+                current_price={'price_minor':read(price,'unit_amount'),'currency':read(price,'currency'),
+                    'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
+            subscription=api.v1.subscriptions.retrieve(row.subscription_id)
+            pending_change=bool(read(subscription,'schedule') or read(subscription,'pending_update'))
+        except Exception:
+            pass
+    return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
             'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
+            'current_price_id':row.price_id if row else None,
             'has_customer':bool(row and row.customer_id),
             'cancel_at_period_end':bool(row and row.cancel_at_period_end),
             'usage':usage(db, staff.merchant_id), 'invoices':[invoice_json(x) for x in invoices],
-            'allowance_enforcement':False, 'fiscal_provider_configured':False}
+            'allowance_enforcement':bool(row and row.subscription_id), 'extension_ready':extension_ready(db), 'fiscal_provider_configured':False}
 
 @router.get('/v1/platform/billing/plans')
 def admin_plans(staff=Depends(operator), db:Session=Depends(get_db)):
@@ -199,16 +224,45 @@ def save_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends(ge
     if not 1 <= len(desc) <= 400:
         raise HTTPException(422, 'Description must contain 1–400 characters.')
     limits = {k:bounded_int(body.get(k, before[k]), k) for k in ('locations','staff','programs','ai_credits')}
+    if not extension_ready(db):
+        raise HTTPException(503,'Extended subscription catalog migration is pending.')
+    def txt(field,maximum):
+        v=str(body.get(field,before[field])).strip()
+        if not 1<=len(v)<=maximum:
+            raise HTTPException(422,'Invalid subscription text.')
+        return v
+    name=txt('name',60)
+    name_ro=txt('name_ro',60)
+    desc_ro=txt('description_ro',400)
+    interval=str(body.get('interval',before['interval']))
+    if interval not in ('month','year'):
+        raise HTTPException(422,'Choose monthly or annual billing.')
+    interval_count=bounded_int(body.get('interval_count',before['interval_count']),'Billing period',12 if interval=='month' else 3)
+    features={}
+    for field in ('features_en','features_ro'):
+        lines=body.get(field,before[field])
+        if not isinstance(lines,list) or len(lines)>20 or any(not isinstance(x,str) or not x.strip() or len(x)>150 for x in lines):
+            raise HTTPException(422,'Provide up to 20 feature descriptions per language.')
+        features[field]=json.dumps([x.strip() for x in lines])
+
     if row is None:
         row = Plan(key=key, name=before['name'], currency='ron')
         db.add(row)
-    if minor != before['price_minor']:
+    if minor != before['price_minor'] or interval!=before['interval'] or interval_count!=before['interval_count']:
         row.stripe_price_id = None
+    row.name=name
     row.price_minor = minor
     row.description = desc
     for k,v in limits.items():
         setattr(row,k,v)
     row.version = before['version'] + 1
+    db.flush()
+    details=db.get(Details,key)
+    if details is None:
+        details=Details(key=key);db.add(details)
+    details.name_ro,details.description_ro=name_ro,desc_ro
+    details.interval,details.interval_count=interval,interval_count
+    details.features_en,details.features_ro=features['features_en'],features['features_ro']
     db.commit()
     return plan_dict(db,key)
 
@@ -219,6 +273,7 @@ def publish_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends
     row=db.scalar(select(Plan).where(Plan.key==key).with_for_update())
     if not row or body.get('version')!=row.version or key not in DEFAULTS:
         raise HTTPException(409,'Save the plan and use its current version before publishing.')
+    offer=plan_dict(db,key)
     product_id='pruvs_business_'+key
     metadata={'pruvs_app':'business','pruvs_plan':key}
     params={'name':'Pruvs Business '+row.name,'description':row.description,'metadata':metadata}
@@ -239,7 +294,7 @@ def publish_plan(key:str, body:dict, staff=Depends(operator), db:Session=Depends
         stripe.v1.products.update(product_id,params)
         if not row.stripe_price_id:
             price=stripe.v1.prices.create({'product':product_id,'currency':'ron','unit_amount':row.price_minor,
-                     'tax_behavior':policy['tax_behavior'],'recurring':{'interval':'month'},
+                     'tax_behavior':policy['tax_behavior'],'recurring':{'interval':offer['interval'],'interval_count':offer['interval_count']},
                      'metadata':{**metadata,'catalog_version':str(row.version)}},
                      {'idempotency_key':f'pruvs-business-{key}-v{row.version}'})
             row.stripe_price_id=ident(price)
@@ -264,16 +319,17 @@ def attach_price(key:str, body:dict, staff=Depends(operator), db:Session=Depends
         price = stripe.v1.prices.retrieve(price_id, {'expand':['product']})
     except Exception:
         raise HTTPException(422, 'Price could not be verified in the sandbox.')
+    offer=plan_dict(db,key)
     recurring, product = read(price,'recurring'), read(price,'product')
     meta = read(product,'metadata',{})
     if (read(price,'livemode') is not False or read(price,'active') is not True
             or read(price,'currency') != 'ron' or read(price,'unit_amount') != row.price_minor
             or read(price,'tax_behavior') != policy['tax_behavior']
             or (policy['tax_code'] and read(product,'tax_code') != policy['tax_code'])
-            or read(recurring,'interval') != 'month' or read(recurring,'interval_count') != 1
+            or read(recurring,'interval') != offer['interval'] or read(recurring,'interval_count') != offer['interval_count']
             or read(product,'active') is not True or read(meta,'pruvs_app') != 'business'
             or read(meta,'pruvs_plan') != key):
-        raise HTTPException(422, 'Price must match the Business product, RON amount and monthly interval.')
+        raise HTTPException(422, 'Price must match the Business product, RON amount and billing interval.')
     row.stripe_price_id = price_id
     row.version += 1
     db.commit()
@@ -327,7 +383,7 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
         # Per-merchant lock prevents competing requests; Stripe idempotency covers an ambiguous API response.
         attempt = int(utcnow().timestamp()) // 60
         result = stripe.v1.checkout.sessions.create({
-            'mode':'subscription','automatic_tax':{'enabled':policy['automatic_tax']},'integration_identifier':'pruvs_business_mynkqphw',
+            'mode':'subscription','locale':'ro' if body.get('language')=='ro' else 'en','automatic_tax':{'enabled':policy['automatic_tax']},'integration_identifier':'pruvs_business_mynkqphw',
             'customer':account.customer_id, 'client_reference_id':mid,
             'line_items':[{'price':plan['stripe_price_id'],'quantity':1}],
             'billing_address_collection':'required','tax_id_collection':{'enabled':True},
@@ -351,8 +407,64 @@ def checkout(body:dict, staff=Depends(owner), db:Session=Depends(get_db)):
         db.rollback()
         raise HTTPException(502, 'Could not create merchant sandbox checkout.')
 
+@router.post('/v1/merchant/billing/change-plan', dependencies=[Depends(require_billing_schema)])
+def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
+    stripe=client()
+    if not stage_catalog_ready('business') or not extension_ready(db):
+        raise HTTPException(503,'Subscription change setup is pending.')
+    account=db.get(Account,staff.merchant_id)
+    offer=plan_dict(db,str(body.get('plan','')).lower())
+    if not account or not account.subscription_id or account.status!='active' or not offer['stripe_ready']:
+        raise HTTPException(409,'An active subscription and published target plan are required.')
+    if account.plan==offer['key'] and account.price_id==offer['stripe_price_id']:
+        raise HTTPException(409,'This is already your current plan.')
+    counts=usage(db,staff.merchant_id)
+    if any(counts[k]>offer[k] for k in ('locations','staff','programs')):
+        raise HTTPException(409,'Reduce current resource usage before switching to this plan.')
+    if counts['ai_credits_consumed'] is not None and counts['ai_credits_consumed']>offer['ai_credits']:
+        raise HTTPException(409,'Current monthly AI usage exceeds the selected plan allowance.')
+    try:
+        sub=stripe.v1.subscriptions.retrieve(account.subscription_id)
+        items=records(read(sub,'items'))
+        if (ident(read(sub,'customer'))!=account.customer_id or read(sub,'status')!='active'
+            or read(sub,'cancel_at_period_end') or read(sub,'pending_update') or read(sub,'schedule')
+            or len(items)!=1 or read(items[0],'quantity',1)!=1):
+            raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
+        price=stripe.v1.prices.retrieve(offer['stripe_price_id'],{'expand':['product']})
+        product=read(price,'product')
+        meta=read(product,'metadata',{})
+        recurring=read(price,'recurring')
+        if (read(price,'livemode') is not False or read(price,'active') is not True
+            or read(price,'currency')!='ron' or read(price,'unit_amount')!=offer['price_minor']
+            or read(recurring,'interval')!=offer['interval'] or read(recurring,'interval_count')!=offer['interval_count']
+            or read(meta,'pruvs_app')!='business' or read(meta,'pruvs_plan')!=offer['key']):
+            raise HTTPException(409,'Target Stripe price does not match the catalog.')
+        # Target-specific portal config, separate from the normal billing portal.
+        config=stripe.v1.billing_portal.configurations.create({
+            'name':'Pruvs Business change '+offer['key'],
+            'default_return_url':origin()+'/business/?billing=changed',
+            'features':{'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
+                'proration_behavior':'always_invoice','restrictions':{'on_open_invoices':'block'},
+                'products':[{'product':ident(product),'prices':[offer['stripe_price_id']]}]}}},
+            {'idempotency_key':'pruvs-change-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
+        session=stripe.v1.billing_portal.sessions.create({'customer':account.customer_id,
+            'configuration':ident(config),'return_url':origin()+'/business/',
+            'locale':'ro' if body.get('language')=='ro' else 'en',
+            'flow_data':{'type':'subscription_update_confirm',
+                'subscription_update_confirm':{'subscription':account.subscription_id,
+                    'items':[{'id':ident(items[0]),'price':offer['stripe_price_id'],'quantity':1}]},
+                'after_completion':{'type':'redirect','redirect':{'return_url':origin()+'/business/?billing=changed'}}}})
+        url=secure_stripe_url(read(session,'url'))
+        if not url:raise ValueError('Missing portal URL')
+        return {'url':url}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502,'Stripe could not open the plan change confirmation.')
+
+
 @router.post('/v1/merchant/billing/portal', dependencies=[Depends(require_billing_schema)])
-def portal(staff=Depends(owner),db:Session=Depends(get_db)):
+def portal(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
     stripe = client()
     row = db.get(Account,staff.merchant_id)
     config = os.getenv('STRIPE_BUSINESS_PORTAL_CONFIG_ID','').strip()
@@ -360,7 +472,7 @@ def portal(staff=Depends(owner),db:Session=Depends(get_db)):
         raise HTTPException(409,'Business billing portal is not configured.')
     try:
         session = stripe.v1.billing_portal.sessions.create({'customer':row.customer_id,
-                  'configuration':config,'return_url':origin()+'/business/'})
+                  'configuration':config,'locale':'ro' if body.get('language')=='ro' else 'en','return_url':origin()+'/business/'})
         url = secure_stripe_url(read(session,'url'))
     except Exception:
         raise HTTPException(502,'Unable to open billing portal.')
@@ -377,15 +489,14 @@ def paid_through(sub):
 
 def record_paid(db, stripe, data):
     cid, sid, iid = ident(read(data,'customer')), subscription_id(data), ident(data)
-    if not cid or not sid or not iid or read(data,'status') != 'paid' or int(read(data,'amount_paid',0)) <= 0:
+    if not cid or not sid or not iid or read(data,'status') != 'paid' or int(read(data,'amount_paid',0)) < 0:
         return []
     if read(data,'paid_out_of_band') is True:
         return []
     account = db.scalar(select(Account).where(Account.customer_id == cid).with_for_update())
     if account is None:
         return []  # Core or unrelated Stripe customer.
-    if db.get(Invoice,iid):
-        return []
+    recorded=db.get(Invoice,iid)
     sub = stripe.v1.subscriptions.retrieve(sid)
     if ident(read(sub,'customer')) != cid or read(sub,'status') not in ('active','trialing'):
         raise ValueError('Subscription not payable for this customer')
@@ -402,8 +513,37 @@ def record_paid(db, stripe, data):
             if candidate and candidate.customer_id == cid and candidate.merchant_id == account.merchant_id:
                 local = candidate
                 break
-    if local is None or local.merchant_id != account.merchant_id or local.customer_id != cid or actual_price != local.price_id:
+    if local is None or local.merchant_id != account.merchant_id or local.customer_id != cid:
         raise ValueError('No matching merchant checkout')
+    plan_key=local.plan
+    price_changed=account.subscription_id==sid and actual_price!=account.price_id
+    latest_invoice=ident(read(sub,'latest_invoice'))
+    if recorded and not price_changed:
+        return []
+    if latest_invoice and latest_invoice!=iid:
+        # Never grant a new or extended paid period from a stale invoice event.
+        if recorded:
+            return []
+        raise ValueError('Historical invoice requires reconciliation')
+    if account.subscription_id==sid:
+        plan_key=account.plan
+        if actual_price!=account.price_id:
+            # Paid invoice must belong to this subscription and contain the target price.
+            if ident(read(sub,'latest_invoice'))!=iid:
+                raise ValueError('Plan change invoice is not the latest subscription invoice')
+            lines=records(read(data,'lines'))
+            if read(read(data,'lines'),'has_more') or not any(
+                (ident(read(line,'price')) or ident(read(read(read(line,'pricing'),'price_details'),'price')))==actual_price
+                and int(read(line,'amount',0))>=0 for line in lines):
+                raise ValueError('No verified paid invoice line for target price')
+            verified=stripe.v1.prices.retrieve(actual_price,{'expand':['product']})
+            meta=read(read(verified,'product'),'metadata',{})
+            plan_key=read(meta,'pruvs_plan')
+            if (read(verified,'livemode') is not False or read(verified,'currency')!='ron'
+                or read(meta,'pruvs_app')!='business' or plan_key not in DEFAULTS):
+                raise ValueError('Unrecognized Business plan change')
+    elif actual_price!=local.price_id or int(read(data,'amount_paid',0))<=0:
+        raise ValueError('Initial subscription requires matching paid checkout')
     if account.subscription_id and account.subscription_id != sid and account.status not in ('canceled','incomplete_expired','none'):
         raise ValueError('Existing merchant subscription conflict')
     if str(read(data,'currency','')).lower() != 'ron':
@@ -411,16 +551,18 @@ def record_paid(db, stripe, data):
     end = paid_through(sub)
     if not end:
         raise ValueError('Missing subscription billing period')
-    account.subscription_id,account.price_id,account.plan = sid,actual_price,local.plan
+    account.subscription_id,account.price_id,account.plan = sid,actual_price,plan_key
     account.status = read(sub,'status')
-    account.paid_through = max(aware(account.paid_through),end) if account.paid_through else end
+    account.paid_through = end if price_changed or not account.paid_through else max(aware(account.paid_through),end)
     account.cancel_at_period_end = bool(read(sub,'cancel_at_period_end'))
     account.updated_at = utcnow()
     local.subscription_id,local.state = sid,'paid'
     date = instant(read(read(data,'status_transitions'),'paid_at')) or utcnow()
     invoice = Invoice(invoice_id=iid,merchant_id=account.merchant_id,subscription_id=sid,
-        plan=local.plan,amount_paid=int(read(data,'amount_paid')),currency='ron',paid_at=date,
+        plan=plan_key,amount_paid=int(read(data,'amount_paid')),currency='ron',paid_at=date,
         hosted_invoice_url=secure_stripe_url(read(data,'hosted_invoice_url')))
+    if recorded:
+        return []  # refresh account state without duplicating invoice or notifications
     db.add(invoice)
     db.flush()
     recipient = db.get(Staff,local.staff_id)
@@ -460,6 +602,13 @@ def process_event(db,stripe,event):
                 current = stripe.v1.subscriptions.retrieve(sid)
                 account.status = read(current,'status','unknown')
                 account.cancel_at_period_end = bool(read(current,'cancel_at_period_end'))
+                items=records(read(current,'items'))
+                if read(current,'status')=='active' and len(items)==1 and ident(read(items[0],'price'))!=account.price_id:
+                    latest=ident(read(current,'latest_invoice'))
+                    if latest:
+                        invoice=stripe.v1.invoices.retrieve(latest)
+                        if read(invoice,'status')=='paid':
+                            return record_paid(db,stripe,invoice)
             account.updated_at=utcnow()
     return []
 
@@ -537,7 +686,7 @@ def finance(staff=Depends(operator),db:Session=Depends(get_db)):
     stats=db.execute(select(Account.plan,Account.status,func.count()).group_by(Account.plan,Account.status)).all()
     totals=db.execute(select(Invoice.currency,func.sum(Invoice.amount_paid),func.count()).group_by(Invoice.currency)).all()
     notices=db.execute(select(Email.status,func.count()).group_by(Email.status)).all()
-    return {'plans':catalog(db),'schema_ready':True,'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
+    return {'plans':catalog(db),'schema_ready':True,'extension_ready':extension_ready(db),'subscriptions':[{'plan':p,'status':s,'count':n} for p,s,n in stats],
             'paid_invoices_by_currency':[{'currency':c,'amount_minor':a,'count':n} for c,a,n in totals],
             'email_counts':{s:n for s,n in notices},'invoices':[invoice_json(x) for x in invoices],
             'fiscal_provider_configured':False,'bank_reconciliation_configured':False}

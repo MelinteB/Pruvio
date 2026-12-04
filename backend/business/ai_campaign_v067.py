@@ -196,8 +196,10 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
             data=json.dumps(request_body).encode('utf-8'),method='POST',
             headers={'Authorization':'Bearer '+secret,'Content-Type':'application/json'})
         try:
-            with urlopen(req,timeout=45 if source_image else 18) as response:
-                payload_json=json.loads(response.read(100_000))
+            from .subscription_entitlements import ai_generation
+            with ai_generation(db,staff.merchant_id,'text'):
+                with urlopen(req,timeout=45 if source_image else 18) as response:
+                    payload_json=json.loads(response.read(100_000))
         except HTTPError as exc:
             logger.warning('AI campaign provider returned HTTP status=%s',exc.code)
             raise HTTPException(502,'AI campaign draft could not be generated; check API configuration.') from None

@@ -103,9 +103,11 @@ async def lifespan(_app: FastAPI):
             BusinessBillingCheckout, BusinessBillingEvent, BusinessBillingInvoice, BusinessBillingEmail)
         billing_tables = {m.__tablename__ for m in (BusinessBillingPlan, BusinessBillingAccount,
             BusinessBillingCheckout, BusinessBillingEvent, BusinessBillingInvoice, BusinessBillingEmail)}
+        optional_v0729 = {"merchant_billing_plan_details", "merchant_billing_ai_usage"}
         installed = set(inspect(conn).get_table_names(schema="public"))
         mapped = {name: table for name,table in BusinessBase.metadata.tables.items()
-                  if name not in billing_tables or billing_tables.issubset(installed)}
+                  if (name not in billing_tables or billing_tables.issubset(installed))
+                  and (name not in optional_v0729 or optional_v0729.issubset(installed))}
         _verify_schema(conn, "pruvs_business_staging", mapped,
                        {"merchants", "merchant_staff",
                         "merchant_staff_actions_v1", "merchant_signup_rates"})

@@ -212,6 +212,19 @@ def test_business_billing_uses_separate_tenant_records_and_deduplicates_invoice(
         assert db.get(BusinessBillingInvoice,'in_merchant').amount_paid==9900
         assert record_paid(db,stripe,invoice)==[]
         assert len(db.scalars(select(BusinessBillingInvoice)).all())==1
+        stripe.v1.subscriptions.retrieve.return_value={'id':'sub_merchant','customer':'cus_merchant',
+            'status':'active','latest_invoice':'in_upgrade',
+            'items':{'data':[{'price':{'id':'price_growth'},'current_period_end':2000000000,'quantity':1}]}}
+        stripe.v1.prices.retrieve.return_value={'id':'price_growth','livemode':False,'currency':'ron',
+            'product':{'metadata':{'pruvs_app':'business','pruvs_plan':'growth'}}}
+        changed={**invoice,'id':'in_upgrade','amount_paid':15000,'lines':{'data':[{'price':'price_growth','amount':15000}]}}
+        record_paid(db,stripe,changed)
+        db.commit()
+        assert db.get(BusinessBillingAccount,'m1').plan=='growth'
+        assert db.get(BusinessBillingAccount,'m1').price_id=='price_growth'
+        assert db.get(BusinessBillingInvoice,'in_upgrade').plan=='growth'
+        assert record_paid(db,stripe,changed)==[]
+        assert len(db.scalars(select(BusinessBillingInvoice)).all())==2
     engine.dispose()
 
 
@@ -284,3 +297,56 @@ def test_staging_catalog_verifies_price_identity_and_amount(monkeypatch):
     stripe.v1.prices.retrieve.return_value={**price,'livemode':True}
     with pytest.raises(ValueError):
         verify_price(stripe,'price_test','core','plus',1999)
+
+
+def test_paid_business_location_limit_and_monthly_ai_credits(monkeypatch):
+    from datetime import timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from fastapi import HTTPException
+    import pytest
+    from business.db import Base
+    from business.models import Merchant, Staff, Store, Program, utcnow
+    from business.billing_models import BusinessBillingAccount, BusinessBillingPlan, BusinessPlanDetails, BusinessAIUsage
+    from business.subscription_entitlements import require_capacity, ai_generation, ai_used
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    engine=create_engine('sqlite:///:memory:')
+    Base.metadata.create_all(engine,tables=[m.__table__ for m in (Merchant,Staff,Store,Program,BusinessBillingPlan,BusinessBillingAccount,BusinessPlanDetails,BusinessAIUsage)])
+    with Session(engine) as db:
+        db.add(Merchant(id='merchant1',name='Test'));db.flush()
+        db.add(BusinessBillingPlan(key='starter',name='Starter',price_minor=9900,currency='ron',locations=1,staff=3,programs=1,ai_credits=3,description='Test'))
+        db.add(BusinessBillingAccount(merchant_id='merchant1',subscription_id='sub_test',plan='starter',status='active',paid_through=utcnow()+timedelta(days=30)))
+        db.add(Store(id='store1',merchant_id='merchant1',name='Test',address='',latitude=0,longitude=0))
+        db.commit()
+        with pytest.raises(HTTPException) as exc:
+            require_capacity(db,'merchant1','locations')
+        assert exc.value.status_code==409
+        with ai_generation(db,'merchant1','artwork'):
+            pass
+        assert ai_used(db,'merchant1')==3
+        with pytest.raises(HTTPException) as exc:
+            with ai_generation(db,'merchant1','text'):
+                pass
+        assert exc.value.status_code==429
+    engine.dispose()
+
+
+def test_business_plan_editor_localization_and_interval(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from business.db import Base
+    from business.models import Merchant
+    from business.billing_models import BusinessBillingPlan, BusinessBillingAccount, BusinessBillingCheckout, BusinessBillingInvoice, BusinessBillingEvent, BusinessBillingEmail, BusinessPlanDetails, BusinessAIUsage
+    from business.models import Staff
+    from business.billing import save_plan, plan_dict
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    engine=create_engine('sqlite:///:memory:')
+    Base.metadata.create_all(engine,tables=[m.__table__ for m in (Merchant,Staff,BusinessBillingPlan,BusinessBillingAccount,BusinessBillingCheckout,BusinessBillingInvoice,BusinessBillingEvent,BusinessBillingEmail,BusinessPlanDetails,BusinessAIUsage)])
+    with Session(engine) as db:
+        result=save_plan('starter',{'version':0,'price':'990','interval':'year','interval_count':1,
+            'name':'Starter','name_ro':'Start','description':'English description','description_ro':'Descriere română','features_en':['English'],'features_ro':['Română']},None,db)
+        assert result['interval']=='year' and result['price_minor']==99000
+        assert result['name_ro']=='Start' and result['features_ro']==['Română']
+        assert result['stripe_price_id'] is None
+    engine.dispose()

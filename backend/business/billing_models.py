@@ -80,3 +80,24 @@ class BusinessBillingEmail(Base):
     status = Column(String(20), nullable=False, default='pending')
     attempts = Column(Integer, nullable=False, default=0)
     sent_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class BusinessPlanDetails(Base):
+    __tablename__ = 'merchant_billing_plan_details'
+    key = Column(String(24), ForeignKey('merchant_billing_plans.key'), primary_key=True)
+    name_ro = Column(String(60), nullable=False)
+    description_ro = Column(Text, nullable=False)
+    interval = Column(String(12), nullable=False, default='month')
+    interval_count = Column(Integer, nullable=False, default=1)
+    features_en = Column(Text, nullable=False, default='[]')
+    features_ro = Column(Text, nullable=False, default='[]')
+
+
+class BusinessAIUsage(Base):
+    __tablename__ = 'merchant_billing_ai_usage'
+    id = Column(String(36), primary_key=True)
+    merchant_id = Column(String(36), ForeignKey('merchants.id'), nullable=False, index=True)
+    month_key = Column(String(7), nullable=False)
+    kind = Column(String(24), nullable=False)
+    credits = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
