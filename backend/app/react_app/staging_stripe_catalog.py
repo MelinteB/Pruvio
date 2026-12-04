@@ -9,6 +9,15 @@ from datetime import datetime
 
 log = logging.getLogger('pruvs.staging.stripe')
 _state = {'core': False, 'business': False}
+_core_blocked_prices = set()
+
+
+def core_offer_ready(key, price_id):
+    return bool(price_id) and (not stage_mode() or (key,price_id) not in _core_blocked_prices)
+
+
+def mark_core_price_verified(key, price_id):
+    _core_blocked_prices.discard((key,price_id))
 
 
 def stage_mode():
@@ -56,6 +65,7 @@ def bootstrap(core_db, business_db):
     if not stage_mode():
         return
     _state.update(core=False,business=False)
+    _core_blocked_prices.clear()
     if os.getenv('PRUVS_STRIPE_MODE','').strip().lower()!='test' or os.getenv('STRIPE_TAX_POLICY','')!='not_registered':
         log.warning('Sandbox catalog sync skipped: explicit test mode and tax policy required')
         return
@@ -84,24 +94,25 @@ def bootstrap(core_db, business_db):
             if not row:
                 log.warning('Sandbox Core %s plan missing; save plan in Admin',key)
                 continue
-            # Admin prices take precedence. Environment prices only bootstrap
-            # unattached, unedited offers; never change quotas or billing terms.
-            price_id=row.stripe_price_id
-            if not price_id and row.updated_by is None:
-                price_id=os.getenv(env,'').strip()
-            if not price_id:
-                log.warning('Sandbox Core %s price unpublished; publish or attach in Admin',key)
-                continue
-            try:
-                product_id=verify_price(client,price_id,'core',key,row.price_minor,row.interval,row.interval_count,row.currency)
-                if row.stripe_product_id not in (None,product_id):
-                    raise ValueError('Product identity mismatch')
-            except Exception:
-                log.warning('Sandbox Core %s catalog mismatch: amount=%s currency=%s interval=%s count=%s; verify or attach correct price in Admin',
+            # Existing verified prices take priority. Explicitly configured sandbox
+            # IDs can repair a legacy mapping only if ALL billing terms and product
+            # ownership match the current offer. Never overwrite admin plan values
+            # or change an existing subscription.
+            candidates=list(dict.fromkeys(filter(None,(row.stripe_price_id,os.getenv(env,'').strip()))))
+            verified=None
+            for candidate in candidates:
+                try:
+                    product_id=verify_price(client,candidate,'core',key,row.price_minor,row.interval,row.interval_count,row.currency)
+                    verified=(candidate,product_id)
+                    break
+                except Exception:
+                    _core_blocked_prices.add((key,candidate))
+            if verified is None:
+                log.warning('Sandbox Core %s price unavailable: amount=%s currency=%s interval=%s count=%s; verify or attach correct price in Admin',
                             key,row.price_minor,row.currency,row.interval,row.interval_count)
-                if row.stripe_price_id:
-                    raise ValueError('Attached Core price must be verified before checkout')
                 continue
+            price_id,product_id=verified
+            mark_core_price_verified(key,price_id)
             rows.append((row,price_id,product_id))
         for row,price_id,product_id in rows:
             if row.stripe_price_id!=price_id or row.stripe_product_id!=product_id:
