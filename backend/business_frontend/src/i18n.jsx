@@ -761,6 +761,7 @@ Object.assign(RO, {
 });
 
 Object.assign(RO, {"Plan name (EN)":"Denumire plan (EN)","Plan name (RO)":"Denumire plan (RO)","Description (EN)":"Descriere (EN)","Description (RO)":"Descriere (RO)","Features (EN), one per line":"Beneficii (EN), câte unul pe rând","Features (RO), one per line":"Beneficii (RO), câte unul pe rând"});
+Object.assign(RO, {"Your subscription allows {limit} active locations. You are using {used} of {limit}.":"Abonamentul permite {limit} locații active. Utilizezi {used} din {limit}.","Upgrade your subscription or deactivate an existing location before adding another. Your Google Maps selection is not the problem.":"Schimbă abonamentul sau dezactivează o locație existentă înainte de a adăuga alta. Selecția Google Maps nu este cauza erorii.","Manage subscription":"Gestionează abonamentul","Ask the merchant owner to manage the subscription.":"Solicită proprietarului contului să gestioneze abonamentul."});
 function translate(language,key,values={}){
   if(typeof key!=='string')return key;
   const message=language==='ro'&&Object.hasOwn(RO,key)?RO[key]:key;
