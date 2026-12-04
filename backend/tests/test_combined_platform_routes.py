@@ -263,3 +263,24 @@ def test_fiscal_preview_never_issues_or_submits_a_fiscal_invoice():
         fiscal_preview({**invoice,'livemode':True},'core')
     with pytest.raises(HTTPException):
         fiscal_preview({**invoice,'status':'open'},'core')
+
+
+def test_staging_catalog_verifies_price_identity_and_amount(monkeypatch):
+    from unittest.mock import Mock
+    from app.react_app.staging_stripe_catalog import verify_price, ready
+    import pytest
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    stripe=Mock()
+    price={'id':'price_test','livemode':False,'active':True,'type':'recurring','currency':'ron',
+           'unit_amount':1999,'tax_behavior':'inclusive','recurring':{'interval':'month','interval_count':1},
+           'product':{'id':'prod_test','livemode':False,'active':True,
+                      'metadata':{'pruvs_app':'core','pruvs_plan':'plus'}}}
+    stripe.v1.prices.retrieve.return_value=price
+    assert verify_price(stripe,'price_test','core','plus',1999)=='prod_test'
+    with pytest.raises(ValueError):
+        verify_price(stripe,'price_test','business','starter',1999)
+    with pytest.raises(ValueError):
+        verify_price(stripe,'price_test','core','plus',3999)
+    stripe.v1.prices.retrieve.return_value={**price,'livemode':True}
+    with pytest.raises(ValueError):
+        verify_price(stripe,'price_test','core','plus',1999)
