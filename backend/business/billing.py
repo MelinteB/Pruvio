@@ -439,14 +439,17 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
             or read(recurring,'interval')!=offer['interval'] or read(recurring,'interval_count')!=offer['interval_count']
             or read(meta,'pruvs_app')!='business' or read(meta,'pruvs_plan')!=offer['key']):
             raise HTTPException(409,'Target Stripe price does not match the catalog.')
+        open_invoices=stripe.v1.invoices.list({'subscription':account.subscription_id,'status':'open','limit':1})
+        if read(open_invoices,'data',[]):
+            raise HTTPException(409,'Resolve the open invoice before changing plans.')
         # Target-specific portal config, separate from the normal billing portal.
         config=stripe.v1.billing_portal.configurations.create({
             'name':'Pruvs Business change '+offer['key'],
             'default_return_url':origin()+'/business/?billing=changed',
-            'features':{'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
-                'proration_behavior':'always_invoice','restrictions':{'on_open_invoices':'block'},
+            'features':{'payment_method_update':{'enabled':True},'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
+                'proration_behavior':'always_invoice',
                 'products':[{'product':ident(product),'prices':[offer['stripe_price_id']]}]}}},
-            {'idempotency_key':'pruvs-change-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
+            {'idempotency_key':'pruvs-change-v2-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
         session=stripe.v1.billing_portal.sessions.create({'customer':account.customer_id,
             'configuration':ident(config),'return_url':origin()+'/business/',
             'locale':'ro' if body.get('language')=='ro' else 'en',
@@ -459,7 +462,9 @@ def change_plan(body:dict,staff=Depends(owner),db:Session=Depends(get_db)):
         return {'url':url}
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger('pruvs.billing').warning('Stripe plan-change confirmation failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
         raise HTTPException(502,'Stripe could not open the plan change confirmation.')
 
 
