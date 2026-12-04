@@ -124,7 +124,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(422, 'Choose Plus or Pro.')
     policy = catalog_tax_policy(stripe)
     plan = get_plan(db, plan_key)
-    if not plan['stripe_price_id']:
+    if not plan['stripe_ready']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
     if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
         from app.react_app.staging_stripe_catalog import verify_price
@@ -446,6 +446,14 @@ def publish_plan(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     except Exception:
         db.rollback()
         raise HTTPException(502, 'Stripe could not publish or synchronize this plan.')
+    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
+        from app.react_app.staging_stripe_catalog import verify_price, mark_core_price_verified
+        try:
+            verify_price(stripe,price_id,'core',key,row.price_minor,row.interval,row.interval_count,row.currency)
+        except Exception:
+            db.rollback()
+            raise HTTPException(409,'Published Stripe price does not match the catalog. Attach a verified price.')
+        mark_core_price_verified(key,price_id)
     row.stripe_product_id = product_id
     row.stripe_price_id = price_id
     db.commit()
@@ -482,6 +490,8 @@ def attach_price(key: str, body: dict, identity=Depends(admin), db=Depends(get_d
     row.stripe_price_id = price_id
     row.stripe_product_id = identifier(read(p,'product'))
     db.commit()
+    from app.react_app.staging_stripe_catalog import mark_core_price_verified
+    mark_core_price_verified(key,price_id)
     return get_plan(db, key)
 
 
