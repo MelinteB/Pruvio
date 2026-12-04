@@ -25,7 +25,7 @@ def read(obj,key,default=None):
     return obj.get(key,default) if hasattr(obj,'get') else getattr(obj,key,default)
 
 
-def verify_price(stripe, price_id, application, key, amount, interval='month', interval_count=1):
+def verify_price(stripe, price_id, application, key, amount, interval='month', interval_count=1, currency='ron'):
     if not price_id.startswith('price_'):
         raise ValueError('Missing configured Stripe price')
     price=stripe.v1.prices.retrieve(price_id, {'expand':['product']})
@@ -34,7 +34,7 @@ def verify_price(stripe, price_id, application, key, amount, interval='month', i
     metadata=read(product,'metadata',{})
     if (read(price,'id')!=price_id or read(price,'livemode') is not False
             or read(price,'active') is not True or read(price,'type')!='recurring'
-            or read(price,'currency')!='ron' or read(price,'unit_amount')!=amount
+            or read(price,'currency')!=currency or read(price,'unit_amount')!=amount
             or read(price,'tax_behavior')!='inclusive'
             or read(recurring,'interval')!=interval or read(recurring,'interval_count')!=interval_count
             or read(product,'active') is not True or read(product,'livemode') is not False
@@ -80,16 +80,28 @@ def bootstrap(core_db, business_db):
         verify_portal(client,'STRIPE_PORTAL_CONFIG_ID')
         rows=[]
         for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
-            values=CORE[key]
             row=core_db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
-            price_id=os.getenv(env,'').strip()
-            if (not row or row.currency!='ron' or row.interval!='month' or row.interval_count!=1
-                or row.price_minor!=values['price_minor'] or row.ocr_allowance!=values['ocr_allowance']
-                or row.expense_reports!=values['expense_reports'] or row.stripe_price_id not in (None,price_id)):
-                raise ValueError('Core plan does not match approved staging offer')
-            product_id=verify_price(client,price_id,'core',key,row.price_minor)
-            if row.stripe_product_id not in (None,product_id):
-                raise ValueError('Existing Core product must be reviewed')
+            if not row:
+                log.warning('Sandbox Core %s plan missing; save plan in Admin',key)
+                continue
+            # Admin prices take precedence. Environment prices only bootstrap
+            # unattached, unedited offers; never change quotas or billing terms.
+            price_id=row.stripe_price_id
+            if not price_id and row.updated_by is None:
+                price_id=os.getenv(env,'').strip()
+            if not price_id:
+                log.warning('Sandbox Core %s price unpublished; publish or attach in Admin',key)
+                continue
+            try:
+                product_id=verify_price(client,price_id,'core',key,row.price_minor,row.interval,row.interval_count,row.currency)
+                if row.stripe_product_id not in (None,product_id):
+                    raise ValueError('Product identity mismatch')
+            except Exception:
+                log.warning('Sandbox Core %s catalog mismatch: amount=%s currency=%s interval=%s count=%s; verify or attach correct price in Admin',
+                            key,row.price_minor,row.currency,row.interval,row.interval_count)
+                if row.stripe_price_id:
+                    raise ValueError('Attached Core price must be verified before checkout')
+                continue
             rows.append((row,price_id,product_id))
         for row,price_id,product_id in rows:
             if row.stripe_price_id!=price_id or row.stripe_product_id!=product_id:
@@ -99,7 +111,7 @@ def bootstrap(core_db, business_db):
                 row.updated_at=datetime.utcnow()
         core_db.commit()
         _state['core']=True
-        log.warning('Sandbox Core catalog verified: 2 paid plans attached')
+        log.warning('Sandbox Core catalog verified: %s paid plans attached',len(rows))
     except Exception as exc:
         core_db.rollback()
         log.warning('Sandbox Core catalog blocked (%s); checkout disabled',type(exc).__name__)
