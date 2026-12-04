@@ -25,11 +25,11 @@ function period(plan,t){
 
 export default function MerchantBilling({token,role}){
   const {t,language}=useBusinessLanguage();
-  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   async function load(){setError('');try{setData(await billingRequest(token,'/v1/merchant/billing'));}catch(e){setError(e.message)}}
   useEffect(()=>{if(role==='owner')load();},[token,role]);
   async function action(path,body={}){
-    setBusy(true);setError('');try{const result=await billingRequest(token,'/v1/merchant/billing/'+path,'POST',{...body,language});stripeDestination(result.checkout_url||result.url);}catch(e){setError(e.message)}finally{setBusy(false)}
+    setBusy(true);setError('');setNotice('');try{const result=await billingRequest(token,'/v1/merchant/billing/'+path,'POST',{...body,language});if(result.scheduled||result.cancelled){await load();setNotice(t(result.scheduled?'Downgrade scheduled for the end of the paid period.':'Scheduled downgrade cancelled.'));return;}stripeDestination(result.checkout_url||result.url);}catch(e){setError(e.message)}finally{setBusy(false)}
   }
   if(role!=='owner')return <section className="panel"><h2>{t('Subscription & billing')}</h2><p>{t('Only the merchant owner can access billing.')}</p></section>;
   const current=data?.plans?.find(x=>x.key===data?.plan);
@@ -42,7 +42,7 @@ export default function MerchantBilling({token,role}){
     {state==='success'&&<p role="status">{t(data?.status==='active'?'Subscription payment verified.':'Checkout returned. Subscription activates only after verified Stripe payment. Refresh to check status.')}</p>}
     {state==='changed'&&<p role="status">{t('Plan change submitted. Check the current plan and scheduled changes below.')}</p>}
     {state==='cancelled'&&<p role="status">{t('Checkout cancelled.')}</p>}
-    {error&&<p className="error-text" role="alert">{t(error)}</p>}
+    {error&&<p className="error-text" role="alert">{t(error)}</p>}{notice&&<p role="status">{notice}</p>}
     <button className="btn outline" type="button" onClick={load}>{t('Refresh billing')}</button>
     {data&&<>
       {data.schema_ready===false&&<p role="status" className="info-banner">{t('Billing database migration pending. Plans are visible, but checkout is disabled.')}</p>}
@@ -50,7 +50,7 @@ export default function MerchantBilling({token,role}){
       <p>{t('Status')}: {t(data.status)} · {t('Paid through')}: {date(data.paid_through)}</p>
       {data.current_price&&<p>{t('Current recurring price')}: {money(data.current_price.price_minor,data.current_price.currency)} / {period(data.current_price,t)}</p>}
       {data.cancel_at_period_end&&<p>{t('Renewal is cancelled at the end of the paid period.')}</p>}
-      {data.pending_change&&<p role="status">{t('A subscription change is pending or scheduled. Use billing management to review it.')}</p>}
+      {data.scheduled_downgrade?<div role="status"><p>{t('Scheduled downgrade')}: {planTitle(data.plans.find(p=>p.key===data.scheduled_downgrade.plan),language)} · {date(data.scheduled_downgrade.effective_at)}</p><p>{t('Your current plan remains active until the paid period ends.')}</p><button className="btn outline" type="button" disabled={busy} onClick={()=>{if(window.confirm(t('Cancel the scheduled downgrade?')))action('cancel-downgrade')}}>{t('Cancel scheduled downgrade')}</button></div>:data.pending_change&&<p role="status">{t('A subscription change is pending or scheduled. Use billing management to review it.')}</p>}
       {!data.allowance_enforcement&&<p>{t('Existing pilot access is not yet subject to paid plan limits.')}</p>}
       <div className="pruvs-billing-usage">
         {['locations','staff','programs'].map(k=><div key={k}><strong>{t(k)}</strong><p>{data.usage[k]} / {current?.[k]??'—'}</p></div>)}
@@ -58,7 +58,8 @@ export default function MerchantBilling({token,role}){
       </div>
       <div className="pruvs-billing-plans">{data.plans.map(plan=>{
         const isCurrent=subscribed&&data.plan===plan.key&&data.current_price_id===plan.stripe_price_id;
-        const exceeds=['locations','staff','programs'].some(k=>data.usage[k]>plan[k])||(data.usage.ai_credits_consumed!=null&&data.usage.ai_credits_consumed>plan.ai_credits);
+        const rank={starter:0,growth:1,enterprise:2};const downgrade=subscribed&&rank[plan.key]<rank[data.plan];
+        const exceeds=['locations','staff','programs'].some(k=>data.usage[k]>plan[k])||(!downgrade&&data.usage.ai_credits_consumed!=null&&data.usage.ai_credits_consumed>plan.ai_credits);
         const changeAllowed=subscribed&&data.status==='active'&&data.extension_ready&&!data.pending_change&&!data.cancel_at_period_end;
         return <article className="panel" key={plan.key}>
           <h3>{planTitle(plan,language)}</h3><h2>{money(plan.price_minor,plan.currency)} <small>/{period(plan,t)}</small></h2>
@@ -66,11 +67,11 @@ export default function MerchantBilling({token,role}){
           <ul>{['locations','staff','programs','ai_credits'].map(k=><li key={k}>{plan[k]} {t(k.replaceAll('_',' '))}</li>)}
           {(language==='ro'?plan.features_ro:plan.features_en)?.map((item,i)=><li key={'feature'+i}>{item}</li>)}</ul>
           <button type="button" className="btn primary" disabled={busy||!data.payment_available||!plan.stripe_ready||isCurrent||(subscribed&&(!changeAllowed||exceeds))}
-            onClick={()=>action(subscribed?'change-plan':'checkout',{plan:plan.key})}>{isCurrent?t('Current plan'):subscribed?t('Review plan change'):t('Subscribe via Stripe')}</button>
+            onClick={()=>{if(downgrade&&!window.confirm(t('Schedule downgrade at the end of the paid period?')+' '+date(data.paid_through)+' · '+planTitle(plan,language)+' · '+money(plan.price_minor,plan.currency)+' / '+period(plan,t)))return;action(subscribed?'change-plan':'checkout',{plan:plan.key,confirm_downgrade:downgrade})}}>{isCurrent?t('Current plan'):downgrade?t('Schedule downgrade'):subscribed?t('Review plan change'):t('Subscribe via Stripe')}</button>
           {subscribed&&!isCurrent&&exceeds&&<small>{t('Current usage exceeds this plan. Reduce usage before switching.')}</small>}
           {subscribed&&!isCurrent&&!data.extension_ready&&<small>{t('Extended subscription setup is pending.')}</small>}
         </article>})}</div>
-      {subscribed&&<p>{t('Stripe shows the exact proration and effective date before you confirm. Paid benefits update after verified payment; existing records are retained.')}</p>}
+      {subscribed&&<p>{t('Upgrades are prorated through Stripe. Downgrades start at the next paid renewal. Current benefits and existing records are retained until then.')}</p>}
       {data.has_customer&&<button type="button" className="btn outline" disabled={busy||!data.payment_available} onClick={()=>action('portal')}>{t('Manage payment method and renewal')}</button>}
       <h3>{t('Stripe payment invoices')}</h3><p>{t('Test payment documents only. Fiscal invoicing is not configured.')}</p>
       {!data.invoices.length?<p>{t('No payments recorded.')}</p>:<div className="pruvs-billing-table"><table><thead><tr>{['Date','Plan','Amount','Reconciliation','Invoice'].map(x=><th key={x}>{t(x)}</th>)}</tr></thead><tbody>
