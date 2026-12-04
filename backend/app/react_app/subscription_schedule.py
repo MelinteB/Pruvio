@@ -2,8 +2,23 @@
 from datetime import datetime, timezone
 from fastapi import HTTPException
 import hashlib
+import logging
+from calendar import monthrange
 import time
 from uuid import uuid4
+
+log=logging.getLogger('pruvs.billing.schedule')
+
+
+def next_phase_end(timestamp,interval,count):
+    start=datetime.fromtimestamp(timestamp,timezone.utc)
+    if interval not in ('month','year') or not isinstance(count,int) or not 1<=count<=36:
+        raise ValueError('Unsupported recurring interval')
+    total=start.year*12+start.month-1+count*(12 if interval=='year' else 1)
+    year,month=divmod(total,12)
+    month+=1
+    return int(start.replace(year=year,month=month,day=min(start.day,monthrange(year,month)[1])).timestamp())
+
 
 RANKS={'core':{'free':0,'plus':1,'business':2},'business':{'starter':0,'growth':1,'enterprise':2}}
 
@@ -62,6 +77,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     current=read(item,'price')
     if read(current,'currency')!=offer['currency']:
         raise HTTPException(409,'Changing billing currency requires assisted scheduling.')
+    next_end=next_phase_end(end,offer['interval'],offer['interval_count'])
     subscription_id=ident(sub)
     token=hashlib.sha256((subscription_id+str(end)+offer['stripe_price_id']+uuid4().hex).encode()).hexdigest()
     api=stripe.v1.subscription_schedules
@@ -104,14 +120,20 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
         old={**common,'start_date':phase_start,'end_date':end,'items':[old_item]}
         if read(phase,'billing_cycle_anchor'):old['billing_cycle_anchor']=read(phase,'billing_cycle_anchor')
         if read(phase,'metadata'):old['metadata']=dict(read(phase,'metadata'))
-        new={**common,'start_date':end,'duration':{'interval':offer['interval'],'interval_count':offer['interval_count']},
-             'billing_cycle_anchor':'phase_start','items':[{'price':offer['stripe_price_id'],'quantity':1}],
+        new={**common,'start_date':end,'end_date':next_end,
+             'items':[{'price':offer['stripe_price_id'],'quantity':1}],
              'metadata':{'pruvs_app':application,'pruvs_plan':offer['key']}}
+        # Same-cadence changes occur exactly on the existing renewal boundary.
+        # Do not request a redundant anchor reset in flexible billing mode.
+        recurring=read(current,'recurring',{})
+        if read(recurring,'interval')!=offer['interval'] or read(recurring,'interval_count',1)!=offer['interval_count']:
+            new['billing_cycle_anchor']='phase_start'
         metadata={'pruvs_downgrade_app':application,'pruvs_target_plan':offer['key'],
                   'pruvs_target_price':offer['stripe_price_id'],'pruvs_effective_at':str(end)}
         updated=api.update(schedule_id,{'end_behavior':'release','proration_behavior':'none',
             'phases':[old,new],'metadata':metadata},{'idempotency_key':'pruvs-downgrade-update-'+token})
-    except Exception:
+    except Exception as exc:
+        log.warning('Sandbox downgrade schedule update failed: type=%s code=%s param=%s request_id=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None),getattr(exc,'request_id',None))
         # A network error may mean Stripe accepted the update. Inspect it before
         # releasing anything; never release an uncertain or changed schedule.
         try:
@@ -122,7 +144,8 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
                 if len(read(actual,'phases',[]) or [])==1 and read(actual,'status')=='active':
                     api.release(schedule_id,{})
                 raise ValueError('Schedule update failed')
-        except Exception:
+        except Exception as recovery_error:
+            log.warning('Sandbox downgrade recovery: type=%s code=%s param=%s',type(recovery_error).__name__,getattr(recovery_error,'code',None),getattr(recovery_error,'param',None))
             raise HTTPException(502,'Downgrade scheduling could not be verified. Refresh billing before retrying.')
     result=pending_downgrade(stripe,{'id':subscription_id,'customer':read(sub,'customer'),'schedule':ident(updated)},application)
     if not result:raise HTTPException(502,'Downgrade scheduling could not be verified. Refresh billing before retrying.')
