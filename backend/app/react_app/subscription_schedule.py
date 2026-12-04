@@ -29,6 +29,20 @@ def read(obj,key,default=None):
 def ident(obj):
     return obj if isinstance(obj,str) else read(obj,'id')
 
+def metadata_dict(obj):
+    """Stripe SDK >=15 resources are no longer dictionaries (even empty metadata)."""
+    if obj is None:
+        return {}
+    if isinstance(obj,dict):
+        return obj.copy()
+    convert=getattr(obj,'to_dict',None)
+    if callable(convert):
+        result=convert()
+        if isinstance(result,dict):
+            return result
+    raise TypeError('Unsupported Stripe metadata object')
+
+
 def lower_tier(application,current,target):
     return RANKS[application][target]<RANKS[application][current]
 
@@ -116,10 +130,12 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
             if read(invoice_settings,'account_tax_ids'):settings['account_tax_ids']=[ident(x) for x in read(invoice_settings,'account_tax_ids')]
             if settings:common['invoice_settings']=settings
         old_item={'price':ident(current),'quantity':1}
-        if read(phase_items[0],'metadata'):old_item['metadata']=dict(read(phase_items[0],'metadata'))
+        item_metadata=metadata_dict(read(phase_items[0],'metadata'))
+        if item_metadata:old_item['metadata']=item_metadata
         old={**common,'start_date':phase_start,'end_date':end,'items':[old_item]}
         if read(phase,'billing_cycle_anchor'):old['billing_cycle_anchor']=read(phase,'billing_cycle_anchor')
-        if read(phase,'metadata'):old['metadata']=dict(read(phase,'metadata'))
+        phase_metadata=metadata_dict(read(phase,'metadata'))
+        if phase_metadata:old['metadata']=phase_metadata
         new={**common,'start_date':end,'end_date':next_end,
              'items':[{'price':offer['stripe_price_id'],'quantity':1}],
              'metadata':{'pruvs_app':application,'pruvs_plan':offer['key']}}
@@ -133,7 +149,11 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
         updated=api.update(schedule_id,{'end_behavior':'release','proration_behavior':'none',
             'phases':[old,new],'metadata':metadata},{'idempotency_key':'pruvs-downgrade-update-'+token})
     except Exception as exc:
-        log.warning('Sandbox downgrade schedule update failed: type=%s code=%s param=%s request_id=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None),getattr(exc,'request_id',None))
+        import traceback
+        # Record the exact failing source line, not customer data or request bodies.
+        frames=traceback.extract_tb(exc.__traceback__)
+        location=next((str(frame.lineno) for frame in reversed(frames) if frame.filename.endswith('subscription_schedule.py')),'unknown')
+        log.warning('Sandbox downgrade schedule update failed: line=%s type=%s code=%s param=%s request_id=%s',location,type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None),getattr(exc,'request_id',None))
         # A network error may mean Stripe accepted the update. Inspect it before
         # releasing anything; never release an uncertain or changed schedule.
         try:
