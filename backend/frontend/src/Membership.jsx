@@ -95,7 +95,7 @@ export default function Membership(){
       <div className="psub-row"><div><span className="psub-eyebrow psub-muted">{t('Choose your membership')}</span><h3>{t('Compare plans')}</h3></div><span className="psub-tag">{t('Secure checkout with Stripe')}</span></div>
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <div className="psub-plans">{ORDER.map(key=>{
-        const item=plans[key],paid=key!=='free',active=plan===key&&(!isPaying||!paid||billing.current_price_id===item?.stripe_price_id);
+        const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||(isPaying&&billing.current_price_id===item?.stripe_price_id));
         const changeAllowed=isPaying&&billing.status==='active'&&!billing.pending_change&&!billing.cancel_at_period_end&&billing.mode==='test';
         const disabled=saving||active||(!paid?(!isPaying||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
         const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?t('Resolve the existing subscription change or cancellation first.'):'';
