@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 import hashlib
 import time
+from uuid import uuid4
 
 RANKS={'core':{'free':0,'plus':1,'business':2},'business':{'starter':0,'growth':1,'enterprise':2}}
 
@@ -21,15 +22,18 @@ def pending_downgrade(stripe,sub,application):
     if not sid:return None
     schedule=stripe.v1.subscription_schedules.retrieve(sid)
     meta=read(schedule,'metadata',{})
-    if (read(schedule,'livemode') is not False or ident(read(schedule,'subscription'))!=ident(sub)
+    if (read(schedule,'livemode') is not False or read(schedule,'status')!='active' or ident(read(schedule,'subscription'))!=ident(sub)
         or ident(read(schedule,'customer'))!=ident(read(sub,'customer'))
         or read(meta,'pruvs_downgrade_app')!=application):
         return None
     target=read(meta,'pruvs_target_plan')
     effective=int(read(meta,'pruvs_effective_at',0))
     if target not in RANKS[application] or effective<=int(time.time()):return None
+    target_price=read(meta,'pruvs_target_price')
+    if not any(read(p,'start_date')==effective and len(read(p,'items',[]) or [])==1 and ident(read(read(p,'items')[0],'price'))==target_price for p in (read(schedule,'phases',[]) or [])):
+        return None
     return {'plan':target,'effective_at':datetime.fromtimestamp(effective,timezone.utc).isoformat(),
-            'price_id':read(meta,'pruvs_target_price')}
+            'price_id':target_price}
 
 def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     if confirmed is not True:
@@ -59,7 +63,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     if read(current,'currency')!=offer['currency']:
         raise HTTPException(409,'Changing billing currency requires assisted scheduling.')
     subscription_id=ident(sub)
-    token=hashlib.sha256((subscription_id+str(end)+offer['stripe_price_id']).encode()).hexdigest()
+    token=hashlib.sha256((subscription_id+str(end)+offer['stripe_price_id']+uuid4().hex).encode()).hexdigest()
     api=stripe.v1.subscription_schedules
     schedule=api.create({'from_subscription':subscription_id},{'idempotency_key':'pruvs-downgrade-create-'+token})
     schedule_id=ident(schedule)
