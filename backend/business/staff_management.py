@@ -92,6 +92,8 @@ def invite_staff(data: StaffInvitation, actor: Staff = Depends(merchant_actor),
     merchant = db.get(Merchant, actor.merchant_id)
     if not merchant or merchant.status != "active":
         raise HTTPException(409, "Merchant must be active to invite team members")
+    from .subscription_entitlements import require_capacity
+    require_capacity(db,actor.merchant_id,'staff')
     staff = Staff(merchant_id=actor.merchant_id, email=email,
                   password_hash=hasher.hash(secrets.token_urlsafe(48)),
                   role=data.role, active=False)
