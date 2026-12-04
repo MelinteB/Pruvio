@@ -146,6 +146,8 @@ def confirm(payload: RecoveryConfirm, db: Session = Depends(get_db)):
             raise HTTPException(422, "Choose a different password")
         staff.password_hash = hasher.hash(payload.new_password)
         if data.get('typ') == 'merchant_staff_invite':
+            from .subscription_entitlements import require_capacity
+            require_capacity(db,staff.merchant_id,'staff')
             staff.active = True
     return {"ok": True, "message": "Password updated. Sign in again."}
 
