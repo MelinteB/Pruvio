@@ -39,7 +39,7 @@ def account_plan(db, user_id):
         if not stripe_row:
             return 'free'
         # Access to a paid period persists after renewal failure, not indefinitely.
-        paid_period_valid = (stripe_row.current_period_end is None or
+        paid_period_valid = (stripe_row.current_period_end is not None and
                              stripe_row.current_period_end>datetime.utcnow())
         if paid_period_valid and stripe_row.status in ('active','trialing','past_due'):
             return canonical_plan(stripe_row.plan)

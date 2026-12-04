@@ -426,6 +426,7 @@ Object.assign(ro, {
 });
 let language='en';
 export function setLanguage(value){language=value==='ro'?'ro':'en';document.documentElement.lang=language;}
+export function getLanguage(){return language;}
 export function t(value){return language==='ro'?(ro[value]||value):value;}
 Object.assign(ro, {
  'Choose receipts and split shares':'Alege bonuri și părți din note împărțite',
@@ -971,4 +972,41 @@ Object.assign(ro, {
   "Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.": "Ai revenit în Pruvs. Planul se activează după verificarea plății Stripe. Actualizează pentru a verifica starea abonamentului.",
   "Unexpected Stripe destination.": "Destinație Stripe neașteptată.",
   "Could not complete the request.": "Cererea nu a putut fi finalizată."
+});
+
+Object.assign(ro, {
+  "Plan name (EN)": "Denumire plan (EN)",
+  "Plan name (RO)": "Denumire plan (RO)",
+  "Description (EN)": "Descriere (EN)",
+  "Description (RO)": "Descriere (RO)",
+  "Features (EN), one per line": "Beneficii (EN), câte unul pe rând",
+  "Features (RO), one per line": "Beneficii (RO), câte unul pe rând",
+  "Catalog verified": "Catalog verificat",
+  "Sync product description": "Sincronizează descrierea produsului",
+  "Publish new Stripe Price": "Publică un preț Stripe nou",
+  "Review plan change": "Verifică schimbarea planului",
+  "Switch to Free at renewal": "Treci la Free la următoarea reînnoire",
+  "Paid benefits remain until the end of the current billing period.": "Beneficiile plătite rămân disponibile până la finalul perioadei de facturare.",
+  "Resolve the existing subscription change or cancellation first.": "Rezolvă întâi modificarea sau anularea abonamentului existent.",
+  "Plan description not configured for this language.": "Descrierea planului nu este configurată în această limbă.",
+  "Plan change submitted. Refresh to check the verified subscription.": "Modificarea planului a fost transmisă. Actualizează pentru a verifica abonamentul confirmat.",
+  "A subscription change is pending. Refresh after Stripe confirmation.": "O modificare a abonamentului este în așteptare. Actualizează după confirmarea Stripe.",
+  "Subscription change setup is pending.": "Configurarea modificării abonamentelor este în așteptare.",
+  "Stripe could not open the plan change confirmation.": "Stripe nu a putut deschide confirmarea modificării abonamentului.",
+  "An active subscription and published target plan are required.": "Este necesar un abonament activ și un plan publicat.",
+  "active": "activ",
+  "past_due": "plată restantă",
+  "canceled": "anulat",
+  "trialing": "în probă",
+  "none": "fără abonament",
+  "paid": "achitat",
+  "open": "deschis",
+  "draft": "ciornă",
+  "unpaid": "neachitat",
+  "incomplete": "incomplet",
+  "incomplete_expired": "incomplet expirat",
+  "month": "lună",
+  "year": "an",
+  "Choose Plus or Pro.": "Alege Plus sau Pro.",
+  "This is already your current plan.": "Acesta este deja planul tău actual."
 });

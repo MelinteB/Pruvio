@@ -166,7 +166,7 @@ def test_core_subscription_workspace_exposes_separate_billing_and_admin_setup():
     account = (BACKEND / "frontend" / "src" / "Account.jsx").read_text(encoding="utf-8")
     assert "subscription-workspace.css" in source
     assert "tab==='plans'" in source and "tab==='billing'" in source and "tab==='credits'" in source
-    assert "/commerce/billing/checkout" in source
+    assert "/commerce/billing/" in source and "change-plan" in source and "checkout" in source
     assert "/commerce/billing/admin/readiness" in source
     assert "user?.is_admin&&" in source
     assert "safeStripeUrl" in source
@@ -352,3 +352,83 @@ def test_business_plan_editor_localization_and_interval(monkeypatch):
         assert result['name_ro']=='Start' and result['features_ro']==['Română']
         assert result['stripe_price_id'] is None
     engine.dispose()
+
+
+def test_core_bilingual_catalog_uses_stable_keys_and_preserves_old_price():
+    import importlib, pkgutil
+    import app.models
+    # Mirror production model registration before configuring SQLAlchemy relationships.
+    for module in pkgutil.iter_modules(app.models.__path__):
+        importlib.import_module('app.models.'+module.name)
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.pruvs_billing import PruvsPlanConfig
+    from app.react_app.plan_catalog import seed_staging_core_catalog, get_plan, update_plan
+    engine=create_engine('sqlite:///:memory:')
+    PruvsPlanConfig.__table__.create(engine)
+    with Session(engine) as db:
+        seed_staging_core_catalog(db)
+        row=db.get(PruvsPlanConfig,'plus')
+        row.stripe_price_id='price_existing'
+        db.commit()
+        before=get_plan(db,'plus')
+        assert before['features_ro'] and before['description_ro']
+        result=update_plan(db,'plus',{'version':before['version'],'name':'Plus','name_ro':'Plus personal',
+            'description':'English description','description_ro':'Descriere română','features':['Feature'],
+            'features_ro':['Beneficiu'],'ocr_allowance':17},1)
+        assert result['key']=='plus' and result['name_ro']=='Plus personal'
+        assert result['features_ro']==['Beneficiu'] and result['ocr_allowance']==17
+        assert result['stripe_price_id']=='price_existing'
+        result=update_plan(db,'plus',{'version':result['version'],'interval':'year','price':'199.90'},1)
+        assert result['interval']=='year' and result['stripe_price_id'] is None
+        seed_staging_core_catalog(db)
+        assert get_plan(db,'plus')['price_minor']==19990
+    engine.dispose()
+
+
+def test_core_paid_plan_change_only_from_matching_invoice_and_application():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.react_app.billing import _sync_paid
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    db=Mock()
+    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active')
+    member=SimpleNamespace(plan='plus',status='stripe_paid')
+    db.query.return_value.filter_by.return_value.first.return_value=row
+    db.get.side_effect=lambda model,key: row if model is PruvsStripeAccount else member if model is DemoSubscription else None
+    stripe=Mock()
+    sub={'id':'sub_core','customer':'cus_core','status':'active','latest_invoice':'in_change',
+         'items':{'data':[{'price':{'id':'price_pro'},'quantity':1,'current_period_end':2000000000}]}}
+    invoice={'id':'in_change','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
+    stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'business','pruvs_plan':'business'}}}
+    assert _sync_paid(db,sub,stripe,invoice) is None
+    assert row.plan=='plus'
+    stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'core','pruvs_plan':'business'}}}
+    assert _sync_paid(db,sub,stripe,{**invoice,'id':'in_old'}) is None
+    assert _sync_paid(db,sub,stripe,invoice)==7
+    assert row.plan=='business' and row.price_id=='price_pro' and member.plan=='business'
+
+
+def test_plan_change_portal_config_uses_supported_stripe_parameters():
+    for path in ('business/billing.py','app/react_app/billing.py'):
+        source=(BACKEND/path).read_text(encoding='utf-8')
+        start=source.index('def change_plan(')
+        end=source.index("raise HTTPException(502,'Stripe could not open the plan change confirmation.')",start)
+        handler=source[start:end]
+        assert "'payment_method_update':{'enabled':True}" in handler
+        assert "'restrictions'" not in handler
+        assert "'status':'open'" in handler
+        assert "'subscription_update_confirm'" in handler
+
+
+def test_invalid_core_offer_isolated_from_other_paid_plans(monkeypatch):
+    from app.react_app import staging_stripe_catalog as catalog
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    monkeypatch.setattr(catalog,'_core_blocked_prices',{('plus','price_stale')})
+    assert not catalog.core_offer_ready('plus','price_stale')
+    assert catalog.core_offer_ready('business','price_pro')
+    assert not catalog.core_offer_ready('plus',None)
+    assert catalog.core_offer_ready('plus','price_replacement')
+    catalog.mark_core_price_verified('plus','price_stale')
+    assert catalog.core_offer_ready('plus','price_stale')
