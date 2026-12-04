@@ -1,0 +1,133 @@
+"""Bind explicitly configured sandbox prices to the isolated staging catalogs.
+
+Never create Stripe products, reprice subscriptions, or overwrite custom plans.
+Checkout stays unavailable if key/account, schema, price or portal checks fail.
+"""
+import logging
+import os
+from datetime import datetime
+
+log = logging.getLogger('pruvs.staging.stripe')
+_state = {'core': False, 'business': False}
+
+
+def stage_mode():
+    return os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').strip().lower() == 'true'
+
+
+def ready(application):
+    return not stage_mode() or _state.get(application,False)
+
+
+def read(obj,key,default=None):
+    if obj is None:
+        return default
+    return obj.get(key,default) if hasattr(obj,'get') else getattr(obj,key,default)
+
+
+def verify_price(stripe, price_id, application, key, amount):
+    if not price_id.startswith('price_'):
+        raise ValueError('Missing configured Stripe price')
+    price=stripe.v1.prices.retrieve(price_id, {'expand':['product']})
+    product=read(price,'product')
+    recurring=read(price,'recurring')
+    metadata=read(product,'metadata',{})
+    if (read(price,'id')!=price_id or read(price,'livemode') is not False
+            or read(price,'active') is not True or read(price,'type')!='recurring'
+            or read(price,'currency')!='ron' or read(price,'unit_amount')!=amount
+            or read(price,'tax_behavior')!='inclusive'
+            or read(recurring,'interval')!='month' or read(recurring,'interval_count')!=1
+            or read(product,'active') is not True or read(product,'livemode') is not False
+            or read(metadata,'pruvs_app')!=application or read(metadata,'pruvs_plan')!=key):
+        raise ValueError('Stripe catalog verification failed')
+    return read(product,'id')
+
+
+def verify_portal(stripe, env_key):
+    config_id=os.getenv(env_key,'').strip()
+    if not config_id.startswith('bpc_'):
+        raise ValueError('Portal not configured')
+    config=stripe.v1.billing_portal.configurations.retrieve(config_id)
+    if read(config,'id')!=config_id or read(config,'livemode') is not False or read(config,'active') is not True:
+        raise ValueError('Sandbox portal verification failed')
+
+
+def bootstrap(core_db, business_db):
+    if not stage_mode():
+        return
+    _state.update(core=False,business=False)
+    if os.getenv('PRUVS_STRIPE_MODE','').strip().lower()!='test' or os.getenv('STRIPE_TAX_POLICY','')!='not_registered':
+        log.warning('Sandbox catalog sync skipped: explicit test mode and tax policy required')
+        return
+    from app.react_app.billing import stripe_sdk
+    from app.models.pruvs_billing import PruvsPlanConfig
+    from app.react_app.plan_catalog import DEFAULTS as CORE
+    from business.billing import DEFAULTS as BUSINESS, billing_schema_ready
+    from business.billing_models import BusinessBillingPlan
+    try:
+        # Restrict startup network wait and avoid automatic retries.
+        import stripe
+        stripe_sdk(require_enabled=False)  # validates local key prefix and mode
+        key=os.environ['STRIPE_SECRET_KEY']
+        http_client=stripe.RequestsClient(timeout=8)
+        client=stripe.StripeClient(key,stripe_version='2026-11-18.endive',max_network_retries=0,http_client=http_client)
+        if read(client.v1.balance.retrieve(),'livemode') is not False:
+            raise ValueError('Not a sandbox balance')
+    except Exception as exc:
+        log.warning('Sandbox catalog connection unavailable (%s); checkout disabled',type(exc).__name__)
+        return
+    try:
+        verify_portal(client,'STRIPE_PORTAL_CONFIG_ID')
+        rows=[]
+        for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
+            values=CORE[key]
+            row=core_db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
+            price_id=os.getenv(env,'').strip()
+            if (not row or row.currency!='ron' or row.interval!='month' or row.interval_count!=1
+                or row.price_minor!=values['price_minor'] or row.ocr_allowance!=values['ocr_allowance']
+                or row.expense_reports!=values['expense_reports'] or row.stripe_price_id not in (None,price_id)):
+                raise ValueError('Core plan does not match approved staging offer')
+            product_id=verify_price(client,price_id,'core',key,row.price_minor)
+            if row.stripe_product_id not in (None,product_id):
+                raise ValueError('Existing Core product must be reviewed')
+            rows.append((row,price_id,product_id))
+        for row,price_id,product_id in rows:
+            if row.stripe_price_id!=price_id or row.stripe_product_id!=product_id:
+                row.stripe_price_id=price_id
+                row.stripe_product_id=product_id
+                row.version=(row.version or 0)+1
+                row.updated_at=datetime.utcnow()
+        core_db.commit()
+        _state['core']=True
+        log.warning('Sandbox Core catalog verified: 2 paid plans attached')
+    except Exception as exc:
+        core_db.rollback()
+        log.warning('Sandbox Core catalog blocked (%s); checkout disabled',type(exc).__name__)
+    try:
+        if not billing_schema_ready(business_db):
+            raise ValueError('Business billing schema unavailable')
+        if not os.getenv('STRIPE_BUSINESS_WEBHOOK_SECRET','').startswith('whsec_'):
+            raise ValueError('Business webhook not configured')
+        verify_portal(client,'STRIPE_BUSINESS_PORTAL_CONFIG_ID')
+        rows=[]
+        for key,env in [('starter','STRIPE_BUSINESS_STARTER_PRICE_ID'),('growth','STRIPE_BUSINESS_GROWTH_PRICE_ID'),('enterprise','STRIPE_BUSINESS_ENTERPRISE_PRICE_ID')]:
+            values=BUSINESS[key]
+            price_id=os.getenv(env,'').strip()
+            row=business_db.query(BusinessBillingPlan).filter_by(key=key).with_for_update().first()
+            if row is not None and (row.currency!='ron' or row.stripe_price_id not in (None,price_id)
+                    or any(getattr(row,k)!=values[k] for k in ('price_minor','locations','staff','programs','ai_credits'))):
+                raise ValueError('Existing Business plan does not match staging offer')
+            verify_price(client,price_id,'business',key,values['price_minor'])
+            rows.append((key,row,price_id,values))
+        for key,row,price_id,values in rows:
+            if row is None:
+                business_db.add(BusinessBillingPlan(key=key,currency='ron',stripe_price_id=price_id,version=1,**values))
+            elif row.stripe_price_id!=price_id:
+                row.stripe_price_id=price_id
+                row.version=(row.version or 0)+1
+        business_db.commit()
+        _state['business']=True
+        log.warning('Sandbox Business catalog verified: 3 paid plans attached')
+    except Exception as exc:
+        business_db.rollback()
+        log.warning('Sandbox Business catalog blocked (%s); checkout disabled',type(exc).__name__)
