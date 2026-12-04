@@ -18,6 +18,7 @@ from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
     PruvsStripeCheckout, PruvsStripeEvent, PruvsInvoiceEmail)
 from app.react_app.auth import current, admin
 from app.react_app.stripe_tax_policy import catalog_tax_policy
+from app.react_app.subscription_schedule import lower_tier, schedule_downgrade, pending_downgrade, cancel_downgrade
 from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready
 from app.react_app.plan_catalog import PLAN_NAMES, get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
 
@@ -87,6 +88,7 @@ def billing_snapshot(db, uid):
     row = db.get(PruvsStripeAccount, uid)
     current_price=None
     pending_change=None
+    scheduled_downgrade=None
     if row and row.subscription_id and row.customer_id and enabled():
         try:
             api=stripe_sdk(require_enabled=False)
@@ -97,11 +99,12 @@ def billing_snapshot(db, uid):
                                'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
             sub=api.v1.subscriptions.retrieve(row.subscription_id)
             pending_change=bool(read(sub,'schedule') or read(sub,'pending_update'))
+            scheduled_downgrade=pending_downgrade(api,sub,'core')
         except Exception:
             pass
     return {
         'current_price_id': row.price_id if row else None,
-        'current_price':current_price,'pending_change':pending_change,
+        'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade,
         'payment_available': enabled() and stage_catalog_ready('core') and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(os.getenv('STRIPE_WEBHOOK_SECRET')),
         'mode': os.getenv('PRUVS_STRIPE_MODE', 'test'),
         'status': row.status if row else 'none',
@@ -206,6 +209,8 @@ def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
         open_invoices=stripe.v1.invoices.list({'subscription':row.subscription_id,'status':'open','limit':1})
         if read(open_invoices,'data',[]):
             raise HTTPException(409,'Resolve the open invoice before changing plans.')
+        if lower_tier('core',row.plan,key):
+            return schedule_downgrade(stripe,sub,offer,'core',row.current_period_end,body.get('confirm_downgrade'))
         config=stripe.v1.billing_portal.configurations.create({
             'name':'Pruvs Core change '+key,
             'default_return_url':base_url()+'/account?stripe=changed#membership',
@@ -240,6 +245,19 @@ def subscribed(identity, db):
     return row
 
 
+@router.post('/cancel-downgrade')
+def cancel_scheduled_downgrade(identity=Depends(current),db=Depends(get_db)):
+    stripe=stripe_sdk()
+    row=subscribed(identity,db)
+    try:
+        sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
+        if identifier(read(sub,'customer'))!=row.customer_id or identifier(sub)!=row.subscription_id or read(sub,'livemode') is not False:
+            raise HTTPException(409,'Subscription ownership could not be verified.')
+        return cancel_downgrade(stripe,sub,'core')
+    except HTTPException:raise
+    except Exception:raise HTTPException(502,'Unable to cancel the scheduled downgrade. Refresh billing.')
+
+
 @router.post('/cancel')
 def cancel(identity=Depends(current), db=Depends(get_db)):
     stripe = stripe_sdk()
@@ -247,7 +265,12 @@ def cancel(identity=Depends(current), db=Depends(get_db)):
     if row.cancel_at_period_end:
         return {'ok': True, 'cancel_at_period_end': True}
     try:
+        current_sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
+        if read(current_sub,'schedule'):
+            raise HTTPException(409,'Cancel the scheduled downgrade before switching to Free.')
         subscription = stripe.v1.subscriptions.update(row.subscription_id, {'cancel_at_period_end': True})
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(502, 'Unable to schedule cancellation. Try again.')
     row.cancel_at_period_end = bool(read(subscription, 'cancel_at_period_end'))
