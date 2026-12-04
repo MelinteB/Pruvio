@@ -51,7 +51,7 @@ export default function Membership(){
     try{await action();}catch(e){setError(t(e.message||'Could not complete the request.'));}finally{setSaving(false);}
   }
   function refresh(){return run(async()=>{await refreshMembership?.();setNotice(t('Subscription status refreshed.'));});}
-  function startCheckout(key){return run(async()=>{const r=await send('/commerce/billing/'+(isPaying?'change-plan':'checkout'),{plan:key,language});redirectToStripe(r.checkout_url||r.url);});}
+  function startCheckout(key){const downgrade=isPaying&&plan==='business'&&key==='plus';if(downgrade&&!window.confirm(t('Schedule downgrade at the end of the paid period?')+' '+dateLabel(billing.period_end)+' · '+displayName(key)+' · '+(plans[key]?.price_display||'')+' / '+(plans[key]?.interval_count>1?plans[key].interval_count+' ':'')+t(plans[key]?.interval||'month')))return;return run(async()=>{const r=await send('/commerce/billing/'+(isPaying?'change-plan':'checkout'),{plan:key,language,confirm_downgrade:downgrade});if(r.scheduled){await refreshMembership?.();setNotice(t('Downgrade scheduled for the end of the paid period.'));return;}redirectToStripe(r.checkout_url||r.url);});}
   function billingAction(path,confirmMessage){
     if(confirmMessage&&!window.confirm(confirmMessage))return;
     return run(async()=>{
@@ -87,6 +87,7 @@ export default function Membership(){
     {stripeResult==='success'&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
     {stripeResult==='changed'&&<Message>{t('Plan change submitted. Refresh to check the verified subscription.')}</Message>}
     {stripeResult==='cancelled'&&<Message>{t('Checkout was cancelled. No plan change was made.')}</Message>}
+    {billing.scheduled_downgrade&&<section className="psub-section"><strong>{t('Scheduled downgrade')}: {displayName(billing.scheduled_downgrade.plan)} · {dateLabel(billing.scheduled_downgrade.effective_at)}</strong><p>{t('Your current plan remains active until the paid period ends.')}</p><button className="secondary" disabled={saving} onClick={()=>{if(window.confirm(t('Cancel the scheduled downgrade?')))run(async()=>{await send('/commerce/billing/cancel-downgrade',{});await refreshMembership?.();setNotice(t('Scheduled downgrade cancelled.'));})}}>{t('Cancel scheduled downgrade')}</button></section>}
     {tab==='plans'&&<>
       <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{membership?.month||'—'} · UTC</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
         <div className="psub-meters"><Meter title={t('AI receipt scans')} value={membership?.usage?.ocr} unit={t('scan')}/><Meter title={t('Expense reports')} value={membership?.usage?.expense_report} unit={t('report')}/></div>
@@ -97,7 +98,7 @@ export default function Membership(){
       <div className="psub-plans">{ORDER.map(key=>{
         const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||(isPaying&&billing.current_price_id===item?.stripe_price_id));
         const changeAllowed=isPaying&&billing.status==='active'&&!billing.pending_change&&!billing.cancel_at_period_end&&billing.mode==='test';
-        const disabled=saving||active||(!paid?(!isPaying||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
+        const disabled=saving||active||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
         const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?t('Resolve the existing subscription change or cancellation first.'):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
           <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
@@ -105,7 +106,7 @@ export default function Membership(){
           <p className="psub-muted">{(language==='ro'?item?.description_ro:item?.description)||t('Plan description not configured for this language.')}</p>
           <div className="psub-quota-grid"><div className="psub-quota"><ScanLine size={17}/><strong>{item?.ocr_allowance??'—'}</strong><small>{t('Receipts / month')}</small></div><div className="psub-quota"><FileText size={17}/><strong>{item?.expense_reports??'—'}</strong><small>{t('Reports / month')}</small></div></div>
           <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
-          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
+          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?t('Schedule downgrade'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
             {reason&&<small className="psub-muted">{reason}</small>}
             {paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)&&<button type="button" className="secondary psub-secondary-action" disabled={saving||membership?.upgrade_request?.plan===key} onClick={()=>requestPlan(key)}>{membership?.upgrade_request?.plan===key?t('Upgrade request pending'):t('Request admin upgrade')}</button>}
           </div>
