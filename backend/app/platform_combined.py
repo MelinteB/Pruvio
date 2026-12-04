@@ -116,6 +116,11 @@ async def lifespan(_app: FastAPI):
     from app.react_app.plan_catalog import seed_staging_core_catalog
     with SessionLocal() as db:
         seed_staging_core_catalog(db)
+    # Verify the sandbox price mappings before enabling either checkout.
+    from app.react_app.staging_stripe_catalog import bootstrap
+    from business.db import SessionLocal as BusinessSession
+    with SessionLocal() as core_session, BusinessSession()() as merchant_session:
+        bootstrap(core_session, merchant_session)
     async with core_app.router.lifespan_context(core_app):
         yield
 
