@@ -479,3 +479,33 @@ def test_downgrade_preserves_paid_phase_until_renewal_and_is_cancellable(monkeyp
         stripe.v1.subscriptions.update.assert_not_called()
         assert cancel_downgrade(stripe,{**sub,'schedule':'sub_sched_test'},app)=={'cancelled':True}
         api.release.assert_called_once_with('sub_sched_test',{})
+
+
+def test_core_portal_recovery_selects_only_dedicated_sandbox_config(monkeypatch):
+    from unittest.mock import Mock
+    from app.react_app.staging_stripe_catalog import resolve_core_portal
+    import pytest
+    stripe=Mock()
+    api=stripe.v1.billing_portal.configurations
+    core={'id':'bpc_core','name':'Pruvs staging billing portal','livemode':False,'active':True,
+          'default_return_url':'https://pruvs-core-staging.onrender.com/account',
+          'features':{'subscription_update':{'enabled':False},
+                      'payment_method_update':{'enabled':True},
+                      'subscription_cancel':{'mode':'at_period_end'}}}
+    business={**core,'id':'bpc_business','name':'Pruvs Business staging billing portal',
+              'default_return_url':'https://pruvs-core-staging.onrender.com/business/'}
+    monkeypatch.setenv('STRIPE_PORTAL_CONFIG_ID','bpc_business')
+    api.retrieve.return_value=business
+    api.list.return_value={'data':[business,core],'has_more':False}
+    assert resolve_core_portal(stripe)=='bpc_core'
+    monkeypatch.delenv('STRIPE_PORTAL_CONFIG_ID')
+    assert resolve_core_portal(stripe)=='bpc_core'
+    api.list.return_value={'data':[business,{**core,'livemode':True}],'has_more':False}
+    with pytest.raises(ValueError):
+        resolve_core_portal(stripe)
+    api.list.return_value={'data':[core,{**core,'id':'bpc_duplicate'}],'has_more':False}
+    with pytest.raises(ValueError):
+        resolve_core_portal(stripe)
+    monkeypatch.setenv('STRIPE_PORTAL_CONFIG_ID','bpc_core')
+    api.retrieve.return_value=core
+    assert resolve_core_portal(stripe)=='bpc_core'
