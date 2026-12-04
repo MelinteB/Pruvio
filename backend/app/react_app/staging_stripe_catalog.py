@@ -10,6 +10,16 @@ from datetime import datetime
 log = logging.getLogger('pruvs.staging.stripe')
 _state = {'core': False, 'business': False}
 _core_blocked_prices = set()
+_core_portal_id = None
+_core_diagnostic = 'not_checked'
+
+
+def core_diagnostic():
+    return _core_diagnostic
+
+
+def core_portal_id():
+    return _core_portal_id
 
 
 def core_offer_ready(key, price_id):
@@ -61,9 +71,44 @@ def verify_portal(stripe, env_key):
         raise ValueError('Sandbox portal verification failed')
 
 
+def resolve_core_portal(stripe):
+    """Recover only the existing, uniquely identified Core sandbox portal."""
+    from urllib.parse import urlparse
+    expected_host='pruvs-core-staging.onrender.com'
+    def valid(config):
+        url=urlparse(read(config,'default_return_url') or '')
+        features=read(config,'features',{})
+        return (read(config,'livemode') is False and read(config,'active') is True
+                and url.scheme=='https' and url.hostname==expected_host
+                and url.path.rstrip('/')=='/account'
+                and read(read(features,'subscription_update',{}),'enabled') is False
+                and read(read(features,'payment_method_update',{}),'enabled') is True
+                and read(read(features,'subscription_cancel',{}),'mode')=='at_period_end')
+    configured=os.getenv('STRIPE_PORTAL_CONFIG_ID','').strip()
+    if configured.startswith('bpc_'):
+        try:
+            candidate=stripe.v1.billing_portal.configurations.retrieve(configured)
+            if read(candidate,'id')==configured and valid(candidate):
+                return configured
+        except Exception:
+            pass
+    # Never use the default portal or the Business portal by accident.
+    # This lookup does not create or update any Stripe resource.
+    page=stripe.v1.billing_portal.configurations.list({'active':True,'limit':100})
+    candidates=[read(p,'id') for p in (read(page,'data',[]) or [])
+                if read(p,'name')=='Pruvs staging billing portal' and valid(p)]
+    if read(page,'has_more') or len(candidates)!=1 or not candidates[0]:
+        raise ValueError('Core portal not uniquely verified')
+    log.warning('Sandbox Core recovered the verified dedicated portal; check STRIPE_PORTAL_CONFIG_ID in the environment group')
+    return candidates[0]
+
+
 def bootstrap(core_db, business_db):
+    global _core_portal_id, _core_diagnostic
     if not stage_mode():
         return
+    _core_portal_id=None
+    _core_diagnostic='configuration_pending'
     _state.update(core=False,business=False)
     _core_blocked_prices.clear()
     if os.getenv('PRUVS_STRIPE_MODE','').strip().lower()!='test' or os.getenv('STRIPE_TAX_POLICY','')!='not_registered':
@@ -84,10 +129,13 @@ def bootstrap(core_db, business_db):
         if read(client.v1.balance.retrieve(),'livemode') is not False:
             raise ValueError('Not a sandbox balance')
     except Exception as exc:
+        _core_diagnostic='sandbox_connection_failed'
         log.warning('Sandbox catalog connection unavailable (%s); checkout disabled',type(exc).__name__)
         return
     try:
-        verify_portal(client,'STRIPE_PORTAL_CONFIG_ID')
+        _core_diagnostic='portal_verification_failed'
+        _core_portal_id=resolve_core_portal(client)
+        _core_diagnostic='price_verification_pending'
         rows=[]
         for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
             row=core_db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
@@ -122,10 +170,11 @@ def bootstrap(core_db, business_db):
                 row.updated_at=datetime.utcnow()
         core_db.commit()
         _state['core']=True
+        _core_diagnostic='ready' if len(rows)==2 else 'some_prices_unavailable'
         log.warning('Sandbox Core catalog verified: %s paid plans attached',len(rows))
     except Exception as exc:
         core_db.rollback()
-        log.warning('Sandbox Core catalog blocked (%s); checkout disabled',type(exc).__name__)
+        log.warning('Sandbox Core catalog blocked: %s (%s); checkout disabled',_core_diagnostic,type(exc).__name__)
     try:
         if not billing_schema_ready(business_db):
             raise ValueError('Business billing schema unavailable')
