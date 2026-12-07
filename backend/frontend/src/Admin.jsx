@@ -172,7 +172,8 @@ function StripeFinanceSummary(){
 function InvoiceEmailQueue(){
   const {data,reload,error}=useLoad(()=>request('/commerce/billing/admin/invoice-emails'),[]);
   const [busy,setBusy]=useState(false),[note,setNote]=useState('');
-  const [preview,setPreview]=useState(null);
+  const [preview,setPreview]=useState(null),[matching,setMatching]=useState(null);
+  async function match(row){setBusy(true);setNote('');try{setMatching(await request('/commerce/billing/admin/invoices/'+encodeURIComponent(row.invoice_id)+'/reconcile'));}catch(e){setNote(t(e.message))}finally{setBusy(false)}}
   async function showPreview(row){setBusy(true);setNote('');try{setPreview(await request('/commerce/billing/admin/invoices/'+encodeURIComponent(row.invoice_id)+'/fiscal-preview'));}catch(e){setNote(e.message)}finally{setBusy(false)}}
   async function retry(row){setBusy(true);setNote('');try{
     const result=await send('/commerce/billing/admin/invoice-emails/'+encodeURIComponent(row.invoice_id)+'/retry',{});
@@ -183,8 +184,9 @@ function InvoiceEmailQueue(){
     {error&&<Message error={error}/>}{note&&<Message>{note}</Message>}
     <button className="secondary" disabled={busy} onClick={reload}>{t("Refresh delivery status")}</button>
     {!data?.length?<p>{t("No invoice email records.")}</p>:<ul>{data.map(r=><li key={r.invoice_id}>{r.invoice_id} {t("· User #")}{r.user_id} · {r.state} {t("· Attempts")} {r.attempts}
-      <button disabled={busy} onClick={()=>showPreview(r)}>Fiscal data preview</button>{r.error&&<small>{r.error}</small>}{r.state!=='sent'&&<button disabled={busy||r.attempts>=5} onClick={()=>retry(r)}>{t("Retry email")}</button>}</li>)}</ul>}
-    {preview&&<div className="panel"><h3>Non-fiscal sandbox preview</h3><p>Stripe invoice: {preview.stripe_invoice_id}</p><p>Total: {(preview.total_minor/100).toFixed(2)} {preview.currency?.toUpperCase()}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>}
+      <button disabled={busy} onClick={()=>match(r)}>{t('Match Stripe')}</button><button disabled={busy} onClick={()=>showPreview(r)}>{t('Fiscal data preview')}</button>{r.error&&<small>{r.error}</small>}{r.state!=='sent'&&<button disabled={busy||r.attempts>=5} onClick={()=>retry(r)}>{t("Retry email")}</button>}</li>)}</ul>}
+    {matching&&<section className="panel"><h3>{t('Matching status')}: {t(matching.status)}</h3><p>{matching.invoice_id}</p><p>{t('Invoice total')}: {matching.invoice_total_minor==null?'—':(matching.invoice_total_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Cash paid')}: {matching.cash_paid_minor==null?'—':(matching.cash_paid_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Customer credit applied')}: {matching.customer_credit_applied_minor==null?'—':(matching.customer_credit_applied_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Customer credit issued')}: {matching.customer_credit_issued_minor==null?'—':(matching.customer_credit_issued_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Stripe fee')}: {matching.stripe_fee_minor==null?'—':(matching.stripe_fee_minor/100).toFixed(2)+' '+((matching.settlement_currency||matching.currency)||'').toUpperCase()}</p><p>{t('Stripe net')}: {matching.stripe_net_minor==null?'—':(matching.stripe_net_minor/100).toFixed(2)+' '+((matching.settlement_currency||matching.currency)||'').toUpperCase()}</p><p>{t('Stripe matching is not bank or fiscal reconciliation.')}</p><button type="button" onClick={()=>setMatching(null)}>{t('Close reconciliation')}</button></section>}
+      {preview&&<div className="panel"><h3>Non-fiscal sandbox preview</h3><p>Stripe invoice: {preview.stripe_invoice_id}</p><p>Total: {(preview.total_minor/100).toFixed(2)} {preview.currency?.toUpperCase()}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>}
   </details>;
 }
 
