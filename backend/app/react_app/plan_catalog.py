@@ -159,6 +159,11 @@ def update_plan(db, key, body, admin_id):
     localized={'name':local_text('name',60),'name_ro':local_text('name_ro',60),
                'description_ro':local_text('description_ro',400) if 'description_ro' in body else previous['description_ro'],
                'features':features,'features_ro':features_ro}
+    from app.react_app.staging_stripe_catalog import stage_mode
+    prior_content=json.loads(existing.features_json or '[]')
+    # Explicit admin edits from this release onward supersede the legacy migration.
+    if stage_mode() or (isinstance(prior_content,dict) and prior_content.get('ron_catalog_20261207')):
+        localized['ron_catalog_20261207']=True
     existing.features_json = json.dumps(localized,ensure_ascii=False)
     existing.updated_at = datetime.utcnow()
     existing.updated_by = admin_id
@@ -199,6 +204,68 @@ def seed_staging_core_catalog(db):
         row.version = (row.version or 0) + 1
         row.updated_at = datetime.utcnow()
     db.commit()
+
+
+
+def migrate_verified_legacy_core_catalog(db, stripe):
+    """One-time, staging-only conversion of the exact old EUR offers.
+
+    The approved RON amounts must match both real sandbox prices before any
+    write. Never reprice Stripe subscriptions or overwrite post-migration
+    administrator edits. Existing local subscriptions block the migration.
+    """
+    import os
+    import logging
+    from app.react_app.staging_stripe_catalog import stage_mode, verify_price, read
+    from app.models.pruvs_billing import PruvsStripeAccount, PruvsStripeCheckout
+    if not stage_mode() or os.getenv('PRUVS_STRIPE_MODE','').lower()!='test' or os.getenv('STRIPE_TAX_POLICY')!='not_registered':
+        return []
+    if read(stripe.v1.balance.retrieve(),'livemode') is not False:
+        raise ValueError('Legacy catalog conversion requires sandbox')
+    legacy={'free':0,'plus':299,'business':599}
+    rows=db.query(PruvsPlanConfig).order_by(PruvsPlanConfig.key).with_for_update().all()
+    eligible=[]
+    for row in rows:
+        if row.key not in legacy:
+            continue
+        raw=json.loads(row.features_json or '[]')
+        if isinstance(raw,dict) and raw.get('ron_catalog_20261207'):
+            continue
+        if row.currency=='eur' and row.price_minor==legacy[row.key] and row.interval=='month' and row.interval_count==1:
+            eligible.append(row)
+    if not eligible:
+        return []
+    if db.query(PruvsStripeAccount).filter(PruvsStripeAccount.subscription_id.isnot(None)).first():
+        logging.getLogger('pruvs.staging.stripe').warning('Legacy Core catalog conversion skipped: existing linked Stripe subscription requires admin review')
+        return []
+    mappings={}
+    for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
+        price_id=os.getenv(env,'').strip()
+        product=verify_price(stripe,price_id,'core',key,DEFAULTS[key]['price_minor'],'month',1,'ron')
+        mappings[key]=(price_id,product)
+    changed=[]
+    for row in eligible:
+        if row.stripe_price_id and db.query(PruvsStripeCheckout).filter_by(price_id=row.stripe_price_id).first():
+            logging.getLogger('pruvs.staging.stripe').warning('Legacy Core %s conversion skipped: historic checkout requires review',row.key)
+            continue
+        values=DEFAULTS[row.key]
+        content=localized_content(row,row.key)
+        content['description_ro']=RO_DESCRIPTIONS[row.key]
+        content['ron_catalog_20261207']=True
+        row.price_minor=values['price_minor']
+        row.currency='ron'
+        row.ocr_allowance=values['ocr_allowance']
+        row.expense_reports=values['expense_reports']
+        row.description=values['description']
+        row.features_json=json.dumps(content,ensure_ascii=False)
+        row.stripe_price_id,row.stripe_product_id=mappings.get(row.key,(None,None))
+        row.version=(row.version or 0)+1
+        row.updated_at=datetime.utcnow()
+        changed.append(row.key)
+    db.commit()
+    if changed:
+        logging.getLogger('pruvs.staging.stripe').warning('Approved legacy Core EUR catalog migrated to RON: %s',','.join(changed))
+    return changed
 
 
 def credit_costs(db):
