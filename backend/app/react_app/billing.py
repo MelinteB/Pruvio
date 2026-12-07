@@ -747,6 +747,23 @@ def send_invoice_notice(invoice_id):
         return True
 
 
+@router.get('/admin/invoices/{invoice_id}/reconcile')
+def reconcile_invoice(invoice_id:str,identity=Depends(admin),db=Depends(get_db)):
+    from app.react_app.invoice_reconciliation import match_invoice
+    notice=db.get(PruvsInvoiceEmail,invoice_id)
+    account=db.get(PruvsStripeAccount,notice.user_id) if notice else None
+    if not notice or not account or not account.customer_id:
+        raise HTTPException(404,'Recorded Stripe invoice not found.')
+    try:
+        stripe=stripe_sdk(require_enabled=False)
+        invoice=stripe.v1.invoices.retrieve(invoice_id)
+        if identifier(invoice)!=invoice_id or identifier(read(invoice,'customer'))!=account.customer_id:
+            raise ValueError('Invoice ownership mismatch')
+        return match_invoice(stripe,invoice,read(invoice,'currency'))
+    except Exception:
+        raise HTTPException(409,'Stripe invoice allocations are not yet fully matchable. Retry or review the payment.')
+
+
 @router.get('/admin/invoices/{invoice_id}/fiscal-preview')
 def admin_fiscal_preview(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
     from app.react_app.fiscal_preview import fiscal_preview
