@@ -746,13 +746,17 @@ def reconcile(invoice_id:str,staff=Depends(operator),db:Session=Depends(get_db))
 @router.get('/v1/platform/billing/invoices/{invoice_id}/fiscal-preview')
 def admin_fiscal_preview(invoice_id:str, staff=Depends(operator),db:Session=Depends(get_db)):
     from app.react_app.fiscal_preview import fiscal_preview
-    if not billing_schema_ready(db) or not db.get(Invoice,invoice_id):
+    row=db.get(Invoice,invoice_id) if billing_schema_ready(db) else None
+    account=db.get(Account,row.merchant_id) if row else None
+    if not row or not account or not account.customer_id:
         raise HTTPException(404,'No recorded Business invoice.')
     stripe=client(require_enabled=False)
     try:
         invoice=stripe.v1.invoices.retrieve(invoice_id)
     except Exception:
         raise HTTPException(502,'Stripe invoice could not be retrieved.')
+    if ident(invoice)!=invoice_id or ident(read(invoice,'customer'))!=account.customer_id or subscription_id(invoice)!=row.subscription_id:
+        raise HTTPException(409,'Invoice ownership could not be verified.')
     return fiscal_preview(invoice,'business')
 
 
