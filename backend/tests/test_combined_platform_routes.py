@@ -536,3 +536,56 @@ def test_stripe_sdk_metadata_conversion():
     assert metadata_dict(StripeObject.construct_from({},None))=={}
     assert metadata_dict(StripeObject.construct_from({'preserve':'yes'},None))=={'preserve':'yes'}
     assert metadata_dict(None)=={}
+
+
+def test_legacy_core_eur_catalog_repairs_only_verified_sandbox_offers(monkeypatch):
+    from unittest.mock import Mock
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.pruvs_billing import PruvsPlanConfig, PruvsStripeAccount, PruvsStripeCheckout
+    from app.react_app.plan_catalog import migrate_verified_legacy_core_catalog, get_plan, update_plan
+    import pytest
+    monkeypatch.setenv('PRUVS_PLATFORM_COMBINED_STAGING','true')
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setenv('STRIPE_TAX_POLICY','not_registered')
+    monkeypatch.setenv('STRIPE_CORE_PLUS_PRICE_ID','price_plus')
+    monkeypatch.setenv('STRIPE_CORE_PRO_PRICE_ID','price_pro')
+    engine=create_engine('sqlite:///:memory:')
+    for model in (PruvsPlanConfig,PruvsStripeAccount,PruvsStripeCheckout):
+        model.__table__.create(engine)
+    api=Mock()
+    api.v1.balance.retrieve.return_value={'livemode':False}
+    prices={}
+    for key,pid,amount in [('plus','price_plus',1999),('business','price_pro',3999)]:
+        prices[pid]={'id':pid,'livemode':False,'active':True,'type':'recurring','currency':'ron',
+            'unit_amount':amount,'tax_behavior':'inclusive','recurring':{'interval':'month','interval_count':1},
+            'product':{'id':'prod_'+key,'active':True,'livemode':False,
+                'metadata':{'pruvs_app':'core','pruvs_plan':key}}}
+    api.v1.prices.retrieve.side_effect=lambda pid,*args: prices[pid]
+    with Session(engine) as db:
+        db.add_all([PruvsPlanConfig(key='free',price_minor=0,currency='eur',ocr_allowance=3,expense_reports=1),
+                    PruvsPlanConfig(key='plus',price_minor=299,currency='eur',ocr_allowance=50,expense_reports=10,updated_by=7),
+                    PruvsPlanConfig(key='business',price_minor=599,currency='eur',ocr_allowance=75,expense_reports=25)])
+        db.commit()
+        db.add(PruvsStripeAccount(user_id=99,subscription_id='sub_existing'))
+        db.commit()
+        assert migrate_verified_legacy_core_catalog(db,api)==[]
+        db.delete(db.get(PruvsStripeAccount,99))
+        db.commit()
+        prices['price_pro']['unit_amount']=4000
+        with pytest.raises(ValueError):
+            migrate_verified_legacy_core_catalog(db,api)
+        db.rollback()
+        assert get_plan(db,'plus')['currency']=='eur'
+        prices['price_pro']['unit_amount']=3999
+        assert set(migrate_verified_legacy_core_catalog(db,api))=={'free','plus','business'}
+        plus=get_plan(db,'plus')
+        assert (plus['currency'],plus['price_minor'],plus['ocr_allowance'],plus['expense_reports'],plus['stripe_price_id'])==('ron',1999,15,10,'price_plus')
+        pro=get_plan(db,'business')
+        assert (pro['currency'],pro['price_minor'],pro['ocr_allowance'],pro['expense_reports'],pro['stripe_price_id'])==('ron',3999,45,25,'price_pro')
+        assert get_plan(db,'free')['ocr_allowance']==2
+        assert migrate_verified_legacy_core_catalog(db,api)==[]
+        update_plan(db,'plus',{'version':plus['version'],'price':'2.99','currency':'eur'},7)
+        assert migrate_verified_legacy_core_catalog(db,api)==[]
+        assert get_plan(db,'plus')['currency']=='eur'
+    engine.dispose()
