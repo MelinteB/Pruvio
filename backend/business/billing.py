@@ -718,45 +718,30 @@ def finance(staff=Depends(operator),db:Session=Depends(get_db)):
 
 @router.post('/v1/platform/billing/invoices/{invoice_id}/reconcile', dependencies=[Depends(require_billing_schema)])
 def reconcile(invoice_id:str,staff=Depends(operator),db:Session=Depends(get_db)):
-    """Match Stripe invoice payments to actual charge balance transactions, not bank deposits."""
+    """Match recorded Stripe cash and customer-credit allocations, not bank deposits."""
+    from app.react_app.invoice_reconciliation import match_invoice
     row=db.scalar(select(Invoice).where(Invoice.invoice_id == invoice_id).with_for_update())
     if not row:
         raise HTTPException(404,'Invoice not found.')
     stripe=client(require_enabled=False)
     try:
-        payments=stripe.v1.invoice_payments.list({'invoice':invoice_id,'status':'paid','limit':100})
-        if read(payments,'has_more'):
-            raise ValueError('Pagination required')
-        ids=set();currencies=set();fee=net=allocated=0
-        for item in records(payments):
-            payment=read(item,'payment')
-            pi=ident(read(payment,'payment_intent'))
-            amount=int(read(item,'amount_paid',0))
-            if read(payment,'type')!='payment_intent' or not pi or amount<=0:
-                raise ValueError('Non-Stripe charge payment')
-            intent=stripe.v1.payment_intents.retrieve(pi)
-            charge_id=ident(read(intent,'latest_charge'))
-            charge=stripe.v1.charges.retrieve(charge_id)
-            if read(charge,'refunded') or int(read(charge,'amount_refunded',0))>0 or read(charge,'disputed'):
-                row.reconciliation_status='risk_review';db.commit();return invoice_json(row)
-            if read(charge,'currency')!=row.currency or read(charge,'amount_captured')!=amount or read(charge,'paid') is not True:
-                raise ValueError('Partial allocation or currency mismatch')
-            tid=ident(read(charge,'balance_transaction'))
-            if not tid or tid in ids:
-                raise ValueError('Missing or duplicate balance transaction')
-            txn=stripe.v1.balance_transactions.retrieve(tid)
-            ids.add(tid);currencies.add(read(txn,'currency'))
-            fee+=int(read(txn,'fee'));net+=int(read(txn,'net'));allocated+=amount
-        if not ids or len(currencies)!=1 or allocated!=row.amount_paid:
-            raise ValueError('Payment totals incomplete')
-        row.stripe_balance_ids_json=json.dumps(sorted(ids));row.settlement_currency=currencies.pop()
-        row.stripe_fee_minor,row.stripe_net_minor=fee,net
-        row.reconciliation_status='stripe_matched'
+        account=db.get(Account,row.merchant_id)
+        invoice=stripe.v1.invoices.retrieve(invoice_id)
+        if (not account or ident(invoice)!=invoice_id or ident(read(invoice,'customer'))!=account.customer_id
+            or subscription_id(invoice)!=row.subscription_id or read(invoice,'amount_paid')!=row.amount_paid):
+            raise ValueError('Invoice ownership or recorded amount mismatch')
+        result=match_invoice(stripe,invoice,row.currency)
+        row.reconciliation_status=result['status']
+        row.stripe_balance_ids_json=json.dumps(result['balance_transaction_ids'])
+        row.settlement_currency=result['settlement_currency']
+        row.stripe_fee_minor=result['stripe_fee_minor']
+        row.stripe_net_minor=result['stripe_net_minor']
         db.commit()
     except Exception:
         db.rollback()
-        raise HTTPException(409,'Stripe fees are not yet fully matchable. Retry or review the payment.')
-    return invoice_json(row)
+        raise HTTPException(409,'Stripe invoice allocations are not yet fully matchable. Retry or review the payment.')
+    return {**invoice_json(row),'reconciliation':result}
+
 
 @router.get('/v1/platform/billing/invoices/{invoice_id}/fiscal-preview')
 def admin_fiscal_preview(invoice_id:str, staff=Depends(operator),db:Session=Depends(get_db)):
