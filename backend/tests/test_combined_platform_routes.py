@@ -589,3 +589,42 @@ def test_legacy_core_eur_catalog_repairs_only_verified_sandbox_offers(monkeypatc
         assert migrate_verified_legacy_core_catalog(db,api)==[]
         assert get_plan(db,'plus')['currency']=='eur'
     engine.dispose()
+
+
+def test_invoice_reconciliation_distinguishes_credit_from_cash():
+    from unittest.mock import Mock
+    from stripe import StripeObject
+    from app.react_app.invoice_reconciliation import match_invoice
+    import pytest
+    stripe=Mock()
+    def invoice(total,paid,start,end):
+        return StripeObject.construct_from({'id':'in_test','customer':'cus_test','livemode':False,
+            'status':'paid','currency':'ron','total':total,'amount_paid':paid,'amount_due':paid,
+            'amount_remaining':0,'starting_balance':start,'ending_balance':end,
+            'pre_payment_credit_notes_amount':0,'post_payment_credit_notes_amount':0},None)
+    result=match_invoice(stripe,invoice(24927,0,-24971,-44),'ron')
+    assert result['status']=='credit_applied' and result['customer_credit_applied_minor']==24927
+    assert result['cash_paid_minor']==result['stripe_fee_minor']==result['stripe_net_minor']==0
+    assert not result['bank_reconciled'] and not result['fiscal_issued']
+    stripe.v1.invoice_payments.list.assert_not_called()
+    result=match_invoice(stripe,invoice(-14962,0,-24967,-39929),'ron')
+    assert result['status']=='credit_issued' and result['customer_credit_issued_minor']==14962
+    assert match_invoice(stripe,invoice(0,0,0,0),'ron')['status']=='zero_due'
+    with pytest.raises(ValueError):
+        match_invoice(stripe,invoice(24927,0,-24971,-45),'ron')
+    stripe.v1.invoice_payments.list.return_value={'data':[{'payment':{'type':'payment_intent',
+        'payment_intent':'pi_test'},'amount_paid':24965}],'has_more':False}
+    stripe.v1.payment_intents.retrieve.return_value={'latest_charge':'ch_test'}
+    charge={'id':'ch_test','customer':'cus_test','livemode':False,'currency':'ron',
+            'amount_captured':24965,'paid':True,'balance_transaction':'txn_test'}
+    stripe.v1.charges.retrieve.return_value=charge
+    stripe.v1.balance_transactions.retrieve.return_value={'id':'txn_test','source':'ch_test','currency':'ron','fee':649,'net':24316}
+    result=match_invoice(stripe,invoice(39945,24965,-14980,0),'ron')
+    assert result['status']=='stripe_matched' and result['cash_paid_minor']==24965
+    assert result['customer_credit_applied_minor']==14980 and result['stripe_fee_minor']==649
+    assert result['stripe_net_minor']==24316 and result['balance_transaction_ids']==['txn_test']
+    stripe.v1.charges.retrieve.return_value={**charge,'disputed':True}
+    assert match_invoice(stripe,invoice(39945,24965,-14980,0),'ron')['status']=='risk_review'
+    stripe.v1.charges.retrieve.return_value={**charge,'customer':'cus_other'}
+    with pytest.raises(ValueError):
+        match_invoice(stripe,invoice(39945,24965,-14980,0),'ron')
