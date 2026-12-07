@@ -116,7 +116,7 @@ def bootstrap(core_db, business_db):
         return
     from app.react_app.billing import stripe_sdk
     from app.models.pruvs_billing import PruvsPlanConfig
-    from app.react_app.plan_catalog import DEFAULTS as CORE
+    from app.react_app.plan_catalog import migrate_verified_legacy_core_catalog
     from business.billing import DEFAULTS as BUSINESS, billing_schema_ready
     from business.billing_models import BusinessBillingPlan
     try:
@@ -136,6 +136,7 @@ def bootstrap(core_db, business_db):
         _core_diagnostic='portal_verification_failed'
         _core_portal_id=resolve_core_portal(client)
         _core_diagnostic='price_verification_pending'
+        migrate_verified_legacy_core_catalog(core_db,client)
         rows=[]
         for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
             row=core_db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
