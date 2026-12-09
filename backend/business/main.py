@@ -17,7 +17,7 @@ from .config import get_settings
 from .merchant_enrollment import router as merchant_enrollment_router
 from .password_recovery import router as password_recovery_router
 from .staff_management import router as staff_management_router
-from .models import Merchant, Staff, Store, Program, Membership, ReceiptClaim, Reward, Campaign, PurchaseCode, Promotion, utcnow
+from .models import DELETED_PROGRAM_STATUS, Merchant, Staff, Store, Program, Membership, ReceiptClaim, Reward, Campaign, PurchaseCode, Promotion, utcnow
 from .models_v067 import DiscountRedemption
 from .google_places_v0618 import router as google_places_router, linked_place_id, validate_store_place
 from .models_v0618 import MerchantStorePlace
@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.41',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.42',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -55,7 +55,7 @@ app.include_router(billing_router)
 
 def owned(db, cls, object_id, merchant_id):
     item=db.get(cls,object_id)
-    if item is None or item.merchant_id!=merchant_id:
+    if item is None or item.merchant_id!=merchant_id or (cls is Program and item.status==DELETED_PROGRAM_STATUS):
         raise HTTPException(404,'Not found')
     return item
 
@@ -89,7 +89,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.41','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.42','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -98,10 +98,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.41'})
-        return {'status':'ready','version':'0.6.41'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.42'})
+        return {'status':'ready','version':'0.6.42'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.41'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.42'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
@@ -208,7 +208,11 @@ def delete_location(store_id:str,staff:Staff=Depends(merchant_actor),db:Session=
 
 @app.get('/v1/merchant/programs')
 def get_programs(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
-    return [{**program_json(p),**management.program_counts(db,p)} for p in db.scalars(select(Program).where(Program.merchant_id==staff.merchant_id)).all()]
+    programs = db.scalars(select(Program).where(
+        Program.merchant_id == staff.merchant_id,
+        Program.status != DELETED_PROGRAM_STATUS,
+    ))
+    return [{**program_json(p), **management.program_counts(db, p)} for p in programs]
 
 @app.post('/v1/merchant/programs',status_code=201)
 def add_program(payload:ProgramIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -314,7 +318,7 @@ def archive_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     management.lock_merchant(db,staff.merchant_id)
     merchant_check(staff)
     p=db.scalar(select(Program).where(Program.id==program_id,Program.merchant_id==staff.merchant_id).with_for_update())
-    if not p:raise HTTPException(404,'Program not found')
+    if not p or p.status==DELETED_PROGRAM_STATUS:raise HTTPException(404,'Program not found')
     if p.status=='archived':return program_json(p)
     if p.status not in ('draft','paused'):raise HTTPException(409,detail={'code':'PROGRAM_MUST_BE_PAUSED',
         'message':'Pause the program before archiving it.','blockers':management.program_lifecycle_blockers(db,p)})
@@ -330,7 +334,7 @@ def restore_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     management.lock_merchant(db,staff.merchant_id)
     merchant_check(staff)
     p=db.scalar(select(Program).where(Program.id==program_id,Program.merchant_id==staff.merchant_id).with_for_update())
-    if not p:raise HTTPException(404,'Program not found')
+    if not p or p.status==DELETED_PROGRAM_STATUS:raise HTTPException(404,'Program not found')
     if p.status!='archived':raise HTTPException(409,'Only archived programs may be restored.')
     # Restoration only returns the program to a private draft. Historical
     # memberships, claims and rewards remain attached and untouched; normal
@@ -342,7 +346,13 @@ def restore_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
 @app.delete('/v1/merchant/programs/{program_id}')
 def delete_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
     merchant_check(staff);management.require_management(db);management.lock_merchant(db,staff.merchant_id)
-    program=owned(db,Program,program_id,staff.merchant_id)
+    program = db.scalar(select(Program).where(
+        Program.id == program_id, Program.merchant_id == staff.merchant_id,
+    ).with_for_update())
+    if not program:
+        raise HTTPException(404, 'Program not found')
+    if program.status == DELETED_PROGRAM_STATUS:
+        return {'deleted': True, 'program_id': program_id, 'history_retained': True}
     if program.status not in ('draft','archived'):
         raise HTTPException(409,'Pause and archive this program before deleting it.')
     counts=management.program_counts(db,program)
@@ -359,24 +369,34 @@ def delete_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Session
                              'memberships','pending_claims','outstanding_rewards',
                              'purchase_codes','campaigns','redemptions')},
                          'count':total}]})
-    # Pilot enrollment and lifecycle-audit rows have a foreign key to the
-    # program but are setup records, not customer history. Remove them only
-    # after the customer-history checks above have passed.
-    from .models_v0726 import ProgramPilotAudit, ProgramPilotEnrollment
-    for model in (ProgramPilotAudit, ProgramPilotEnrollment):
-        if inspect(db.get_bind()).has_table(model.__tablename__):
-            db.query(model).filter(model.program_id==program.id).delete(synchronize_session=False)
-    management.audit(db,staff,'program',program.id,'delete')
-    db.delete(program)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409,detail={'code':'PROGRAM_RECORDS_RETAINED',
-            'message':'This program is still connected to records that need to stay on file. Keep it archived and contact support so we can identify the remaining records.',
-            'blockers':[{'type':'program_history','view':'loyalty','program_id':program.id,
-                         'title':'Some linked program records must be retained','count':1}]})
-    return {'deleted':True,'program_id':program_id}
+    # The workspace counters only include pending claims and unspent rewards.
+    # Completed claims and rewards still need the program for historical reads.
+    history_retained = (
+        db.scalar(select(ReceiptClaim.id).where(ReceiptClaim.program_id == program_id).limit(1)) is not None
+        or db.scalar(select(Reward.id).where(Reward.program_id == program_id).limit(1)) is not None
+    )
+    management.audit(db, staff, 'program', program_id, 'delete')
+    if not history_retained:
+        from .models_v0726 import ProgramPilotAudit, ProgramPilotEnrollment
+
+        inspector = inspect(db.connection())
+        try:
+            with db.begin_nested():
+                for model in (ProgramPilotAudit, ProgramPilotEnrollment):
+                    if inspector.has_table(model.__tablename__):
+                        db.query(model).filter(model.program_id == program_id).delete(synchronize_session=False)
+                db.delete(program)
+                db.flush()
+        except IntegrityError as error:
+            # A legacy reference can also require the program to stay on file.
+            if (getattr(error.orig, 'sqlstate', None) != '23503'
+                    and getattr(error.orig, 'sqlite_errorname', None) != 'SQLITE_CONSTRAINT_FOREIGNKEY'):
+                raise
+            history_retained = True
+    if history_retained:
+        program.status = DELETED_PROGRAM_STATUS
+    db.commit()
+    return {'deleted': True, 'program_id': program_id, 'history_retained': history_retained}
 
 @app.get('/v1/merchant/claims')
 def get_claims(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):

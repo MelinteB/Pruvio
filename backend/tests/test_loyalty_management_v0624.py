@@ -48,15 +48,16 @@ def test_skills_have_bilingual_versioned_direction():
     assert CampaignBrief(program_id='x'*36,goal='Return for more').skill_id=='loyalty'
 
 import os
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from business import main as business_main
 from business.db import Base
-from business.models import Merchant, Store, Staff, Program, Membership, Promotion, Reward
+from business.models import Merchant, Store, Staff, Program, Membership, Promotion, ReceiptClaim, Reward
 from business.models_v0612 import MerchantPilotEnrollment
 from business.models_v0726 import ProgramPilotEnrollment
 from business import campaign_gallery_v0624 as galleries
 from business import management_v0624 as management
+from business.subscription_entitlements import usage_counts
 from business.ai_campaign_v067 import campaign_provider_input
 
 @pytest.fixture
@@ -105,6 +106,77 @@ def test_archive_protects_existing_customer_progress(lifecycle_db):
     assert e.value.status_code==409
     assert store.active
     assert db.scalar(select(Membership).where(Membership.program_id==p.id)).stamps==1
+
+
+def test_delete_archived_program_preserves_completed_claims_and_rewards(lifecycle_db):
+    db, merchant, staff, store, program = lifecycle_db
+    program.status = 'archived'
+    store.active = False
+    claim = ReceiptClaim(merchant_id=merchant.id, program_id=program.id, consumer_id='customer',
+                         external_receipt_id='old-receipt', amount_minor=3000, status='rejected')
+    reward = Reward(merchant_id=merchant.id, program_id=program.id, consumer_id='customer',
+                    status='redeemed')
+    db.add_all([claim, reward])
+    db.commit()
+    assert management.program_counts(db, program)['pending_claims'] == 0
+    assert management.program_counts(db, program)['outstanding_rewards'] == 0
+
+    program_id = program.id
+    result = business_main.delete_program(program_id, staff=staff, db=db)
+    assert result == {'deleted': True, 'program_id': program_id, 'history_retained': True}
+    assert business_main.get_programs(staff=staff, db=db) == []
+    assert usage_counts(db, merchant.id)['programs'] == 0
+    assert db.get(ReceiptClaim, claim.id).program_id == program_id
+    assert db.get(Reward, reward.id).program_id == program_id
+    assert business_main.delete_program(program_id, staff=staff, db=db) == result
+    with pytest.raises(HTTPException) as exc:
+        business_main.restore_program(program_id, staff=staff, db=db)
+    assert exc.value.status_code == 404
+
+
+def test_delete_archived_program_keeps_legacy_references(lifecycle_db):
+    db, merchant, staff, store, program = lifecycle_db
+    if db.bind.dialect.name == 'sqlite':
+        db.execute(text('PRAGMA foreign_keys=ON'))
+    db.execute(text('CREATE TABLE legacy_program_refs_delete_test ('
+                    'program_id VARCHAR(36) NOT NULL REFERENCES loyalty_programs(id))'))
+    try:
+        program.status = 'archived'
+        enrollment = ProgramPilotEnrollment(program_id=program.id, merchant_id=merchant.id,
+                                            store_id=store.id, status='approved')
+        db.add(enrollment)
+        db.execute(text('INSERT INTO legacy_program_refs_delete_test VALUES (:program_id)'),
+                   {'program_id': program.id})
+        db.commit()
+
+        result = business_main.delete_program(program.id, staff=staff, db=db)
+        assert result['history_retained'] is True
+        assert business_main.get_programs(staff=staff, db=db) == []
+        assert db.get(ProgramPilotEnrollment, program.id) is not None
+        assert db.scalar(text('SELECT program_id FROM legacy_program_refs_delete_test')) == program.id
+    finally:
+        db.rollback()
+        db.execute(text('DROP TABLE IF EXISTS legacy_program_refs_delete_test'))
+        db.commit()
+
+
+def test_delete_archived_program_purges_only_an_unused_program(lifecycle_db):
+    db, merchant, staff, store, program = lifecycle_db
+    program.status = 'archived'
+    claim = ReceiptClaim(merchant_id=merchant.id, program_id=program.id, consumer_id='customer',
+                         external_receipt_id='pending-receipt', amount_minor=3000, status='pending')
+    db.add(claim)
+    db.commit()
+    with pytest.raises(HTTPException) as exc:
+        business_main.delete_program(program.id, staff=staff, db=db)
+    assert exc.value.status_code == 409
+    assert db.get(ReceiptClaim, claim.id) is not None
+
+    db.delete(claim)
+    db.commit()
+    result = business_main.delete_program(program.id, staff=staff, db=db)
+    assert result['history_retained'] is False
+    assert db.get(Program, program.id) is None
 
 def test_duplicate_program_is_idempotent_and_audited(lifecycle_db):
     db,m,staff,store,p=lifecycle_db

@@ -59,10 +59,10 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
     const keepEditorOpen=editing===id;
     setBusy(id);setError('');setErrorProgramId('');setBlockers([]);
     try{
-      await changeProgram(path,token,method,body);
+      const result=await changeProgram(path,token,method,body);
       await onRefresh?.();
       setEditing(null);setError('');setErrorProgramId('');setBlockers([]);
-      notify?.(t(success));
+      notify?.(t(result.history_retained ? 'Program removed. Linked history was kept.' : success));
     }catch(e){
       setError(e.message||'Update failed');setErrorProgramId(id);setBlockers(e.blockers||[]);
     }
@@ -156,7 +156,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
             </button>}
             {['draft','archived'].includes(p.status)&&<button type="button" className="btn danger" disabled={!!busy||!canDelete(p)}
               title={canDelete(p)?t('Delete program'):t('Customer or campaign history prevents permanent deletion.')}
-              onClick={()=>{if(canDelete(p)&&window.confirm(t('Delete loyalty program "{name}" permanently? This is only allowed when it has no members, claims, rewards, or campaigns.',{name:p.title})))act(p.id,'DELETE','/v1/merchant/programs/'+p.id,undefined,'Program deleted')}}>
+              onClick={()=>{if(canDelete(p)&&window.confirm(t('Delete loyalty program "{name}" from your workspace? Any linked history that needs to be kept will remain on file.',{name:p.title})))act(p.id,'DELETE','/v1/merchant/programs/'+p.id,undefined,'Program deleted')}}>
               <Trash2 size={15}/>{t('Delete')}
             </button>}
           </div>}
@@ -204,7 +204,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
             <div className="pruvs-program-actions"><button type="button" className="btn outline" onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={15}/>{t('Cancel')}</button>
               {canManage&&editingProgram.status==='published'&&<button type="button" className="btn outline" disabled={!!busy} onClick={()=>{if(window.confirm(t('Pause this program for new purchases?')))act(editingProgram.id,'POST','/v1/merchant/programs/'+editingProgram.id+'/pause',undefined,'Program paused')}}><PauseCircle size={15}/>{t('Pause program')}</button>}
               {canManage&&['draft','paused'].includes(editingProgram.status)&&<button type="button" className="btn outline" disabled={!!busy} onClick={()=>act(editingProgram.id,'POST','/v1/merchant/programs/'+editingProgram.id+'/archive',undefined,'Program archived')}><Archive size={15}/>{t('Archive program')}</button>}
-              {canManage&&['draft','archived'].includes(editingProgram.status)&&<button type="button" className="btn danger" disabled={!!busy||!canDelete(editingProgram)} title={canDelete(editingProgram)?t('Delete program'):t('Customer or campaign history prevents permanent deletion.')} onClick={()=>{if(canDelete(editingProgram)&&window.confirm(t('Delete loyalty program "{name}" permanently? This is only allowed when it has no members, claims, rewards, or campaigns.',{name:editingProgram.title})))act(editingProgram.id,'DELETE','/v1/merchant/programs/'+editingProgram.id,undefined,'Program deleted')}}><Trash2 size={15}/>{t('Delete')}</button>}
+              {canManage&&['draft','archived'].includes(editingProgram.status)&&<button type="button" className="btn danger" disabled={!!busy||!canDelete(editingProgram)} title={canDelete(editingProgram)?t('Delete program'):t('Customer or campaign history prevents permanent deletion.')} onClick={()=>{if(canDelete(editingProgram)&&window.confirm(t('Delete loyalty program "{name}" from your workspace? Any linked history that needs to be kept will remain on file.',{name:editingProgram.title})))act(editingProgram.id,'DELETE','/v1/merchant/programs/'+editingProgram.id,undefined,'Program deleted')}}><Trash2 size={15}/>{t('Delete')}</button>}
               <button className="btn primary" disabled={!!busy}><Check size={15}/>{t('Save changes')}</button></div>
           </form>
         </div>

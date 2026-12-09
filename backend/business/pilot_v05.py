@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
-from .models import (Merchant, Staff, Store, Program, Membership, ReceiptClaim,
+from .models import (DELETED_PROGRAM_STATUS, Merchant, Staff, Store, Program, Membership, ReceiptClaim,
                      Promotion, PurchaseCode, utcnow)
 from .models_v0727 import CampaignWidgetUsage
 from .security import merchant_actor, customer_actor, decode
@@ -30,7 +30,8 @@ def can_manage(staff):
 
 def owned_program(db, staff, program_id):
     p=db.get(Program,program_id)
-    if not p or p.merchant_id != staff.merchant_id:raise HTTPException(404,'Program not found')
+    if not p or p.merchant_id != staff.merchant_id or p.status == DELETED_PROGRAM_STATUS:
+        raise HTTPException(404, 'Program not found')
     return p
 
 def program_is_discoverable(program, merchant, store):

@@ -15,7 +15,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import Merchant, Program, Staff, Store, utcnow
+from .models import DELETED_PROGRAM_STATUS, Merchant, Program, Staff, Store, utcnow
 from .models_v0612 import MerchantPilotEnrollment, MerchantPilotAudit
 from .models_v0726 import ProgramPilotEnrollment, ProgramPilotAudit
 from .security import merchant_actor
@@ -233,7 +233,9 @@ def merchant_pilot_programs(staff: Staff = Depends(merchant_actor),
     if not program_scope_tables_ready(db):
         raise HTTPException(503, 'Program-specific approval migration b17 is not ready.')
     programs = db.scalars(select(Program).where(
-        Program.merchant_id == staff.merchant_id).order_by(Program.title)).all()
+        Program.merchant_id == staff.merchant_id,
+        Program.status != DELETED_PROGRAM_STATUS,
+    ).order_by(Program.title)).all()
     result = []
     for program in programs:
         store = db.get(Store, program.store_id)
@@ -291,7 +293,9 @@ def platform_pilot_program_enrollments(staff: Staff = Depends(require_platform_a
     require_db_mode(db)
     if not program_scope_tables_ready(db):
         raise HTTPException(503, 'Program-specific approval migration b17 is not ready.')
-    rows=db.scalars(select(ProgramPilotEnrollment).order_by(
+    rows=db.scalars(select(ProgramPilotEnrollment).join(
+        Program, Program.id == ProgramPilotEnrollment.program_id,
+    ).where(Program.status != DELETED_PROGRAM_STATUS).order_by(
         ProgramPilotEnrollment.updated_at.desc()).limit(200)).all()
     result=[]
     for row in rows:
@@ -314,7 +318,8 @@ def platform_decide_program_pilot(program_id: str, body: PilotDecisionIn,
         raise HTTPException(404,'This loyalty program has not requested approval.')
     program=db.get(Program,row.program_id);store=db.get(Store,row.store_id)
     merchant=db.get(Merchant,row.merchant_id)
-    if (not program or not store or not merchant or program.merchant_id!=row.merchant_id
+    if (not program or program.status == DELETED_PROGRAM_STATUS
+            or not store or not merchant or program.merchant_id!=row.merchant_id
             or program.store_id!=row.store_id or store.merchant_id!=row.merchant_id):
         raise HTTPException(409,'The requested program, merchant and location no longer match. Refresh the request.')
     if body.action in ('approve','deny') and row.status!='requested':

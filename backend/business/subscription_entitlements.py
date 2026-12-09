@@ -5,7 +5,7 @@ from datetime import timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, func, inspect
-from .models import Merchant, Store, Staff, Program, utcnow
+from .models import DELETED_PROGRAM_STATUS, Merchant, Store, Staff, Program, utcnow
 from .billing_models import BusinessBillingAccount as Account, BusinessBillingPlan as Plan, BusinessAIUsage as Usage
 
 
@@ -43,7 +43,9 @@ def paid_plan(db,mid):
 def usage_counts(db,mid):
     return {'locations':int(db.scalar(select(func.count()).select_from(Store).where(Store.merchant_id==mid,Store.active.is_(True))) or 0),
             'staff':int(db.scalar(select(func.count()).select_from(Staff).where(Staff.merchant_id==mid,Staff.active.is_(True),Staff.role!='platform_admin')) or 0),
-            'programs':int(db.scalar(select(func.count()).select_from(Program).where(Program.merchant_id==mid,Program.status!='archived')) or 0)}
+            'programs':int(db.scalar(select(func.count()).select_from(Program).where(
+                Program.merchant_id==mid, Program.status.not_in(('archived', DELETED_PROGRAM_STATUS)),
+            )) or 0)}
 
 
 def month_key():
