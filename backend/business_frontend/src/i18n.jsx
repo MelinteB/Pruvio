@@ -3,6 +3,9 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+  'One live campaign per location. Other locations can have live campaigns at the same time. · Resets {date}':'O campanie activă pentru fiecare locație. Alte locații pot avea campanii active în același timp. · Se resetează la {date}',
+  'A live campaign already exists at "{location}" ("{headline}"). Pause it from the Live campaigns view before publishing another here. Campaigns at other locations can remain live.':'Există deja o campanie activă la „{location}” („{headline}”). Suspend-o din vizualizarea Campanii active înainte de a publica alta aici. Campaniile din alte locații pot rămâne active.',
+  'A live campaign already exists at {location}. Pause it before publishing another campaign there. Campaigns at other locations can remain live.':'Există deja o campanie activă la {location}. Suspend-o înainte de a publica o altă campanie acolo. Campaniile din alte locații pot rămâne active.',
   'Issue purchase verification code':'Emite codul de verificare a cumpărăturii',
   'Sale total before discount (RON)':'Valoarea vânzării înainte de reducere (RON)',
   'Completed sale / fiscal receipt reference':'Referința vânzării finalizate / bonului fiscal',
