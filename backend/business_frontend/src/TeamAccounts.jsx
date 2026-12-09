@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {ShieldCheck, UserPlus, RefreshCw, KeyRound} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 
 /** Owner-scoped team controls and individual password change.
  * Server owns the permission checks; this UI never persists credentials.
@@ -76,7 +77,7 @@ export default function TeamAccounts({token, api, currentEmail, onPasswordChange
   }
 
   return <div className="pruvs-team-accounts" style={{display:'grid',gap:20}}>
-    {error&&<div className="error-text" role="alert">{error}</div>}
+    {error&&<InlineError className="error-text" message={error} onDismiss={()=>setError('')}/>}
     {notice&&<div className="notice" role="status">{notice}</div>}
     <section className="panel">
       <h2><KeyRound size={20} style={{verticalAlign:'middle',marginRight:8}}/>{t('Account security')}</h2>
