@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {ShieldCheck,CheckCircle2,Clock3,Store,Gift,RefreshCw,AlertTriangle} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 import './activation-journey.css';
 
 const API=(import.meta.env.VITE_API_BASE||'').replace(/\/$/,'');
@@ -42,7 +43,7 @@ export default function ActivationPanel({token,stores=[],programs=[],onAddStore,
       <li><span className="pruvs-activation-symbol">{storeReady?<CheckCircle2 size={20}/>:<Store size={20}/>}</span><div><strong>1. {t('Add an active location')}</strong><small>{t(storeReady?'Ready':'Where customers shop')}</small></div>{!storeReady&&onAddStore&&<button className="btn outline" onClick={onAddStore} type="button">{t('Add location')}</button>}</li>
       <li><span className="pruvs-activation-symbol">{programReady?<CheckCircle2 size={20}/>:<Gift size={20}/>}</span><div><strong>2. {t('Publish a loyalty program')}</strong><small>{t(programReady?'Ready':'Set the stamps and reward')}</small></div>{!programReady&&onCreateProgram&&<button className="btn outline" type="button" disabled={!storeReady} onClick={programs.some(p=>p.status==='draft')&&onViewPrograms?onViewPrograms:onCreateProgram}>{t(programs.some(p=>p.status==='draft')?'View draft':'Create program')}</button>}</li>
     </ol>
-    {error&&<p className="pruvs-activation-error" role="alert"><AlertTriangle size={16}/>{t(error)}</p>}
+    {error&&<InlineError className="pruvs-activation-error" message={t(error)} onDismiss={()=>setError('')}/>}
     {message&&<p className="pruvs-activation-good" role="status">{t(message)}</p>}
     {loading?<p role="status" className="helper">{t('Checking program approvals…')}</p>:items.length?items.map(item=>{
       const approvalBlockers=['program_id_required','program_approval_required','merchant_allowlisted'];
