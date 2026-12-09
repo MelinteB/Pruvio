@@ -27,6 +27,14 @@ DEFAULT_CAMPAIGN_SCRIPT = (
 MONTHLY_WIDGET_LIMIT = 3
 
 
+def monthly_widget_limit(db: Session, merchant_id: str) -> int:
+    # Preserve the three-campaign Starter allowance and scale higher tiers by
+    # their included loyalty program capacity.
+    from .subscription_entitlements import paid_plan
+    plan = paid_plan(db, merchant_id)
+    return max(MONTHLY_WIDGET_LIMIT, int(plan.programs)) if plan else MONTHLY_WIDGET_LIMIT
+
+
 def current_month_key(now=None) -> str:
     now = now or utcnow()
     return now.astimezone(timezone.utc).strftime('%Y-%m')
@@ -45,30 +53,32 @@ def campaign_quota_json(db: Session, staff: Staff) -> dict:
                           1 if now.month == 12 else now.month + 1, 1,
                           tzinfo=timezone.utc)
     used = monthly_widget_usage(db, staff.merchant_id)
+    limit = monthly_widget_limit(db, staff.merchant_id)
     live = int(db.scalar(select(func.count(Promotion.id)).where(
         Promotion.merchant_id == staff.merchant_id,
         Promotion.status == 'published', Promotion.expires_at > now,
     )) or 0)
-    return {'month': current_month_key(now), 'monthly_limit': MONTHLY_WIDGET_LIMIT,
-            'created': used, 'remaining': max(0, MONTHLY_WIDGET_LIMIT - used),
+    return {'month': current_month_key(now), 'monthly_limit': limit,
+            'created': used, 'remaining': max(0, limit - used),
             'live': live, 'live_limit': 1, 'resets_at': next_month.isoformat()}
 
 
 def require_widget_quota(db: Session, staff: Staff) -> str:
     month_key = current_month_key()
     used = monthly_widget_usage(db, staff.merchant_id)
-    if used >= MONTHLY_WIDGET_LIMIT:
+    limit = monthly_widget_limit(db, staff.merchant_id)
+    if used >= limit:
         now = utcnow().astimezone(timezone.utc)
         next_month = datetime(now.year + (1 if now.month == 12 else 0),
                               1 if now.month == 12 else now.month + 1, 1,
                               tzinfo=timezone.utc)
-        prompt = (f"You have used all {MONTHLY_WIDGET_LIMIT} campaign widgets for this month. "
+        prompt = (f"You have used all {limit} campaign widgets for this month. "
                   f"Top up your campaign allowance or try again after {next_month:%d %b %Y}.")
         raise HTTPException(429, detail={
             'code': 'CAMPAIGN_MONTHLY_LIMIT_REACHED',
             'message': prompt,
             'top_up_prompt': prompt,
-            'used': used, 'limit': MONTHLY_WIDGET_LIMIT,
+            'used': used, 'limit': limit,
             'resets_at': next_month.isoformat(),
         })
     return month_key

@@ -133,7 +133,7 @@ export default function CampaignLibrary({
         </div>
         <div className="pruvs-campaign-library-content">
           <span className="pruvs-campaign-library-overline">{p.program_title||t('Loyalty campaign')}</span>
-          <h3>{p.headline}</h3><p>{p.message}</p>
+          <h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p>
           <div className="pruvs-campaign-library-info">
             <span><CalendarDays size={14}/> {p.expires_at&&p.effectiveStatus==='published'
               ?t('Ends {date}',{date:new Date(p.expires_at).toLocaleDateString(language)})
