@@ -122,3 +122,78 @@
 .pruvs-bill-summary-screen .bill-workspace-summary{margin-top:0}
 @media(max-width:620px){.pruvs-bill-summary-nav{flex-direction:column;align-items:stretch}
  .pruvs-bill-summary-nav button{justify-content:center}}
+
+
+/* Clear, icon-led bill steps and allocation choices. */
+.v22-bill-tabs {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(180px,1fr));
+  width:min(100%,560px);
+  gap:9px;
+  margin:0 0 16px;
+  padding:0;
+  overflow:visible;
+  border:0;
+  background:transparent;
+}
+.v22-bill-tabs button {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:11px;
+  min-width:0;
+  min-height:64px;
+  padding:10px 13px;
+  border:1px solid #dce7f3;
+  border-radius:15px;
+  background:#fff;
+  color:#425a78;
+  text-align:left;
+  transition:border-color .18s ease,background .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+.v22-bill-tabs button:hover:not(:disabled) {
+  border-color:#a9c8f3;
+  background:#f7faff;
+  transform:translateY(-1px);
+}
+.v22-bill-tabs button.is-active {
+  border-color:#8bb5f2;
+  background:linear-gradient(135deg,#edf5ff,#fff);
+  color:#174f9d;
+  box-shadow:0 5px 16px #2563a310;
+}
+.core-bill-tab-icon {
+  display:grid;
+  place-items:center;
+  width:38px;
+  height:38px;
+  flex:0 0 38px;
+  border-radius:12px;
+  background:#edf4fc;
+  color:#3e70af;
+}
+.v22-bill-tabs button.is-active .core-bill-tab-icon {
+  background:#dcecff;
+  color:#1765c2;
+}
+.core-bill-tab-copy {display:grid;gap:2px;min-width:0}
+.core-bill-tab-copy small {font-size:10px;line-height:1.2;color:#70839a;text-transform:uppercase;letter-spacing:.07em}
+.core-bill-tab-copy strong {font-size:13px;line-height:1.25;color:inherit}
+.core-bill-tab-current {margin-left:auto;flex:0 0 auto;color:#27876d}
+.pruvs-split-mode-actions {gap:9px;margin:12px 0}
+.pruvs-split-mode-actions button {display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding-inline:15px}
+.pruvs-split-mode-actions button svg {flex:0 0 auto}
+.pruvs-bill-summary-nav span {display:inline-flex;align-items:center;gap:7px}
+@media(max-width:760px) {
+  .v22-bill-tabs {width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .v22-bill-tabs button {min-height:59px;padding:8px 9px;gap:8px}
+  .core-bill-tab-icon {width:34px;height:34px;flex-basis:34px;border-radius:10px}
+  .core-bill-tab-copy strong {font-size:12px}
+}
+@media(max-width:400px) {
+  .v22-bill-tabs button {padding:8px 7px;gap:6px}
+  .core-bill-tab-icon {width:30px;height:30px;flex-basis:30px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .v22-bill-tabs button {transition:none}
+}
