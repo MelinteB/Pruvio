@@ -27,7 +27,7 @@ from . import management_v0624 as management
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.40',docs_url='/docs' if settings.app_env!='production' else None)
+app=FastAPI(title='Pruvs Business API',version='0.6.41',docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -89,7 +89,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.40','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.41','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -98,10 +98,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.40'})
-        return {'status':'ready','version':'0.6.40'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.41'})
+        return {'status':'ready','version':'0.6.41'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.40'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.41'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
@@ -332,11 +332,9 @@ def restore_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     p=db.scalar(select(Program).where(Program.id==program_id,Program.merchant_id==staff.merchant_id).with_for_update())
     if not p:raise HTTPException(404,'Program not found')
     if p.status!='archived':raise HTTPException(409,'Only archived programs may be restored.')
-    if any(db.scalar(select(model.id).where(model.program_id==p.id).limit(1)) for model in (Membership,ReceiptClaim,Reward)):
-        raise HTTPException(409,detail={'code':'PROGRAM_HISTORY_RETAINED',
-            'message':'This archived program has customer history and will stay archived. Duplicate it to create a new draft without changing existing customer records.',
-            'blockers':[{'type':'program_history','view':'loyalty','program_id':p.id,
-                         'title':'Customer history is retained','action':'duplicate','count':1}]})
+    # Restoration only returns the program to a private draft. Historical
+    # memberships, claims and rewards remain attached and untouched; normal
+    # approval and publish checks still apply before it can become live.
     from .subscription_entitlements import require_capacity
     require_capacity(db,staff.merchant_id,'programs')
     p.status='draft';management.audit(db,staff,'program',p.id,'restore');db.commit();return program_json(p)

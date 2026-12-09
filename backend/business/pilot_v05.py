@@ -383,7 +383,7 @@ def reopen_unpublished_promotion(promotion_id:str,staff:Staff=Depends(merchant_a
     promotion=owned_campaign(db,staff,promotion_id)
     if promotion.status!='paused':
         raise HTTPException(409,'Only paused promotions may be reopened for editing.')
-    can_reopen_program(db,staff,promotion)
+    owned_program(db,staff,promotion.program_id)
     promotion.status='draft'
     promotion.published_at=None
     promotion.expires_at=None
