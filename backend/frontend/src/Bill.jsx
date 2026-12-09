@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Users, Share2, Copy, Minus, Plus, Check, CheckCircle2, ArrowLeft, ArrowRight, ClipboardList, ExternalLink, MessageCircle, UserRoundX } from 'lucide-react';
+import { Users, Share2, Copy, Minus, Plus, Check, CheckCircle2, ArrowRight, ClipboardList, ExternalLink, MessageCircle, ReceiptText, UserRoundX } from 'lucide-react';
 import ItemSwipeGesture from './ItemSwipeGesture';
 import { request, send, money, copy } from './api';
 import { useApp, useLoad, Title, Panel, Field, Spinner, Message, Badge } from './common';
@@ -276,7 +276,7 @@ export default function Bill() {
     settled = data.status !== 'open',
     link = location.origin + '/join/' + token,
     payment = data.owner_payment_details, paymentLink = payment?.payment_link || payment?.revolut_payment_link, linkMethod = payment?.payment_link ? 'payment_link' : 'revolut';
-  return <><Title eyebrow={t("A LITTLE LESS MATH" )} title={t('Split')+' · '+(data.source_name||t('Receipt'))} action={<button className="secondary" onClick={() => setShare(true)}><Share2 size={17} /> {t("Share bill")}</button>}><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live} · {data.joined_participants_count}/{data.expected_participants_count} {t("people ·")} <Badge>{data.status}</Badge></Title>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
+  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><span className="core-overline">{t("SHARED BILL")}</span><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{data.status}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} onClick={() => setShare(true)}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /></div>
  <BillFlowNav active={section} onChange={chooseSection} />
  {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title="How to divide this bill">
