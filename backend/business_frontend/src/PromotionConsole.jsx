@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {useBusinessLanguage} from './i18n.jsx';
-import {Megaphone, Ticket, CheckCircle2, AlertCircle, Sparkles, ImagePlus, Film, WandSparkles} from 'lucide-react';
+import {Megaphone, Ticket, CheckCircle2, Sparkles, ImagePlus, Film, WandSparkles} from 'lucide-react';
+import InlineError from './InlineError.jsx';
 import './promotion-console.css';
 import './promo-v06.css';
 import {QRCodeSVG} from 'qrcode.react';
@@ -378,7 +379,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   return <section id="pruvs-business-campaign-workspace" className="panel promo-console">
     <div className="panel-heading"><h2>{t(mode==='promotions'?'Campaigns':'Issue purchase verification code')}</h2>{mode!=='promotions'&&<span>PRUVS PILOT</span>}</div>
-    {error&&<p className="promo-error" role="alert"><AlertCircle size={16}/>{t(error)}</p>}
+    {error&&<InlineError className="promo-error" message={error} onDismiss={()=>setError('')}/ >}
     {notice&&<p className="promo-notice" role="status"><CheckCircle2 size={16}/>{t(notice)}</p>}
     {mode==='promotions'?<>
       <div className="pruvs-campaign-workspace-tabs" role="group" aria-label={t('Campaign workspace views')}>
