@@ -1,0 +1,28 @@
+import React from 'react';
+import {AlertCircle,X} from 'lucide-react';
+import {useBusinessLanguage} from './i18n.jsx';
+
+function userMessage(value){
+  const text=String(value||'').trim();
+  const lower=text.toLowerCase();
+  if(!text)return 'We could not complete this action. Please try again.';
+  if(lower.includes('only public https websites and images are supported'))
+    return 'This picture link cannot be used. Choose a public HTTPS image or upload the picture directly.';
+  if(/failed to fetch|networkerror|load failed|network request failed/.test(lower))
+    return 'We could not connect right now. Check your internet connection and try again.';
+  if(/^request failed(?:\s*\(\d+\))?$|^operation failed(?:\s*\(\d+\))?$|^api failed$/.test(lower))
+    return 'We could not complete that action. Check the information and try again. If it continues, contact support.';
+  if(/internal server error|\bhttp 5\d\d\b/.test(lower))
+    return 'Something went wrong on our side. Please try again in a moment. If it continues, contact support.';
+  return text;
+}
+
+export default function InlineError({message,children,onDismiss,className=''}){
+  const {t}=useBusinessLanguage();
+  const text=userMessage(message??children);
+  return <div className={['pruvs-inline-error',className].filter(Boolean).join(' ')} role="alert" aria-live="assertive">
+    <AlertCircle size={16} aria-hidden="true"/>
+    <span>{t(text)}</span>
+    <button type="button" className="pruvs-inline-error-dismiss" aria-label={t('Dismiss error')} title={t('Dismiss error')} onClick={onDismiss}><X size={15}/></button>
+  </div>;
+}
