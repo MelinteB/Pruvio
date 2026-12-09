@@ -357,13 +357,33 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   function reopenForEditing(p){
     manage('reopen',p,null,'Campaign reopened as a private editable draft.',result=>editPromotion(result));
   }
+  function activeCampaignAtLocation(p){
+    const targetProgram=programs.find(item=>item.id===p.program_id);
+    if(!targetProgram)return null;
+    return list.find(item=>{
+      if(item.id===p.id||item.is_live!==true)return false;
+      const liveProgram=programs.find(program=>program.id===item.program_id);
+      return liveProgram?.store_id===targetProgram.store_id;
+    })||null;
+  }
+  function blockForLocationCampaign(p,active){
+    if(!active)return false;
+    const targetProgram=programs.find(item=>item.id===p.program_id);
+    const location=stores.find(item=>item.id===targetProgram?.store_id)?.name||p.store_name||t('this location');
+    setWorkspaceView('library');
+    setNotice('');
+    setError(t('A live campaign already exists at "{location}" ("{headline}"). Pause it from the Live campaigns view before publishing another here. Campaigns at other locations can remain live.',{location,headline:active.headline||t('Current campaign')}));
+    return true;
+  }
   function confirmPublish(p){
+    if(blockForLocationCampaign(p,activeCampaignAtLocation(p)))return;
     manage('publish',p,t('Publish "{headline}" to Pruvs Core? Customers will be able to discover it.',{headline:p.headline}),'Campaign published to Pruvs Core.');
   }
   function unpublishCampaign(p){
     manage('unpublish',p,t('Remove "{headline}" from customer discovery? The campaign will be paused.',{headline:p.headline}),'Campaign paused and removed from customer discovery.');
   }
   function republishCampaign(p){
+    if(blockForLocationCampaign(p,activeCampaignAtLocation(p)))return;
     manage('republish',p,t('Republish "{headline}" to Pruvs Core for {days} days? This will start a new display period.',{headline:p.headline,days:p.duration_days}),
       'Campaign republished. Customer discovery uses the new publication period.');
   }
@@ -429,7 +449,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         {quota&&<div className="pruvs-campaign-quota" role="status">
           <div><b>{t('Campaign allowance')}</b><span>{t('{used} of {limit} campaign widgets used this month',{used:quota.created,limit:quota.monthly_limit})}</span></div>
           <div className="pruvs-campaign-quota-track" aria-label={t('{used} of {limit} used',{used:quota.created,limit:quota.monthly_limit})}><i style={{width:`${Math.min(100,quota.created/quota.monthly_limit*100)}%`}}/></div>
-          <small>{t('One live campaign per merchant · Resets {date}',{date:new Date(quota.resets_at).toLocaleDateString(locale==='ro'?'ro-RO':'en-GB')})}</small>
+          <small>{t('One live campaign per location. Other locations can have live campaigns at the same time. · Resets {date}',{date:new Date(quota.resets_at).toLocaleDateString(locale==='ro'?'ro-RO':'en-GB')})}</small>
           {aiProfile&&<small>{t(aiProfile.customized?'Your campaign AI script is personalized. Your saved copy edits guide future drafts.':'Your saved campaign copy edits guide future AI drafts.')}</small>}
         </div>}
         <div className="pruvs-studio-2027-progress" aria-label={t('Campaign creation steps')}>
