@@ -467,6 +467,6 @@ function PilotReceiptClaim({caseId,programs,onSuccess}){
     <label>Program<select value={chosen} onChange={e=>setProgram(e.target.value)}>{programs.map(o=><option key={o.program.id} value={o.program.id}>{o.program.title}</option>)}</select></label>
     <label>Purchase code from merchant<input value={code} pattern="[A-Fa-f0-9]{24}" minLength={24} maxLength={24} required onChange={e=>setCode(e.target.value)} placeholder="24-character code"/></label>
     <button disabled={busy||code.trim().length!==24} type="submit">{busy?'Submitting…':'Request merchant verification'}</button>
-    {error&&<p role="alert" className="rewards-claim-error">{error}</p>}
+    {error&&<Message error={error}/>
   </form>;
 }
