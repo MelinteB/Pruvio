@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ReceiptText,ShieldCheck,CheckCircle2,X,RefreshCw,AlertCircle,Eye} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 import './receipt-inbox.css';
 import './receipt-packages-v0618.css';
 const API=(import.meta.env.VITE_API_BASE||'').replace(/\/$/,'');
@@ -65,7 +66,7 @@ function ReceiptPackageInbox({token,onChange}){
   return <section className="panel merchant-receipt-inbox">
     <div className="panel-heading"><h2>{t('Review receipt packages')}</h2><span>{t('{count} ready for review',{count:ready.length})}</span></div>
     <div className="receipt-inbox-intro"><ReceiptText size={20}/><p>{t('Customers submit their receipts directly. Review the complete package, then approve the voucher or reject it with a reason.')}</p></div>
-    {error&&!review&&<p role="alert" className="receipt-inbox-error">{error}</p>}
+    {error&&!review&&<InlineError className="receipt-inbox-error" message={error} onDismiss={()=>setError('')}/>}
     {message&&<p role="status" className="receipt-inbox-success"><CheckCircle2 size={16}/>{message}</p>}
     <button type="button" className="btn subtle" disabled={busy||loading} onClick={refresh}><RefreshCw size={16}/>{t('Refresh requests')}</button>
     <div className="pruvs-receipt-packages" aria-label={t('Complete receipt packages')}>
@@ -79,7 +80,7 @@ function ReceiptPackageInbox({token,onChange}){
       <section className="receipt-inbox-dialog" role="dialog" aria-modal="true" aria-label={t('Receipt package review')} onKeyDown={event=>{if(event.key==='Escape'&&!busy)setReview(null)}}>
         <header><div><small>{t('COMPLETE PACKAGE REVIEW')}</small><h2>{review.program_title}</h2><p>{t(summary?'All receipts reviewed':'Receipt {current} of {total}',{current:index+1,total:review.items.length})}</p></div><button ref={closeRef} type="button" disabled={busy} aria-label={t('Close review')} onClick={()=>setReview(null)}><X size={20}/></button></header>
         <div className="receipt-inbox-body">
-          {error&&<p role="alert" className="receipt-inbox-error"><AlertCircle size={16}/>{error}</p>}
+          {error&&<InlineError className="receipt-inbox-error" message={error} onDismiss={()=>setError('')}/>}
           {summary?<>
             <ul className="receipt-package-checked">{review.items.map((item,i)=><li key={item.claim_id}><CheckCircle2 size={18}/>{t('Receipt {number}',{number:i+1})}<strong>{cash(item.amount_minor,review.currency)}</strong></li>)}</ul>
             <p>{t('Approve only if every receipt matches your completed sale records. Approval unlocks one customer voucher.')}</p>
