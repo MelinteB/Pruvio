@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-RELEASE = "7.1.80"
+RELEASE = "7.1.81"
 
 def bounded_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
     """Use safe runtime polling limits even with an invalid environment value."""
@@ -87,8 +87,8 @@ _ASSET_PATTERN = re.compile(r'["\'](/assets/[A-Za-z0-9_./-]+\.(?:js|css))["\']')
 def frontend_build_report(frontend: Path, expected: str | None = None, verify_hashes: bool = False) -> dict:
     """Return a public-safe report of version/assets with concrete failure reasons.
 
-    Normal readiness checks are lightweight (HTML+manifest+file existence only).
-    The CLI can request full checksums; hashing JS/CSS on every /ready is avoided.
+    Normal readiness checks only inspect HTML, metadata and file existence.
+    Strict verification also hashes assets, including lazy-loaded bundles.
     """
     expected = expected or RELEASE
     problems = []
@@ -122,21 +122,35 @@ def frontend_build_report(frontend: Path, expected: str | None = None, verify_ha
         if '..' in Path(ref).parts:
             problems.append('unsafe_asset_path')
             continue
-        asset = frontend / ref.lstrip('/')
-        if not asset.is_file():
-            problems.append('missing_asset')
+        if 'dist' + ref not in manifest_assets:
+            problems.append('asset_not_stamped')
+    stamped = {}
+    for key, advertised in manifest_assets.items():
+        parts = key.split('/')
+        if (len(parts) < 2 or parts[0] != 'dist' or '\\' in key
+                or any(part in ('', '.', '..') for part in parts)):
+            problems.append('unsafe_asset_path')
             continue
-        key = 'dist' + ref
-        advertised = manifest_assets.get(key)
         if not isinstance(advertised, str) or not re.fullmatch(r'[0-9a-f]{64}', advertised):
             problems.append('asset_not_stamped')
             continue
-        if verify_hashes and hashlib.sha256(asset.read_bytes()).hexdigest() != advertised:
-            problems.append('asset_hash_mismatch')
-    # Fingerprint the referenced assets and expected version, not timestamps/paths.
+        stamped[key] = advertised
+        asset = frontend.joinpath(*parts[1:])
+        if not asset.is_file():
+            problems.append('missing_asset')
+            continue
+        if verify_hashes:
+            try:
+                digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+            except OSError:
+                problems.append('missing_asset')
+            else:
+                if digest != advertised:
+                    problems.append('asset_hash_mismatch')
+    # Include lazy routes so their changes affect the deployed build fingerprint.
     fingerprint = hashlib.sha256(json.dumps({
         'version': build_version,
-        'assets': {ref: manifest_assets.get('dist' + ref) for ref in refs},
+        'assets': stamped,
     }, sort_keys=True).encode('utf-8')).hexdigest()[:16] if refs else None
     return {
         'status': 'ready' if not problems else 'mismatch',

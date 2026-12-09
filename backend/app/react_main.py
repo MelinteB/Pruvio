@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
 from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,HTTPException,Depends
-from fastapi.responses import FileResponse,JSONResponse,RedirectResponse
+from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from app.db.database import Base,engine,ensure_compatibility_schema,SessionLocal
@@ -177,7 +177,13 @@ def release_info():
 
 
 @app.get('/service-worker.js',include_in_schema=False)
-def worker():return FileResponse(STATIC/'react-service-worker.js',media_type='application/javascript',headers={'Cache-Control':'no-cache','Service-Worker-Allowed':'/'})
+def worker():
+    source = (STATIC / 'react-service-worker.js').read_text(encoding='utf-8')
+    return Response(
+        'const CORE_RELEASE = ' + json.dumps(RELEASE) + ';\n' + source,
+        media_type='application/javascript',
+        headers={'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/'},
+    )
 
 @app.get('/favicon.ico',include_in_schema=False)
 def favicon():

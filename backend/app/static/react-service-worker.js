@@ -1,4 +1,5 @@
-const CACHE = 'pruvs-shell-v7.1.77';
+// CORE_RELEASE is supplied by the same API release used to stamp the frontend.
+const CACHE = 'pruvs-shell-v' + CORE_RELEASE;
 
 // v6.12: device notifications also work when no Pruvs page is open.
 self.addEventListener('push', event => {
