@@ -768,13 +768,16 @@ def reconcile_invoice(invoice_id:str,identity=Depends(admin),db=Depends(get_db))
 def admin_fiscal_preview(invoice_id:str, identity=Depends(admin), db=Depends(get_db)):
     from app.react_app.fiscal_preview import fiscal_preview
     notice=db.get(PruvsInvoiceEmail,invoice_id)
-    if not notice:
+    account=db.get(PruvsStripeAccount,notice.user_id) if notice else None
+    if not notice or not account or not account.customer_id:
         raise HTTPException(404,'No recorded Pruvs invoice.')
     stripe=stripe_sdk(require_enabled=False)
     try:
         invoice=stripe.v1.invoices.retrieve(invoice_id)
     except Exception:
         raise HTTPException(502,'Stripe invoice could not be retrieved.')
+    if identifier(invoice)!=invoice_id or identifier(read(invoice,'customer'))!=account.customer_id:
+        raise HTTPException(409,'Invoice ownership could not be verified.')
     return fiscal_preview(invoice,'core')
 
 

@@ -628,3 +628,33 @@ def test_invoice_reconciliation_distinguishes_credit_from_cash():
     stripe.v1.charges.retrieve.return_value={**charge,'customer':'cus_other'}
     with pytest.raises(ValueError):
         match_invoice(stripe,invoice(39945,24965,-14980,0),'ron')
+
+
+def test_fiscal_preparation_validates_identity_and_preserves_credit_allocations(monkeypatch):
+    from app.react_app.fiscal_preview import fiscal_preview
+    from stripe import StripeObject
+    from fastapi import HTTPException
+    import pytest
+    monkeypatch.setenv('STRIPE_TAX_POLICY','not_registered')
+    for key,value in [('ISSUER_NAME','Test SRL'),('ISSUER_CIF','12345678'),('ISSUER_ADDRESS','Test address'),('SERIES_CORE','TESTCORE'),('SERIES_BUSINESS','TESTBUS')]:
+        monkeypatch.setenv('PRUVS_FISCAL_'+key,value)
+    invoice={'id':'in_test','livemode':False,'status':'paid','currency':'ron','subtotal':1999,'total':1999,
+             'amount_paid':0,'amount_remaining':0,'starting_balance':-1999,'ending_balance':0,
+             'customer_name':'Test customer','customer_address':{'country':'RO','city':'Bucuresti','line1':'Test street'},
+             'customer_email':'test@example.invalid','lines':{'data':[{'description':'Subscription','quantity':1,'amount':1999}]},
+             'status_transitions':{'paid_at':1796371870}}
+    result=fiscal_preview(StripeObject.construct_from(invoice,None),'core')
+    draft=result['preparation']['document']
+    assert result['preparation']['status']=='ready_for_provider_review'
+    assert result['preparation']['provider']=='not_connected'
+    assert draft['invoice_total_minor']==1999 and draft['cash_paid_minor']==0
+    assert draft['stripe_starting_balance_minor']==-1999
+    assert draft['fiscal_number'] is None and draft['anaf_status']=='not_submitted'
+    assert draft==fiscal_preview(invoice,'core')['preparation']['document']
+    assert fiscal_preview(invoice,'business')['preparation']['status']=='review_required'
+    adjusted={**invoice,'lines':{'data':[{'amount':2999},{'amount':-1000}]}}
+    assert fiscal_preview(adjusted,'core')['preparation']['status']=='review_required'
+    monkeypatch.delenv('PRUVS_FISCAL_ISSUER_CIF')
+    assert fiscal_preview(invoice,'core')['preparation']['status']=='review_required'
+    with pytest.raises(HTTPException):
+        fiscal_preview({**invoice,'livemode':True},'core')
