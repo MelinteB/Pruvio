@@ -283,8 +283,8 @@ export default function Bill() {
   return <><Title eyebrow={t("A LITTLE LESS MATH" )} title={t('Split')+' · '+(data.source_name||t('Receipt'))} action={<button className="secondary" onClick={() => setShare(true)}><Share2 size={17} /> {t("Share bill")}</button>}><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live} · {data.joined_participants_count}/{data.expected_participants_count} {t("people ·")} <Badge>{data.status}</Badge></Title>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /></div>
  {section==='summary'?<nav className="pruvs-bill-summary-nav" aria-label="Bill step navigation">
-    <button type="button" className="secondary" onClick={()=>chooseSection('items')}>← Back to item selection</button>
-    <span>Step 2 of 2 · Summary & payment</span>
+    <button type="button" className="secondary" onClick={()=>chooseSection('items')}><ArrowLeft size={16}/> Back to items</button>
+    <span><CheckCircle2 size={16}/> Step 2 of 2 · Summary & payment</span>
   </nav>:<BillFlowNav active={section} onChange={chooseSection} />}
  {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title="How to divide this bill">
    <p className="muted">Choose individual items, or split the entire receipt equally after everyone has joined. Switching back restores the earlier item selections.</p>
