@@ -49,10 +49,10 @@ async function request(path, token, method='GET', body) {
 }
 function Notice({msg,onDismiss}){
  const ref=useRef(null);
- useEffect(()=>{if(msg?.error){ref.current?.scrollIntoView?.({behavior:'smooth',block:'nearest'});ref.current?.focus?.({preventScroll:true});}},[msg]);
+ useEffect(()=>{if(msg?.error)ref.current?.focus?.({preventScroll:true});},[msg]);
  return msg&&<div ref={ref} tabIndex={-1} aria-live={msg.error?'assertive':'polite'} className={`notice ${msg.error?'error':''}`}>
   <span>{msg.error?<AlertCircle size={16}/>:<CircleCheck size={16}/>} {msg.text}</span>
-  <button type="button" aria-label="Dismiss message" onClick={onDismiss}><X size={15}/></button>
+  <button type="button" aria-label={msg.error?'Dismiss error':'Dismiss message'} onClick={onDismiss}><X size={15}/></button>
  </div>
 }
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
