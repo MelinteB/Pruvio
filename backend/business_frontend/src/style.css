@@ -45,3 +45,17 @@
 .pruvs-discount-breakdown-total{padding-top:9px;border-top:1px solid #d5e5dd;font-weight:700}
 .pruvs-discount-breakdown strong{font-variant-numeric:tabular-nums}
 @media(max-width:720px){.pruvs-reconciliation-row{grid-template-columns:1fr;align-items:start}.pruvs-reconciliation-row>.pruvs-reconciliation-amounts{grid-template-columns:1fr 1fr}}
+
+
+/* Errors stay in the user's viewport and can be acknowledged without scrolling. */
+.notice.error{
+ position:fixed;left:50%;right:auto;bottom:max(16px,env(safe-area-inset-bottom));
+ transform:translateX(-50%);z-index:1000;width:min(620px,calc(100vw - 32px));
+ margin:0;padding:14px 48px 14px 16px;box-shadow:0 12px 36px #152b2740;
+}
+.notice.error>button{position:absolute;right:10px;top:50%;transform:translateY(-50%);
+ width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+ background:#fff8;border:1px solid currentColor;cursor:pointer}
+@media(max-width:600px){
+ .notice.error{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px)}
+}
