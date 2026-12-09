@@ -1,6 +1,7 @@
 import React,{useId,useState} from 'react';
-import {MapPin} from 'lucide-react';
+import {X,MapPin} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 import {useMerchantPlaces} from './merchantPlaces.js';
 
 export default function StoreForm({onSave,busy,token,onOpenBilling}){
@@ -64,7 +65,7 @@ export default function StoreForm({onSave,busy,token,onOpenBilling}){
       {google.unavailable&&<p className="helper" role="status">{t(google.unavailable)} {t('Enter and save your location manually below.')}</p>}
       {google.readiness?.unreachable&&<p className="helper" role="status">{t('Google Maps availability could not be checked.')} {t('Enter and save your location manually below.')}
         {' '}<button type="button" className="btn subtle" onClick={google.retryReadiness}>{t('Retry')}</button></p>}
-      {google.status==='error'&&<p className="promo-error" role="alert">{t(google.searchError||'Google Maps search failed. Try again or enter your location below.')}</p>}
+      {google.status==='error'&&<InlineError className="promo-error" message={t(google.searchError||'Google Maps could not complete the search right now. Check your connection and try again.')}/>}
       {google.status==='empty'&&<p className="helper" role="status">{t('No Google Maps listings found. Try a different search or enter your location below.')}</p>}
       {google.places.length>0&&<div className="pruvs-location-form-results">{google.places.map(place=>
         <button type="button" key={place.place_id} className={selected?.place_id===place.place_id?'selected':''} disabled={busy}
@@ -87,7 +88,7 @@ export default function StoreForm({onSave,busy,token,onOpenBilling}){
     </div>
     <p className="helper">{t('Check the address and coordinates. Pruvs uses them to show your offers to nearby customers.')}</p>
     {!selected&&<p className="helper">{t('Find your address in a map app and enter its coordinates in decimal degrees.')}</p>}
-    {error&&<div className="promo-error" role="alert"><p>{quota?t('Your subscription allows {limit} active locations. You are using {used} of {limit}.',{used:quota.used,limit:quota.limit}):t(error)}</p>{quota&&<><p>{t('Upgrade your subscription or deactivate an existing location before adding another. Your Google Maps selection is not the problem.')}</p>{onOpenBilling?<button type="button" className="btn outline" onClick={onOpenBilling}>{t('Manage subscription')}</button>:<p>{t('Ask the merchant owner to manage the subscription.')}</p>}</>}</div>}
+    {error&&<div className="promo-error pruvs-inline-error" role="alert"><p>{quota?t('Your subscription allows {limit} active locations. You are using {used} of {limit}.',{used:quota.used,limit:quota.limit}):t(error)}</p>{quota&&<><p>{t('Upgrade your subscription or deactivate an existing location before adding another. Your Google Maps selection is not the problem.')}</p>{onOpenBilling?<button type="button" className="btn outline" onClick={onOpenBilling}>{t('Manage subscription')}</button>:<p>{t('Ask the merchant owner to manage the subscription.')}</p>}</>}</div><button type="button" className="pruvs-inline-error-dismiss" aria-label={t('Dismiss error')} onClick={()=>setError('')}><X size={15}/></button></div>
     <button disabled={busy} className="btn primary full">{t(busy?'Saving…':'Save location')}</button>
   </form>;
 }
