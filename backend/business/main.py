@@ -89,7 +89,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.34','status':'ok'}
+    return {'service':'Pruvs Business','version':'0.6.35','status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -98,10 +98,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.34'})
-        return {'status':'ready','version':'0.6.34'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.35'})
+        return {'status':'ready','version':'0.6.35'}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.34'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.35'})
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
