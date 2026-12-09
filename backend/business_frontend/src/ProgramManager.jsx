@@ -13,7 +13,7 @@ async function changeProgram(path,token,method='POST',body){
   const res=await fetch(API+path,{method,headers:{Authorization:'Bearer '+token,
     'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json().catch(()=>({}));
-  if(!res.ok){const detail=data.detail;const error=new Error(typeof detail==='string'?detail:(detail?.message||'Could not update loyalty program'));error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;}
+  if(!res.ok){const detail=data.detail;const message=typeof detail==='string'?detail:(detail?.message||(Array.isArray(detail)?detail.map(item=>item?.msg||item?.message).filter(Boolean).join(' · '):'' )||data.message||'Could not update loyalty program');const error=new Error(message);error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;}
   return data;
 }
 function criteriaFrom(p){
@@ -23,7 +23,7 @@ function criteriaFrom(p){
 }
 export default function ProgramManager({programs=[],stores=[],campaigns=[],token,onRefresh,notify,onAddStore,onCreateProgram,onVerifyPurchases,canManage=true,focusProgramId='',onFocusHandled,onOpenLocation,onOpenProgram,onOpenCampaign,onOpenView}){
   const {t}=useBusinessLanguage();
-  const [editing,setEditing]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[blockers,setBlockers]=useState([]);
+  const [editing,setEditing]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[errorProgramId,setErrorProgramId]=useState(''),[blockers,setBlockers]=useState([]);
   const [draft,setDraft]=useState({});
   const [query,setQuery]=useState(''),[status,setStatus]=useState('all'),[location,setLocation]=useState('all');
   const counts=Object.fromEntries(['all',...statuses].map(key=>[key,key==='all'?programs.length:programs.filter(p=>p.status===key).length]));
@@ -31,7 +31,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
     (location==='all'||p.store_id===location)&&
     [p.title,p.description].join(' ').toLowerCase().includes(query.toLowerCase()));
   const canDelete=p=>['draft','archived'].includes(p.status)&&
-    !(p.memberships||p.pending_claims||p.outstanding_rewards||p.campaigns);
+    !(p.memberships||p.pending_claims||p.outstanding_rewards||p.purchase_codes||p.redemptions||p.campaigns);
   const editingProgram=programs.find(p=>p.id===editing);
   const editingLocation=stores.find(s=>s.id===(draft.store_id||editingProgram?.store_id));
   const editingCampaigns=campaigns.filter(c=>c.program_id===editingProgram?.id);
@@ -43,16 +43,20 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
   },[focusProgramId,programs,onFocusHandled]);
 
   async function act(id,method,path,body,success='Program updated successfully'){
-    setBusy(id);setError('');
+    const keepEditorOpen=editing===id;
+    setBusy(id);setError('');setErrorProgramId('');setBlockers([]);
     try{
       await changeProgram(path,token,method,body);
       await onRefresh?.();
-      setEditing(null);
+      setEditing(null);setError('');setErrorProgramId('');setBlockers([]);
       notify?.(t(success));
-    }catch(e){setError(e.message||'Update failed');setBlockers(e.blockers||[]);if(e.status===409||e.blockers?.length){const target=programs.find(p=>p.id===id);if(target){setEditing(target.id);setDraft(criteriaFrom(target));}}}
+    }catch(e){
+      setError(e.message||'Update failed');setErrorProgramId(id);setBlockers(e.blockers||[]);
+      if(keepEditorOpen){const target=programs.find(p=>p.id===id);if(target){setEditing(target.id);setDraft(criteriaFrom(target));}}
+    }
     finally{setBusy('')}
   }
-  function open(p){setEditing(p.id);setDraft(criteriaFrom(p));setError('');setBlockers([])}
+  function open(p){setEditing(p.id);setDraft(criteriaFrom(p));setError('');setErrorProgramId('');setBlockers([])}
   async function edit(p){
     if(p.status==='draft'){open(p);return}
     setBusy(p.id);setError('');
@@ -61,7 +65,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
       await onRefresh?.();
       open({...copy,status:'draft'});
       notify?.(t('A new draft was created. The existing program and its customer history remain unchanged.'));
-    }catch(e){setError(e.message||'Could not create a draft');setBlockers(e.blockers||[]);setEditing(p.id);setDraft(criteriaFrom(p));}
+    }catch(e){setError(e.message||'Could not create a draft');setErrorProgramId(p.id);setBlockers(e.blockers||[]);}
     finally{setBusy('')}
   }
   return <>
@@ -72,7 +76,6 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
     <section className="panel pruvs-program-management" id="pruvs-programs-list">
       <div className="panel-heading"><h2>{t('Manage loyalty programs')}</h2><span>{t('{count} total',{count:programs.length})}</span></div>
       <p className="helper">{t('Manage each program in its own card. Published criteria are protected; edit them in a new draft to preserve customer history.')}</p>
-      {error&&!editing&&<div className="error-text" role="alert">{t(error)}</div>}
       <div className="pruvs-program-filters">
         <label>{t('Search programs')}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
         <label>{t('Location')}<select value={location} onChange={e=>setLocation(e.target.value)}>
@@ -104,6 +107,8 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
             <span>{t('Pending claims')}: <b>{p.pending_claims??0}</b></span>
             <span>{t('Outstanding rewards')}: <b>{p.outstanding_rewards??0}</b></span>
             <span>{t('Campaigns')}: <b>{p.campaigns??0}</b></span>
+            <span>{t('Purchase codes')}: <b>{p.purchase_codes??0}</b></span>
+            <span>{t('Discount redemptions')}: <b>{p.redemptions??0}</b></span>
           </div>
           <details className="pruvs-program-tree"><summary><span><MapPin size={14}/>{t(stores.find(s=>s.id===p.store_id)?.name||'Location not found')}</span><ChevronRight size={14}/></summary>
             <div className="pruvs-program-tree-children"><span className="pruvs-program-tree-current"><Gift size={14}/>{p.title}</span>
@@ -144,8 +149,12 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
               <Trash2 size={15}/>{t('Delete')}
             </button>}
           </div>}
+          {error&&errorProgramId===p.id&&!editing&&<div className="pruvs-management-error" role="alert">
+            <AlertTriangle size={18}/><span>{t(error)}</span>
+            <button type="button" className="btn subtle" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button>
+          </div>}
           {canManage&&['draft','archived'].includes(p.status)&&!canDelete(p)&&
-            <small className="pruvs-program-retain-note">{t('Customer or campaign history prevents permanent deletion. Archive it to keep the record.')}</small>}
+            <small className="pruvs-program-retain-note">{t('Customer, purchase-code, campaign, or redemption history prevents permanent deletion. Keep this program archived to preserve the record.')}</small>}
         </article>)}
       </div>:<p className="helper">{t('No programs in this status. Choose another status or create a draft.')}</p>}
     </section>
@@ -155,7 +164,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
           <button type="button" className="btn outline" aria-label={t('Close program editor')} onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={17}/></button>
         </header>
         <div className="pruvs-program-dialog-body">
-          {error&&<div className="pruvs-management-error" role="alert"><AlertTriangle size={18}/><span>{t(error)}</span></div>}
+          {error&&<div className="pruvs-management-error" role="alert"><AlertTriangle size={18}/><span>{t(error)}</span><button type="button" className="btn subtle" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button></div>}
           {editingLocation&&(editingLocation.active===false||editingLocation.archived)&&<div className="pruvs-program-blocker" role="status">
             <div><AlertTriangle size={18}/><span><strong>{t('This program’s location is unavailable.')}</strong><small>{t('Activate the location before publishing or resuming this program.')}</small></span></div>
             <button type="button" className="btn subtle" onClick={()=>{const id=editingLocation.id;setEditing(null);onOpenLocation?.(id)}}>{t('Open location settings')} <ExternalLink size={14}/></button>
