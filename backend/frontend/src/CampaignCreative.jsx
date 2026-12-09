@@ -22,7 +22,7 @@ export default function CampaignCreative({promotion:p,compact=false}){
     <CampaignGallery assets={campaignSlides} alt={p.headline} translate={t}/>
     <div className="pruvs-campaign-creative-overlay">
       <span className="pruvs-campaign-creative-kicker">PRUVS · {p.merchant_name}</span>
-      <h3>{p.headline}</h3>
+      <h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3>
       <p>{p.message}</p>
     </div>
     {(p.google_place_id||p.store_address)&&<a className="pruvs-campaign-location-link" href={mapsUrl}
