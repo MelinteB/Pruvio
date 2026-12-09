@@ -2,7 +2,7 @@ import React from 'react';
 import {AlertCircle,X} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
 
-function userMessage(value){
+export function userMessage(value){
   const text=String(value||'').trim();
   const lower=text.toLowerCase();
   if(!text)return 'We could not complete this action. Please try again.';
@@ -10,6 +10,12 @@ function userMessage(value){
     return 'This picture link cannot be used. Choose a public HTTPS image or upload the picture directly.';
   if(/failed to fetch|networkerror|load failed|network request failed/.test(lower))
     return 'We could not connect right now. Check your internet connection and try again.';
+  if(/^(operation failed|request failed)\s*\(409\)$/.test(lower))
+    return 'This item changed and cannot be saved right now. Refresh the page and try again.';
+  if(/^(operation failed|request failed)\s*\(403\)$/.test(lower))
+    return 'Your account does not have permission to complete this action.';
+  if(/^(operation failed|request failed)\s*\(422\)$/.test(lower))
+    return 'Some of the information is missing or invalid. Review the fields and try again.';
   if(/^request failed(?:\s*\(\d+\))?$|^operation failed(?:\s*\(\d+\))?$|^api failed$/.test(lower))
     return 'We could not complete that action. Check the information and try again. If it continues, contact support.';
   if(/internal server error|\bhttp 5\d\d\b/.test(lower))
