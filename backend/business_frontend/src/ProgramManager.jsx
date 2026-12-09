@@ -24,7 +24,7 @@ async function changeProgram(path,token,method='POST',body){
        (res.status===409?'This action conflicts with the program status, location availability, or retained history. Resolve the visible blocker and try again.':
         res.status===422?'Some program details are invalid. Review the fields and try again.':
         res.status===403?'Your account does not have permission to change this program.':
-        'The program could not be updated (HTTP '+res.status+'). Refresh and retry; if it continues, contact support with this status code.'));
+        'A server error prevented this change. Reload the page and try again. If it continues, contact support.'));
     const error=new Error(message);error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;
   }
   return data;
