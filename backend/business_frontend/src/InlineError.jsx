@@ -1,4 +1,4 @@
-import React from 'react';
+import React,{useEffect,useState} from 'react';
 import {AlertCircle,X} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
 
@@ -25,10 +25,13 @@ export function userMessage(value){
 
 export default function InlineError({message,children,onDismiss,className=''}){
   const {t}=useBusinessLanguage();
+  const [dismissed,setDismissed]=useState(false);
   const text=userMessage(message??children);
+  useEffect(()=>setDismissed(false),[text]);
+  if(dismissed)return null;
   return <div className={['pruvs-inline-error',className].filter(Boolean).join(' ')} role="alert" aria-live="assertive">
     <AlertCircle size={16} aria-hidden="true"/>
     <span>{t(text)}</span>
-    <button type="button" className="pruvs-inline-error-dismiss" aria-label={t('Dismiss error')} title={t('Dismiss error')} onClick={onDismiss}><X size={15}/></button>
+    <button type="button" className="pruvs-inline-error-dismiss" aria-label={t('Dismiss error')} title={t('Dismiss error')} onClick={()=>{setDismissed(true);onDismiss?.()}}><X size={15}/></button>
   </div>;
 }
