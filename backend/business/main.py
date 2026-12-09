@@ -333,7 +333,10 @@ def restore_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Sessio
     if not p:raise HTTPException(404,'Program not found')
     if p.status!='archived':raise HTTPException(409,'Only archived programs may be restored.')
     if any(db.scalar(select(model.id).where(model.program_id==p.id).limit(1)) for model in (Membership,ReceiptClaim,Reward)):
-        raise HTTPException(409,'This program has customer history. Duplicate it to create a new draft.')
+        raise HTTPException(409,detail={'code':'PROGRAM_HISTORY_RETAINED',
+            'message':'This archived program has customer history and will stay archived. Duplicate it to create a new draft without changing existing customer records.',
+            'blockers':[{'type':'program_history','view':'loyalty','program_id':p.id,
+                         'title':'Customer history is retained','action':'duplicate','count':1}]})
     from .subscription_entitlements import require_capacity
     require_capacity(db,staff.merchant_id,'programs')
     p.status='draft';management.audit(db,staff,'program',p.id,'restore');db.commit();return program_json(p)
@@ -344,13 +347,20 @@ def delete_program(program_id:str,staff:Staff=Depends(merchant_actor),db:Session
     program=owned(db,Program,program_id,staff.merchant_id)
     if program.status not in ('draft','archived'):
         raise HTTPException(409,'Pause and archive this program before deleting it.')
-    dependencies=(Membership,ReceiptClaim,Reward,Promotion,PurchaseCode)
-    if any(db.scalar(select(model.id).where(model.program_id==program.id).limit(1)) for model in dependencies):
-        raise HTTPException(409,'This program has customer or campaign history. Keep it archived instead of deleting it.')
-    if inspect(db.get_bind()).has_table(DiscountRedemption.__tablename__) and db.scalar(
-        select(DiscountRedemption.id).where(DiscountRedemption.program_id==program.id).limit(1)
-    ):
-        raise HTTPException(409,'This program has reward redemption history. Keep it archived instead of deleting it.')
+    counts=management.program_counts(db,program)
+    if any(counts.get(key,0) for key in ('memberships','pending_claims','outstanding_rewards',
+                                        'purchase_codes','campaigns','redemptions')):
+        total=sum(counts.get(key,0) for key in (
+            'memberships','pending_claims','outstanding_rewards','purchase_codes',
+            'campaigns','redemptions'))
+        raise HTTPException(409,detail={'code':'PROGRAM_HISTORY_RETAINED',
+            'message':'This program has customer, purchase-code, campaign, or redemption history. It stays archived so those records remain traceable.',
+            'blockers':[{'type':'program_history','view':'loyalty','program_id':program.id,
+                         'title':'Retained program history',
+                         **{key:counts.get(key,0) for key in (
+                             'memberships','pending_claims','outstanding_rewards',
+                             'purchase_codes','campaigns','redemptions')},
+                         'count':total}]})
     management.audit(db,staff,'program',program.id,'delete')
     db.delete(program);db.commit()
     return {'deleted':True,'program_id':program_id}
