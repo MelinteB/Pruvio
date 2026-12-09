@@ -51,6 +51,8 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     [watermark,setWatermark]=useState('Pruvs Business'),[artworkKey,setArtworkKey]=useState(''),[renderedKey,setRenderedKey]=useState(''),
     [draftPreview,setDraftPreview]=useState(null),[aiBusy,setAiBusy]=useState(false),[assetBusy,setAssetBusy]=useState(false),[aiReadiness,setAiReadiness]=useState(null);
   const [creativeInstructions,setCreativeInstructions]=useState('');
+  const [studioStep,setStudioStep]=useState(1),[aiProgress,setAiProgress]=useState(null);
+  const aiProgressTimer=useRef(null),previewRef=useRef(null);
   const [skillId,setSkillId]=useState('loyalty');
   const skills=[{"id":"restaurant","en":"Restaurant & Café","ro":"Restaurant și cafenea","briefEn":"Focus on the visible food, ambience and repeat visits.","briefRo":"Evidențiază preparatele, atmosfera și revenirea clienților."},{"id":"retail","en":"Product showcase","ro":"Prezentare produse","briefEn":"Focus on actual visible products and their appeal.","briefRo":"Evidențiază produsele vizibile și atractivitatea lor."},{"id":"loyalty","en":"Repeat visits","ro":"Vizite repetate","briefEn":"Encourage regular customers to return.","briefRo":"Încurajează clienții fideli să revină."},{"id":"welcome","en":"New customer welcome","ro":"Clienți noi","briefEn":"Invite new customers to discover the location.","briefRo":"Invită clienții noi să descopere locația."},{"id":"seasonal","en":"Seasonal campaign","ro":"Campanie sezonieră","briefEn":"Use the season as context without inventing offers or dates.","briefRo":"Folosește sezonul ca temă fără a inventa oferte sau date."},{"id":"quiet_hours","en":"Quiet-hour traffic","ro":"Intervale liniștite","briefEn":"Encourage visits at merchant-specified times without inventing schedules.","briefRo":"Încurajează vizitele la orele indicate de comerciant."},{"id":"winback","en":"Customer win-back","ro":"Reactivare clienți","briefEn":"Warmly invite past customers to return.","briefRo":"Invită cu căldură foștii clienți să revină."},{"id":"premium","en":"Premium brand","ro":"Marcă premium","briefEn":"Use understated copy and restrained visual direction.","briefRo":"Folosește un mesaj elegant și o direcție vizuală discretă."},{"id":"story","en":"Multi-photo story","ro":"Poveste în imagini","briefEn":"Create a coherent visual narrative from the selected photos.","briefRo":"Construiește o poveste vizuală coerentă din fotografiile alese."}];
   const [gallery,setGallery]=useState([]);
@@ -66,6 +68,32 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   const goal=editedGoal??t('Encourage loyal customers to return');
   const audience=editedAudience??t('Local regular customers');
   useEffect(()=>()=>{if(localMediaPreview)URL.revokeObjectURL(localMediaPreview)},[localMediaPreview]);
+  useEffect(()=>()=>{if(aiProgressTimer.current)clearInterval(aiProgressTimer.current)},[]);
+  function beginAIProgress(label){
+    if(aiProgressTimer.current)clearInterval(aiProgressTimer.current);
+    const started=Date.now();setAiProgress({label,percent:4});
+    aiProgressTimer.current=setInterval(()=>{
+      const elapsed=Date.now()-started;
+      const estimated=Math.min(92,Math.floor(8+84*(1-Math.exp(-elapsed/26000))));
+      setAiProgress(current=>current?{...current,percent:Math.max(current.percent,estimated)}:current);
+    },450);
+  }
+  function finishAIProgress(){
+    if(aiProgressTimer.current)clearInterval(aiProgressTimer.current);
+    aiProgressTimer.current=null;setAiProgress(current=>current?{...current,percent:100}:null);
+    window.setTimeout(()=>setAiProgress(null),1400);
+  }
+  function advanceStudio(){
+    if(studioStep===1&&!programId){setError('Choose a published loyalty program before continuing.');return;}
+    if(studioStep===3&&(!draftPreview||headline.trim().length<5||message.trim().length<10)){setError('Generate and review the campaign text before opening the final preview.');return;}
+    setError('');setStudioStep(current=>Math.min(4,current+1));
+    requestAnimationFrame(()=>document.getElementById('pruvs-business-campaign-workspace')?.scrollIntoView?.({behavior:'smooth',block:'start'}));
+  }
+  function testCampaignPreview(){
+    if(!headline.trim()||!message.trim()){setError('Add a campaign title and message before testing this preview.');return;}
+    setError('');setNotice('This is the customer view in Pruvs Core. Testing the preview does not publish the campaign.');
+    previewRef.current?.scrollIntoView?.({behavior:'smooth',block:'center'});previewRef.current?.focus?.();
+  }
   const published=programs.filter(p=>p.status==='published');
   const currentProgram=programs.find(p=>p.id===programId);
   const programLocationName=p=>stores.find(s=>s.id===p.store_id)?.name||p.store_name||t('Location not found');
@@ -85,7 +113,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   function removeMedia(){resetMedia();setError('');setNotice('Picture removed. You may save a text-only promotion.')}
   function editPromotion(p,copy=false){
     if(p.status!=='draft'&&!copy)return;
-    setWorkspaceView('studio');
+    setWorkspaceView('studio');setStudioStep(1);
     document.getElementById('pruvs-business-campaign-workspace')?.scrollIntoView?.({behavior:'smooth',block:'start'});
     setEditingPromotionId(copy?'':p.id);
     setProgramId(p.program_id);setHeadline(p.headline);setMessage(p.message);
@@ -108,7 +136,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     if(uploadPending||mediaPreviewError){
       setError('Finish uploading the campaign picture successfully before generating AI copy from it.');return;
     }
-    setAiBusy(true);setError('');setNotice('');
+    setAiBusy(true);beginAIProgress(t('Writing your campaign text…'));setError('');setNotice('');
     try{
       const result=await call('/v1/merchant/promotions/ai-draft',token,{
         program_id:programId,skill_id:skillId,skill_version:1,goal:goal.trim(),audience:audience.trim(),tone,
@@ -123,7 +151,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       setHeadline(result.draft.headline);setMessage(result.draft.message);
       setDraftPreview(result.draft);
       setNotice(result.source_image_used?'AI copy uses your uploaded picture as its subject. Review and edit before generating artwork.':'AI copy generated. Review and edit before saving; publishing remains manual.');
-    }catch(e){setError(e.message)}finally{setAiBusy(false)}
+    }catch(e){setError(e.message)}finally{setAiBusy(false);finishAIProgress()}
   }
   async function generateAIArtwork(){
     if(imageOrigin==='upload'){
@@ -133,7 +161,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       setError('Generate and review AI campaign copy first, then create artwork.');
       return;
     }
-    setAssetBusy(true);setError('');setNotice('');
+    setAssetBusy(true);beginAIProgress(t('Creating campaign artwork…'));setError('');setNotice('');
     try{
       const generated=await call('/v1/merchant/promotions/ai-artwork',token,{
         program_id:programId,headline:headline.trim(),
@@ -157,7 +185,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         setError(t('AI image was saved, but branding failed: {error}. Use Generate branded artwork to retry.',{error:t(renderError.message)}));
       }
     }catch(e){setError(e.message||'AI image generation failed.')}
-    finally{setAssetBusy(false)}
+    finally{setAssetBusy(false);finishAIProgress()}
   }
   function applyGallery(items){
     setGallery(items);setMediaUrl(items[0]?.media_url||'');setMediaType('image/jpeg');
@@ -226,10 +254,10 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   async function renderGalleryStory(){
     if(gallery.length<2||!headline.trim()||!message.trim()||!draftPreview?.motion_storyboard){setError('Generate and review the AI campaign script first, then create the story from at least two photos.');return;}
-    setAssetBusy(true);setError('');setNotice('Creating a short story with scene changes and transitions…');
+    setAssetBusy(true);beginAIProgress(t('Building your short story…'));setError('');setNotice('Creating a short story with scene changes and transitions…');
     try{const result=await call('/v1/merchant/promotions/media/story',token,{gallery_keys:gallery.map(item=>item.media_key),headline:headline.trim(),message:message.trim(),cta:draftPreview?.cta||'Visit us again',motion_storyboard:draftPreview?.motion_storyboard||'',watermark_text:watermark.trim()||'Pruvs Business',format:'mp4'});
       setMediaUrl(result.media_url);setMediaType(result.media_type);setArtworkKey('');setRenderedKey(result.media_key||'');setRenderedSignature(["mp4",headline.trim(),watermark.trim()].join('|'));setCreativeFormat('mp4');setImageOrigin('upload');setMediaPreviewError(false);setNotice('Story created from your gallery. It will appear after the photos in the customer carousel.');
-    }catch(e){setError(e.message);setNotice('');}finally{setAssetBusy(false)}
+    }catch(e){setError(e.message);setNotice('');}finally{setAssetBusy(false);finishAIProgress()}
   }
   function moveGallery(i,j){
     if(j<0||j>=gallery.length)return;
@@ -277,14 +305,14 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   async function renderArtwork(){
     if(!artworkKey){setError('Upload or generate a campaign picture first.');return;}
-    setAssetBusy(true);setError('');
+    setAssetBusy(true);beginAIProgress(t('Preparing your campaign creative…'));setError('');
     try{
       const result=await renderSelectedArtwork(artworkKey);
       setMediaUrl(result.media_url);setMediaType(result.media_type);setRenderedKey(result.media_key||'');
       setRenderedSignature(renderSignature);
       setUploadPending(false);setMediaPreviewError(false);
       setNotice(t('Branded {format} ready. Review the preview and save your promotion draft.',{format:creativeFormat.toUpperCase()}));
-    }catch(e){setError(e.message)}finally{setAssetBusy(false)}
+    }catch(e){setError(e.message)}finally{setAssetBusy(false);finishAIProgress()}
   }
   useEffect(()=>{if(!published.some(p=>p.id===programId))setProgramId(published[0]?.id||'');},[programs,programId]);
   // A changed program updates the starting brief; merchant edits remain intact otherwise.
@@ -315,7 +343,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   function startNewCampaign(){
     setEditingPromotionId('');setHeadline('');setMessage('');setDays(14);setDraftPreview(null);
     resetMedia();setError('');setNotice('Create a campaign draft. Publication always requires approval.');
-    setWorkspaceView('studio');
+    setWorkspaceView('studio');setStudioStep(1);
   }
   function manage(action,p,confirmation,noticeMessage,after){
     if(confirmation&&!window.confirm(confirmation))return;
@@ -379,8 +407,8 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   return <section id="pruvs-business-campaign-workspace" className="panel promo-console">
     <div className="panel-heading"><h2>{t(mode==='promotions'?'Campaigns':'Issue purchase verification code')}</h2>{mode!=='promotions'&&<span>PRUVS PILOT</span>}</div>
-    {error&&<InlineError className="promo-error" message={error} onDismiss={()=>setError('')}/>}
-    {notice&&<p className="promo-notice" role="status"><CheckCircle2 size={16}/>{t(notice)}</p>}
+    {error&&!(mode==='promotions'&&workspaceView==='studio')&&<InlineError className="promo-error" message={error} onDismiss={()=>setError('')}/>}
+    {notice&&!(mode==='promotions'&&workspaceView==='studio')&&<p className="promo-notice" role="status"><CheckCircle2 size={16}/>{t(notice)}</p>}
     {mode==='promotions'?<>
       <div className="pruvs-campaign-workspace-tabs" role="group" aria-label={t('Campaign workspace views')}>
         <button type="button" className={workspaceView==='studio'?'active':''} aria-pressed={workspaceView==='studio'} onClick={()=>setWorkspaceView('studio')}><Sparkles size={17}/> {t('Campaign Studio')}</button>
@@ -388,6 +416,8 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       </div>
       {workspaceView==='studio'&&canManage&&<>
       <section className="pruvs-ai-studio">
+        {error&&<InlineError className="promo-error" message={error} onDismiss={()=>setError('')}/>}
+        {notice&&<p className="promo-notice" role="status"><CheckCircle2 size={16}/>{t(notice)}</p>}
         <div className="pruvs-ai-studio-heading">
           <span className="pruvs-studio-2027-icon"><Sparkles size={23}/></span>
           <div className="pruvs-studio-2027-heading-copy">
@@ -402,14 +432,22 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
           <small>{t('One live campaign per merchant · Resets {date}',{date:new Date(quota.resets_at).toLocaleDateString(locale==='ro'?'ro-RO':'en-GB')})}</small>
           {aiProfile&&<small>{t(aiProfile.customized?'Your campaign AI script is personalized. Your saved copy edits guide future drafts.':'Your saved campaign copy edits guide future AI drafts.')}</small>}
         </div>}
-        <div className="pruvs-studio-2027-progress" aria-label={t('Campaign creation stages')}>
-          <span className={mediaUrl?'is-done':''}>01 <b>{t('Photo')}</b><small>{t(mediaUrl?'Added':'Optional')}</small></span>
-          <span className={creativeInstructions.trim()?'is-done':''}>02 <b>{t('Direction')}</b><small>{t('Editable brief')}</small></span>
-          <span className={headline.trim().length>=5&&message.trim().length>=10?'is-done':''}>03 <b>{t('Copy')}</b><small>{t('Review required')}</small></span>
-          <span className={mediaUrl&&mediaType===targetMediaType&&!mediaNeedsRendering?'is-done':''}>04 <b>{t('Creative')}</b><small>{t('Draft then publish')}</small></span>
+        <div className="pruvs-studio-2027-progress" aria-label={t('Campaign creation steps')}>
+          {[
+            {number:1,title:t('Campaign details'),summary:t('Offer and audience')},
+            {number:2,title:t('Photos'),summary:t(gallery.length?'{count} of 5 added':'Optional',{count:gallery.length})},
+            {number:3,title:t('AI copy'),summary:t(draftPreview?'Ready to review':'Generate and edit')},
+            {number:4,title:t('Test and save'),summary:t('Preview before saving')},
+          ].map(step=><button type="button" key={step.number} className={`${studioStep===step.number?'is-current ':''}${studioStep>step.number?'is-done':''}`} disabled={step.number>studioStep||aiBusy||assetBusy} aria-current={studioStep===step.number?'step':undefined} onClick={()=>{setStudioStep(step.number);setError('');}}><span>0{step.number}</span><b>{step.title}</b><small>{step.summary}</small></button>)}
         </div>
-        <div className="pruvs-studio-2027-workspace">
+        {aiProgress&&<div className="pruvs-ai-progress" role="status" aria-live="polite">
+          <div className="pruvs-ai-progress-copy"><b>{aiProgress.label}</b><span>{aiProgress.percent}%</span></div>
+          <progress max="100" value={aiProgress.percent} aria-label={t('Estimated AI progress: {percent} percent',{percent:aiProgress.percent})}/>
+          <small>{t('Estimated progress; generation time varies. Keep this page open while Pruvs AI works.')}</small>
+        </div>}
+        <div className={`pruvs-studio-2027-workspace ${studioStep===4?'is-review':''}`}>
           <div className="pruvs-studio-2027-editor">
+        {studioStep===1&&<>
         <label className="pruvs-ai-program-select">{t('Published loyalty program')}<select required value={programId} disabled={Boolean(editingPromotionId)} onChange={e=>changeProgram(e.target.value)}>{published.map(p=><option key={p.id} value={p.id}>{programDisplayName(p)}</option>)}</select></label>
         <div className="pruvs-ai-grid">
           <label>{t('Campaign specialist')}<select value={skillId} onChange={e=>{const id=e.target.value;setSkillId(id);const skill=skills.find(s=>s.id===id);if(skill)setCreativeInstructions(locale==='ro'?skill.briefRo:skill.briefEn);}}>{skills.map(s=><option key={s.id} value={s.id}>{locale==='ro'?s.ro:s.en}</option>)}</select></label>
@@ -420,7 +458,8 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
           <label>{t('Watermark text')}<input value={watermark} maxLength={70} onChange={e=>setWatermark(e.target.value)}/></label>
         </div>
         {currentProgram&&<div className="pruvs-ai-criteria"><strong>{t('Program conditions (locked)')}</strong><small>{programDisplayName(currentProgram)} · {t('Minimum {minimum} RON · {count} verified purchases → {reward} RON reward',{minimum:(currentProgram.min_purchase_minor/100).toFixed(2),count:currentProgram.stamps_required,reward:(currentProgram.reward_minor/100).toFixed(2)})}</small></div>}
-        <div className="pruvs-ai-image-source" aria-label={t('Main campaign picture and subject')}>
+        </>}
+        {studioStep===2&&<div className="pruvs-ai-image-source" aria-label={t('Main campaign picture and subject')}>
           <div><h4>1. {t('Main campaign picture and subject')}</h4>
             <p>{t('Upload a product or scene photo first. Pruvs AI will describe what is visible in this image and use it as the main subject. PNG, GIF and MP4 will use the same photo.')}</p></div>
           <label className="btn outline pruvs-ai-file"><ImagePlus size={17}/>{creativeFormat==='gallery'?t('Add campaign pictures · {count} of 5',{count:gallery.length}):t(imageOrigin==='upload'?'Replace main picture':'Upload main campaign picture')}
@@ -450,11 +489,10 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
               </article>)}
             </div>
           </>}
-          {creativeFormat==='gallery'&&<><button type="button" className="btn primary pruvs-story-create" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10||!draftPreview?.motion_storyboard} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from all {count} photos',{count:gallery.length})}</button>
-            {!draftPreview?.motion_storyboard&&<small>{t('Generate and review the AI copy first so the movie uses your campaign script and location details.')}</small>}</>}
-          {imageOrigin==='upload'&&<small role="status">{t(creativeFormat==='gallery'?'The first picture is the cover. AI uses all selected pictures.':'The uploaded picture is the main visual for this campaign.')}</small>}
+                     {imageOrigin==='upload'&&<small role="status">{t(creativeFormat==='gallery'?'The first picture is the cover. AI uses all selected pictures.':'The uploaded picture is the main visual for this campaign.')}</small>}
           {!mediaUrl&&!localMediaPreview&&<small>{t('Optional for a text-only promotion. To make a photo-led campaign, upload the image before generating copy.')}</small>}
-        </div>
+        </div>}
+        {studioStep===1&&<>
         <div className="pruvs-ai-brief-editor" aria-label={t('Predefined campaign brief editor')}>
           <div className="row between wrap"><h4>2. {t('Predefined campaign text · edit before generating')}</h4>
             <button type="button" className="btn subtle" disabled={!currentProgram||aiBusy||assetBusy} onClick={()=>setCreativeInstructions(predefinedCampaignBrief({...currentProgram,title:programDisplayName(currentProgram)},locale))}>{t('Restore predefined text')}</button></div>
@@ -470,37 +508,38 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
             artwork:t(aiReadiness.artwork_ready?'Configured':'Unavailable'),
             media:t(aiReadiness.media_ready?'Configured':'Needs attention'),
           })}
-          {aiReadiness.media_ready===false&&<p role="alert">
-            {aiReadiness.media_issue==='missing_settings'?t('Missing Render settings: {settings}',{settings:(aiReadiness.media_missing_settings||[]).join(', ')}):
+          {aiReadiness.media_ready===false&&<InlineError className="promo-error" message={
+            aiReadiness.media_issue==='missing_settings'?t('Missing Render settings: {settings}',{settings:(aiReadiness.media_missing_settings||[]).join(', ')}):
              t(aiReadiness.media_issue==='invalid_r2_endpoint'?'The R2 endpoint must be an HTTPS S3 API URL (not the public r2.dev URL).':
               aiReadiness.media_issue==='invalid_public_base_url'?'The public base URL must start with https:// and contain only the media base path.':
               aiReadiness.media_issue==='public_hostname_not_allowlisted'?'The public base URL hostname is not present in PRUVS_CAMPAIGN_MEDIA_HOSTS. Use the hostname only, without https://.':
-              'Check campaign storage URLs in the Render service environment.')}
-          </p>}
+              'Check campaign storage URLs in the Render service environment.')
+          }/>}
           {aiReadiness.media_ready===true&&!aiReadiness.ai_images_enabled&&<p>{t('AI image generation is disabled by PRUVS_BUSINESS_AI_IMAGES_ENABLED.')}</p>}
           <small>{t('Configuration checks do not validate R2 write permissions. Generation may incur provider charges. Nothing publishes automatically.')}</small>
         </div>}
+        </>}
+        {studioStep===3&&<>
         <div className="pruvs-ai-copy-editor" aria-label={t('Review campaign copy before artwork')}>
           <h4>3. {t('Campaign copy · review and edit before generating artwork')}</h4>
           <p className="helper">{t('Generate AI copy from your edited brief, then review the resulting headline and message before making artwork.')} {t('Keep numerical reward conditions in the loyalty program, not the campaign headline or message.')}</p>
           <label>{t('Promotion headline')}<input value={headline} minLength={5} maxLength={100} required placeholder={t('A little extra for your next visit')} onChange={e=>setHeadline(e.target.value)}/><small className="pruvs-studio-char-count">{headline.length}/100 {t('characters · Visible on the Core preview')}</small></label>
           <label>{t('Promotional message')}<textarea value={message} minLength={10} maxLength={500} required rows={4} placeholder={t('Join our loyalty program and earn a reward after qualifying visits.')} onChange={e=>setMessage(e.target.value)}/><small className="pruvs-studio-char-count">{message.length}/500 {t('characters · Core cards show a concise version')}</small></label>
         </div>
-        <div className="pruvs-ai-actions"><button type="button" className="btn primary" disabled={!programId||uploadPending||mediaPreviewError||aiBusy||assetBusy||busy||aiReadiness?.copy_ready===false} onClick={generateDraft}><WandSparkles size={17}/>{t(aiBusy?'Creating AI draft…':'Generate AI copy')}</button>
-          {imageOrigin==='upload'?<p className="pruvs-ai-photo-note" role="status">{t('Select PNG, GIF or MP4, then generate branded artwork or save the draft to render it automatically.')}</p>:
-            <button type="button" className="btn primary" disabled={creativeFormat==='gallery'||!programId||!draftPreview||!headline.trim()||assetBusy||aiBusy||busy||aiReadiness?.artwork_ready===false} onClick={generateAIArtwork}><Sparkles size={17}/>{t(assetBusy?'Creating artwork…':creativeFormat==='png'?'Generate AI image (no photo)':'Generate AI source + {format}',{format:creativeFormat.toUpperCase()})}</button>}
-
+        <div className="pruvs-ai-actions"><button type="button" className="btn primary" disabled={!programId||uploadPending||mediaPreviewError||aiBusy||assetBusy||busy||aiReadiness?.copy_ready===false} onClick={generateDraft}><WandSparkles size={17}/>{t(aiBusy?'Creating AI draft…':'Generate AI copy')}</button></div>
+        </>}
+        {studioStep===4&&<>
+        <div className="pruvs-ai-actions">{imageOrigin==='upload'?<p className="pruvs-ai-photo-note" role="status">{t('Your uploaded picture will be used in the campaign creative.')}</p>:<button type="button" className="btn primary" disabled={creativeFormat==='gallery'||!programId||!draftPreview||!headline.trim()||assetBusy||aiBusy||busy||aiReadiness?.artwork_ready===false} onClick={generateAIArtwork}><Sparkles size={17}/>{t(assetBusy?'Creating artwork…':creativeFormat==='png'?'Generate AI image (no photo)':'Generate AI source + {format}',{format:creativeFormat.toUpperCase()})}</button>}
           <button type="button" className="btn outline" disabled={creativeFormat==='gallery'||!artworkKey||assetBusy||!headline.trim()} onClick={renderArtwork}><Film size={17}/>{assetBusy?t('Processing artwork…'):t('Generate {format} artwork',{format:creativeFormat.toUpperCase()})}</button>
         </div>
-        {draftPreview&&<div className="pruvs-ai-preview"><strong>{t('AI copy preview')}</strong><p><b>{draftPreview.cta}</b> · {draftPreview.visual_brief}</p><small>{t('Suggested motion: {motion}',{motion:draftPreview.motion_storyboard})}</small></div>}
-        <p className="helper">{t(creativeFormat==='png'?
-          'The selected output is a still image. Choose GIF or MP4 to create a short moving campaign.':
-          'AI creates the source picture; Pruvs then turns it into the selected three-second {format} with subtle motion.',{format:creativeFormat.toUpperCase()})}</p>
+        {draftPreview&&<div className="pruvs-ai-preview"><strong>{t('AI copy preview')}</strong><p><b>{draftPreview.cta}</b> · {draftPreview.visual_brief}</p>{draftPreview.motion_storyboard&&<small>{t('Suggested motion: {motion}',{motion:draftPreview.motion_storyboard})}</small>}</div>}
+        <p className="helper">{t(creativeFormat==='png'?'The selected output is a still image. Choose GIF or MP4 to create a short moving campaign.':'AI creates the source picture; Pruvs then turns it into the selected three-second {format} with subtle motion.',{format:creativeFormat.toUpperCase()})}</p>
         {mediaNeedsRendering&&<p className="helper" role="status">{t('Saving this promotion will generate the {format} creative automatically.',{format:creativeFormat.toUpperCase()})}</p>}
         {mediaUrl&&!artworkKey&&mediaType!==targetMediaType&&<p className="helper">{t("To change this saved campaign's format, upload its original picture again.")}</p>}
         <p className="helper">{t('Review and approve the message and selected format before publishing.')}</p>
-          </div>
-          <div className="pruvs-studio-2027-preview">
+        </>}
+        </div>
+        {studioStep===4&&<div className="pruvs-studio-2027-preview" id="pruvs-campaign-preview" ref={previewRef} tabIndex={-1}>
             <CorePromotionPreview
               key={String(displayedMediaUrl||'empty')+'-'+String(mediaPreviewError)}
               program={currentProgram} merchantName={merchantName}
@@ -519,10 +558,10 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
               </div>
             </div>}
             <p className="pruvs-studio-2027-preview-note">{t('This card uses the same campaign styles as Pruvs Core. Previewing does not publish an offer or award a stamp.')}</p>
-          </div>
+          </div>}
         </div>
       </section>
-      <form className="promo-form" onSubmit={e=>{
+      {studioStep===4&&<form className="promo-form" onSubmit={e=>{
         e.preventDefault();
         if(mediaCannotSave){setError('The selected picture is not stored or its public preview failed. Remove it to save text only, or upload again.');return;}
         if(!programId||headline.trim().length<5||headline.trim().length>100||message.trim().length<10||message.trim().length>500||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>90){
@@ -558,11 +597,18 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       }}>
         <p className="helper">{t('Review the editable campaign text above before saving. Publishing remains a separate merchant approval action.')}</p>
         <label>{t('Display period (days)')}<input type="number" min="1" max="90" value={days} onChange={e=>setDays(e.target.value)}/></label>
-        <div className="pruvs-ai-actions">
+        <div className="pruvs-ai-actions pruvs-studio-final-actions">
+          {creativeFormat==='gallery'&&<button type="button" className="btn primary pruvs-story-create" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10||!draftPreview?.motion_storyboard} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from all {count} photos',{count:gallery.length})}</button>}
+          <button type="button" className="btn outline" onClick={testCampaignPreview}><CheckCircle2 size={17}/>{t('Test campaign preview')}</button>
           <button className="btn primary" disabled={busy||assetBusy||!programId||mediaCannotSave}>{t(editingPromotionId?'Update promotion draft':'Save promotion draft')}</button>
           {editingPromotionId&&<button type="button" className="btn subtle" onClick={()=>{setEditingPromotionId('');setHeadline('');setMessage('');resetMedia();setNotice('Draft editing canceled.')}}>{t('Cancel editing')}</button>}
         </div>
-      </form>
+      </form>}
+      <div className="pruvs-studio-step-nav">
+        <button type="button" className="btn outline" disabled={studioStep===1||aiBusy||assetBusy} onClick={()=>{setError('');setStudioStep(current=>Math.max(1,current-1));}}>{t('Back')}</button>
+        <span>{t('Step {step} of 4',{step:studioStep})}</span>
+        {studioStep<4&&<button type="button" className="btn primary" disabled={aiBusy||assetBusy||(studioStep===3&&(!draftPreview||headline.trim().length<5||message.trim().length<10))} onClick={advanceStudio}>{t('Continue')}</button>}
+      </div>
       {!published.length&&<p className="helper">{t('Publish a loyalty program first to create a promotion.')}</p>}
       </>}
       {workspaceView==='studio'&&!canManage&&<p className="helper">{t('Only merchant owners or managers can edit and publish campaigns. You may review the campaign library.')}</p>}
