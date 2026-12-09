@@ -156,6 +156,16 @@ def invoice_json(row):
 def usage(db, mid):
     return {**usage_counts(db,mid),'ai_credits_consumed':ai_used(db,mid)}
 
+
+def active_plan_key(db, account):
+    if account is None:
+        return None
+    if account.price_id:
+        matched=db.scalar(select(Plan.key).where(Plan.stripe_price_id==account.price_id))
+        if matched:
+            return matched
+    return account.plan
+
 @router.get('/v1/merchant/billing')
 def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     ready = billing_schema_ready(db)
@@ -185,7 +195,7 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
         except Exception:
             pass
     return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
-            'plans':catalog(db), 'plan':row.plan if row else None, 'status':row.status if row else 'none',
+            'plans':catalog(db), 'plan':active_plan_key(db,row), 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
             'current_price_id':row.price_id if row else None,
             'has_customer':bool(row and row.customer_id),

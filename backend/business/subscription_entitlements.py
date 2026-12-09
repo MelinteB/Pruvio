@@ -27,7 +27,14 @@ def paid_plan(db,mid):
         end=end.replace(tzinfo=timezone.utc)
     if not end or end<=utcnow() or account.status in ('unpaid','incomplete','incomplete_expired'):
         raise HTTPException(403,'A paid subscription is required to add resources or generate AI content.')
-    plan=db.get(Plan,account.plan)
+    # A payment-confirmed current Stripe price is the source of truth if a
+    # webhook left the denormalized plan key stale.
+    plan_key=account.plan
+    if account.price_id:
+        matched=db.scalar(select(Plan.key).where(Plan.stripe_price_id==account.price_id))
+        if matched:
+            plan_key=matched
+    plan=db.get(Plan,plan_key)
     if not plan:
         raise HTTPException(503,'Subscription limits are unavailable.')
     return plan
