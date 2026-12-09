@@ -69,9 +69,32 @@ export function BillSummaryStrip({data,mine,currency}) {
   const count=Number(data.expected_participants_count||0);
   const joined=Number(data.joined_participants_count||0);
   const progress=count>0?Math.min(100,100*joined/count):0;
-  return <section className="core-bill-hero" aria-label={t("Bill overview" )}>
-    <div className="core-bill-summary"><span className="core-overline">{t("SHARED BILL OVERVIEW")}</span><div className="core-bill-amounts"><div><small>{t("Bill total with tip")}</small><strong>{money(data.grand_total,currency)}</strong></div><div><small>{t("Your share")}</small><strong>{money(mine?.total,currency)}</strong></div><div><small>{t("Still to split")}</small><strong>{money(data.remaining_total,currency)}</strong></div></div><div className="core-bill-progress"><div className="core-progress-label"><span><Users size={15}/> {joined} {t("of")} {count} {t("participants joined")}</span><span>{data.status==='open'?'Open':'Closed'}</span></div><div className="core-progress-track"><div style={{width:progress+'%'}}/></div></div></div>
-    <div className="core-bill-people" aria-label={t("People in this bill" )}>{(data.participants||[]).slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(data.participants || []), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
+  const isOpen=data.status==='open';
+  const people=(data.participants||[]);
+  return <section className="core-bill-hero" aria-label={t("Bill overview")}>
+    <div className="core-bill-summary">
+      <div className="core-bill-summary-heading">
+        <div><span className="core-overline">{t("SHARED BILL OVERVIEW")}</span><strong className="core-bill-status-chip" data-status={isOpen?'open':'closed'}>{isOpen?<ClipboardList size={14}/>:<CheckCircle2 size={14}/>}<span>{isOpen?t('Open'):t('Closed')}</span></strong></div>
+        <span className="core-bill-summary-subtitle">{isOpen?t('Follow the split as everyone joins and selects their items.'):t('This bill split is complete.')}</span>
+      </div>
+      <div className="core-bill-amounts">
+        <div><small>{t("Bill total with tip")}</small><strong>{money(data.grand_total,currency)}</strong></div>
+        <div><small>{t("Your share")}</small><strong>{money(mine?.total,currency)}</strong></div>
+        <div><small>{t("Still to split")}</small><strong>{money(data.remaining_total,currency)}</strong></div>
+      </div>
+      <div className="core-bill-progress">
+        <div className="core-progress-label"><span><Users size={15} aria-hidden="true"/> {joined} {t("of")} {count} {t("participants joined")}</span><span>{Math.round(progress)}%</span></div>
+        <div className="core-progress-track" role="progressbar" aria-label={t("Participants joined")} aria-valuemin="0" aria-valuemax={count||1} aria-valuenow={joined}><div style={{width:progress+'%'}}/></div>
+      </div>
+    </div>
+    <div className="core-bill-split-art" role="img" aria-label={t("A receipt split between the people sharing the bill")}>
+      <span className="core-bill-art-glow" aria-hidden="true"/>
+      <span className="core-bill-art-receipt" aria-hidden="true"><ReceiptText size={23}/><i/><i/><i/></span>
+      <span className="core-bill-art-branch" aria-hidden="true"><ArrowRight size={17}/></span>
+      <span className="core-bill-art-people" aria-hidden="true"><span><Users size={19}/></span><span><Users size={19}/></span></span>
+      <span className="core-bill-art-caption">{t('One bill, shared fairly')}</span>
+    </div>
+    <div className="core-bill-people" aria-label={t("People in this bill")}>{people.slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(people), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
   </section>;
 }
 
