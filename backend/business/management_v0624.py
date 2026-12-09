@@ -69,12 +69,9 @@ def program_counts(db, p):
     outstanding=count(Reward,Reward.merchant_id==p.merchant_id,Reward.status.in_(('available','reserved')))
     purchase_codes=count(PurchaseCode,PurchaseCode.merchant_id==p.merchant_id)
     redemptions=0
-    try:
-        from .models_v067 import DiscountRedemption
-        if inspect(db.get_bind()).has_table(DiscountRedemption.__tablename__):
-            redemptions=count(DiscountRedemption,DiscountRedemption.merchant_id==p.merchant_id)
-    except Exception:
-        redemptions=0
+    from .models_v067 import DiscountRedemption
+    if inspect(db.get_bind()).has_table(DiscountRedemption.__tablename__):
+        redemptions=count(DiscountRedemption,DiscountRedemption.merchant_id==p.merchant_id)
     return {'memberships':count(Membership),
             'in_progress_memberships':count(Membership,Membership.stamps>0),
             'pending_claims':count(ReceiptClaim,ReceiptClaim.merchant_id==p.merchant_id,ReceiptClaim.status=='pending'),
