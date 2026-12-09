@@ -23,15 +23,16 @@ export function userMessage(value){
   return text;
 }
 
-export default function InlineError({message,children,onDismiss,className=''}){
+const InlineError=React.forwardRef(function InlineError({message,children,onDismiss,className=''},ref){
   const {t}=useBusinessLanguage();
   const [dismissed,setDismissed]=useState(false);
   const text=userMessage(message??children);
   useEffect(()=>setDismissed(false),[text]);
   if(dismissed)return null;
-  return <div className={['pruvs-inline-error',className].filter(Boolean).join(' ')} role="alert" aria-live="assertive">
+  return <div ref={ref} className={['pruvs-inline-error',className].filter(Boolean).join(' ')} role="alert" aria-live="assertive">
     <AlertCircle size={16} aria-hidden="true"/>
     <span>{t(text)}</span>
     <button type="button" className="pruvs-inline-error-dismiss" aria-label={t('Dismiss error')} title={t('Dismiss error')} onClick={()=>{setDismissed(true);onDismiss?.()}}><X size={15}/></button>
   </div>;
-}
+});
+export default InlineError;
