@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Users, Share2, Copy, Minus, Plus, Check, ArrowRight, ExternalLink, MessageCircle, UserRoundX } from 'lucide-react';
+import { Users, Share2, Copy, Minus, Plus, Check, CheckCircle2, ArrowLeft, ArrowRight, ClipboardList, ExternalLink, MessageCircle, UserRoundX } from 'lucide-react';
 import ItemSwipeGesture from './ItemSwipeGesture';
 import { request, send, money, copy } from './api';
 import { useApp, useLoad, Title, Panel, Field, Spinner, Message, Badge } from './common';
