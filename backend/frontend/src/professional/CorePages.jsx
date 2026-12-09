@@ -117,14 +117,14 @@ export function itemAllocationState(item, myParticipantId) {
 
 /** Separate views keep the existing bill actions and data; URL query allows direct links. */
 export function BillFlowNav({active='items',onChange=()=>{}}) {
-  const sections=[['items','Select items',ClipboardList],['people','People',Users]];
+  const sections=[['items','Select items',ClipboardList],['people','People',Users],['summary','Review',ReceiptText]];
   return <nav className="core-bill-tabs v22-bill-tabs" aria-label={t("Bill sections" )} role="tablist">
     {sections.map(([id,label,Icon],index)=><button type="button" role="tab" aria-selected={active===id}
-      key={id} className={active===id?'is-active':''} onClick={()=>onChange(id)}
+      key={id} className={active===id?'is-active':sections.findIndex(([sectionId])=>sectionId===active)>index?'is-complete':''} onClick={()=>onChange(id)}
       aria-label={t(label)}>
       <span className="core-bill-tab-icon" aria-hidden="true"><Icon size={19}/></span>
       <span className="core-bill-tab-copy"><small>{t('Step')} {index+1}</small><strong>{t(label)}</strong></span>
-      {active===id&&<CheckCircle2 size={16} className="core-bill-tab-current" aria-hidden="true"/>}
+      {active===id?<CheckCircle2 size={16} className="core-bill-tab-current" aria-hidden="true"/>:sections.findIndex(([sectionId])=>sectionId===active)>index?<Check size={16} className="core-bill-tab-complete" aria-hidden="true"/>:null}
     </button>)}
   </nav>;
 }
