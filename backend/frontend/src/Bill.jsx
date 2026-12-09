@@ -287,12 +287,12 @@ export default function Bill() {
     <span><CheckCircle2 size={16}/> Step 2 of 2 · Summary & payment</span>
   </nav>:<BillFlowNav active={section} onChange={chooseSection} />}
  {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title="How to divide this bill">
-   <p className="muted">Choose individual items, or split the entire receipt equally after everyone has joined. Switching back restores the earlier item selections.</p>
-   <div className="row wrap">
+   <p className="muted">Choose how the receipt is shared. You can switch back to item-by-item selections at any time.</p>
+   <div className="row wrap pruvs-split-mode-actions">
      <button type="button" className={data.allocation_mode==='equal'?'primary':'secondary'} disabled={busy||settled||data.allocation_mode==='equal'||data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2} onClick={()=>{
        if(window.confirm('Replace the current selections with an equal split? You can restore them afterwards.'))applyAllocation('equal')
-     }}>Split equally</button>
-     <button type="button" className={data.allocation_mode==='items'?'primary':'secondary'} disabled={busy||settled||data.allocation_mode!=='equal'} onClick={()=>applyAllocation('items')}>Return to individual items</button>
+     }}><Users size={17}/><span>Split equally</span></button>
+     <button type="button" className={data.allocation_mode==='items'?'primary':'secondary'} disabled={busy||settled||data.allocation_mode!=='equal'} onClick={()=>applyAllocation('items')}><ClipboardList size={17}/><span>Choose items</span></button>
    </div><div className="pruvs-v7150-assign-all"><label htmlFor="pruvs-assign-everything">Assign every item to</label><select id="pruvs-assign-everything" disabled={busy||settled||data.allocation_mode==='equal'} value={assignTarget||String(data.participants?.[0]?.participant_id||'')} onChange={e=>setAssignTarget(e.target.value)}>{data.participants.map(p=><option key={p.participant_id} value={p.participant_id}>{p.display_name}{p.participant_id===data.my_participant_id?' (you)':''}</option>)}</select><button className="secondary" type="button" disabled={busy||settled||data.allocation_mode==='equal'||!data.participants.length} onClick={()=>{const pid=Number(assignTarget||data.participants[0]?.participant_id);const participant=data.participants.find(p=>p.participant_id===pid);if(participant&&window.confirm('Assign all items to '+participant.display_name+' and replace existing selections?'))applyAllocation('assign-all',{participant_id:pid})}}>Assign all</button></div><small className="pruvs-v7150-mode-note">Mode: {data.allocation_mode==='equal'?'Equal shares':'Individual items'} · Revision {data.allocation_revision??0}</small>
  </Panel>}
  <InviteDialog open={share} onClose={() => setShare(false)} shareUrl={link} billName={data.source_name || 'Shared bill'} onCopied={copied} seatsFull={data.joined_participants_count >= data.expected_participants_count} />
