@@ -776,7 +776,32 @@ Object.assign(RO, {
   "Extended subscription catalog migration is pending.": "Migrarea catalogului extins este în așteptare.",
   "Fiscal issuer legal identity, VAT policy, invoice series and authorized fiscal provider must be configured.": "Identitatea fiscală a emitentului, regimul TVA, seria facturilor și furnizorul fiscal autorizat trebuie configurate.",
   "Customer billing name or address is incomplete.": "Numele sau adresa de facturare a clientului sunt incomplete.",
-  "Merchant fiscal identification must be verified before fiscal issuance.": "Identificarea fiscală a comerciantului trebuie verificată înainte de emitere."
+  "Merchant fiscal identification must be verified before fiscal issuance.": "Identificarea fiscală a comerciantului trebuie verificată înainte de emitere.",
+  "Campaign details": "Detalii campanie",
+  "Offer and audience": "Ofertă și public",
+  "Photos": "Fotografii",
+  "AI copy": "Text AI",
+  "Test and save": "Testează și salvează",
+  "Optional": "Opțional",
+  "{count} of 5 added": "{count} din 5 adăugate",
+  "Ready to review": "Gata de verificare",
+  "Generate and edit": "Generează și editează",
+  "Preview before saving": "Previzualizează înainte de salvare",
+  "Estimated AI progress: {percent} percent": "Progres AI estimat: {percent} la sută",
+  "Estimated progress; generation time varies. Keep this page open while Pruvs AI works.": "Progres estimativ; durata generării poate varia. Păstrează pagina deschisă cât timp lucrează Pruvs AI.",
+  "Writing your campaign text…": "Se redactează textul campaniei…",
+  "Creating campaign artwork…": "Se creează materialul vizual al campaniei…",
+  "Building your short story…": "Se creează povestea video…",
+  "Preparing your campaign creative…": "Se pregătește materialul campaniei…",
+  "Campaign call to action": "Îndemn la acțiune",
+  "Review your customer message and visual before saving.": "Verifică mesajul pentru clienți și materialul vizual înainte de salvare.",
+  "Test campaign preview": "Testează previzualizarea campaniei",
+  "This is the customer view in Pruvs Core. Testing the preview does not publish the campaign.": "Aceasta este previzualizarea din Pruvs Core. Testarea nu publică această campanie.",
+  "Step {step} of 4": "Pasul {step} din 4",
+  "Continue": "Continuă",
+  "Back": "Înapoi",
+  "This program is still connected to records that need to stay on file. Keep it archived and contact support so we can identify the remaining records.": "Programul este încă asociat cu înregistrări care trebuie păstrate. Păstrează-l arhivat și contactează asistența pentru a identifica înregistrările rămase.",
+  "Some linked program records must be retained": "Trebuie păstrate unele înregistrări asociate programului"
 });
 
 Object.assign(RO, {"Plan name (EN)":"Denumire plan (EN)","Plan name (RO)":"Denumire plan (RO)","Description (EN)":"Descriere (EN)","Description (RO)":"Descriere (RO)","Features (EN), one per line":"Beneficii (EN), câte unul pe rând","Features (RO), one per line":"Beneficii (RO), câte unul pe rând"});
