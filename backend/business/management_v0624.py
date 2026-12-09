@@ -87,7 +87,8 @@ def program_counts(db, p):
 def location_counts(db, store):
     programs=db.scalars(select(Program).where(Program.store_id==store.id,Program.merchant_id==store.merchant_id)).all()
     counts={'programs':len(programs),'published_programs':sum(p.status=='published' for p in programs),
-            'pending_claims':0,'outstanding_rewards':0,'in_progress_memberships':0,'campaigns':0}
+            'pending_claims':0,'outstanding_rewards':0,'in_progress_memberships':0,
+            'purchase_codes':0,'redemptions':0,'campaigns':0}
     for p in programs:
         summary=program_counts(db,p)
         for k in ('pending_claims','outstanding_rewards','in_progress_memberships','purchase_codes','redemptions','campaigns'):counts[k]+=summary[k]
