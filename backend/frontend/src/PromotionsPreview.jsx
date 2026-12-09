@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Gift,Sparkles} from 'lucide-react';
+import {Gift} from 'lucide-react';
 import {request} from './api';
 import {t} from './i18n';
 import './promotions-preview.css';
