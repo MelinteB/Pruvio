@@ -307,26 +307,42 @@ def owned_campaign(db:Session,staff:Staff,promotion_id:str)->Promotion:
 
 
 def require_single_active_campaign_slot(db:Session,promotion:Promotion)->None:
-    """Serialize activation and enforce one live customer-facing campaign per merchant."""
+    """Serialize activation and enforce one live customer-facing campaign per location."""
     merchant=db.scalar(select(Merchant).where(
         Merchant.id==promotion.merchant_id,
     ).with_for_update())
     if merchant is None:
         raise HTTPException(409,'The campaign loyalty program is unavailable.')
+    program=db.get(Program,promotion.program_id)
+    if program is None or program.merchant_id!=promotion.merchant_id:
+        raise HTTPException(409,'The campaign loyalty program is unavailable.')
+    store=db.get(Store,program.store_id)
+    location_name=store.name if store and store.merchant_id==promotion.merchant_id else 'this location'
     now=utcnow()
-    active_id=db.scalar(select(Promotion.id).where(
-        Promotion.merchant_id==promotion.merchant_id,
-        Promotion.status=='published',
-        Promotion.expires_at.is_not(None),
-        Promotion.expires_at>now,
-        Promotion.id!=promotion.id,
-    ).limit(1))
-    if active_id:
+    active=db.execute(select(Promotion.id,Promotion.headline)
+        .join(Program,Program.id==Promotion.program_id)
+        .where(
+            Promotion.merchant_id==promotion.merchant_id,
+            Program.merchant_id==promotion.merchant_id,
+            Program.store_id==program.store_id,
+            Promotion.status=='published',
+            Promotion.expires_at.is_not(None),
+            Promotion.expires_at>now,
+            Promotion.id!=promotion.id,
+        ).limit(1)).first()
+    if active:
+        campaign_id,headline=active
         raise HTTPException(409,detail={
             'code':'ACTIVE_CAMPAIGN_EXISTS',
-            'message':'Only one live campaign is allowed for this merchant. Unpublish the current campaign before publishing another.',
+            'message':f'A live campaign already exists at {location_name}. Pause it before publishing another campaign there. Campaigns at other locations can remain live.',
             'merchant_id':promotion.merchant_id,
-            'active_campaign_id':active_id,
+            'location_id':program.store_id,
+            'location_name':location_name,
+            'active_campaign_id':campaign_id,
+            'active_campaign_headline':headline,
+            'blockers':[{'type':'campaign','view':'promotions','campaign_id':campaign_id,
+                         'program_id':program.id,'location_id':program.store_id,
+                         'title':headline,'status':'published','count':1}],
         })
 
 
