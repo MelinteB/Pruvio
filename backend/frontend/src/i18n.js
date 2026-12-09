@@ -1,4 +1,7 @@
 const ro={
+  "We couldn't connect to Pruvs right now. Check your internet connection and try again.":"Nu ne-am putut conecta la Pruvs acum. Verifică conexiunea la internet și încearcă din nou.",
+  "We couldn't complete this request right now. Try again in a moment. If it continues, contact support.":"Nu am putut finaliza această solicitare acum. Încearcă din nou peste puțin timp. Dacă problema persistă, contactează asistența.",
+  "Something went wrong on our side. Please try again in a moment. If it continues, contact support.":"A apărut o problemă la noi. Încearcă din nou peste puțin timp. Dacă problema persistă, contactează asistența.",
   'Sale before discount':'Vânzare înainte de reducere',
   'Voucher discount':'Reducerea voucherului',
   'Customer paid':'Achitat de client',
