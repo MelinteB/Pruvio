@@ -96,3 +96,8 @@
  .pruvs-business-2027 .pruvs-blocker-steps article>.btn{grid-column:2;justify-self:start}
  .pruvs-business-2027 .pruvs-location-tree-heading{align-items:flex-start;flex-direction:column}
 }
+
+.pruvs-business-2027 .pruvs-management-error-dismiss{display:grid;place-items:center;flex:none;width:29px;height:29px;margin:0 0 0 auto;padding:0;border:1px solid #e3c9a7;border-radius:50%;background:#fff8ef;color:#805018;box-shadow:none}
+.pruvs-business-2027 .pruvs-management-error-dismiss:hover{border-color:#c49b67;background:#f8ecd9;color:#6b3f0b}
+.pruvs-business-2027 .pruvs-management-error-dismiss:focus-visible{outline:2px solid #805018;outline-offset:2px}
+.pruvs-business-2027 .pruvs-management-error-dismiss svg{width:14px;height:14px;margin:0;color:inherit}
