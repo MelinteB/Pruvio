@@ -255,3 +255,43 @@
 @media(prefers-reduced-motion:reduce){
   .pruvs-campaign-quota-track i{transition:none}
 }
+
+
+/* Guided creation: each panel is shown on its own step and the final actions stay together. */
+.pruvs-studio-2027-progress>button{
+  appearance:none;border:0;text-align:left;cursor:pointer;display:grid;
+  grid-template-columns:auto 1fr;align-items:center;gap:2px 8px;
+  border-radius:11px;padding:9px 12px;background:rgba(255,255,255,.52);
+  color:#718578;font-size:11px;font-weight:800;min-width:0;
+}
+.pruvs-studio-2027-progress>button b{font-size:12px;letter-spacing:-.01em;color:#335446}
+.pruvs-studio-2027-progress>button small{grid-column:2;font-weight:500;color:#647e70;line-height:1.25}
+.pruvs-studio-2027-progress>button.is-current{background:#fff;color:#087957;box-shadow:0 3px 13px #103e1e0b}
+.pruvs-studio-2027-progress>button.is-current b,.pruvs-studio-2027-progress>button.is-done b{color:#0f684e}
+.pruvs-studio-2027-progress>button:focus-visible{outline:3px solid #65b992;outline-offset:2px}
+.pruvs-studio-2027-workspace{grid-template-columns:minmax(0,1fr)}
+.pruvs-studio-2027-workspace.is-review{grid-template-columns:minmax(0,1fr) minmax(320px,410px)}
+.pruvs-ai-progress{
+  display:grid;gap:7px;padding:14px 16px;border:1px solid #bddfcd;
+  background:#fff;border-radius:15px;box-shadow:0 5px 18px rgba(20,65,41,.05)
+}
+.pruvs-ai-progress-copy{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#164b36;font-size:13px}
+.pruvs-ai-progress-copy span{font-variant-numeric:tabular-nums;font-weight:800;color:#087957}
+.pruvs-ai-progress progress{appearance:none;display:block;width:100%;height:10px;border:0;border-radius:99px;overflow:hidden;background:#e7f0e9}
+.pruvs-ai-progress progress::-webkit-progress-bar{background:#e7f0e9;border-radius:99px}
+.pruvs-ai-progress progress::-webkit-progress-value{background:linear-gradient(90deg,#087957,#61b58a);border-radius:99px;transition:width .35s ease}
+.pruvs-ai-progress progress::-moz-progress-bar{background:linear-gradient(90deg,#087957,#61b58a);border-radius:99px}
+.pruvs-ai-progress small{font-size:11px;line-height:1.45;color:#587264}
+.pruvs-studio-step-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:3px}
+.pruvs-studio-step-nav>span{font-size:12px;color:#557267;font-weight:700}
+.pruvs-studio-final-actions{align-items:center}
+.pruvs-studio-final-actions .pruvs-story-create{width:auto;min-width:min(100%,240px)}
+.pruvs-studio-final-actions .btn{min-height:46px}
+@media(max-width:1180px){
+  .pruvs-studio-2027-workspace.is-review{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:700px){
+  .pruvs-studio-2027-progress>button{padding:9px 8px}
+  .pruvs-studio-final-actions{display:grid!important;grid-template-columns:1fr}
+  .pruvs-studio-final-actions .pruvs-story-create{width:100%}
+}
