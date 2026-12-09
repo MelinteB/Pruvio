@@ -104,8 +104,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
         {filtered.map(p=><article className="pruvs-program-card" key={p.id}>
           <div className="pruvs-program-card-head">
             <span className="pruvs-program-icon"><Gift size={19}/></span>
-            <div className="pruvs-program-meta"><strong>{p.title}</strong>
-              <small>{stores.find(s=>s.id===p.store_id)?.name||t('Location not found')}</small></div>
+            <div className="pruvs-program-meta"><strong>{stores.find(s=>s.id===p.store_id)?.name||t('Location not found')} · {p.title}</strong></div>
             <span className={'pill '+(p.status==='published'?'good':'')}>{t(statusLabel[p.status]||p.status)}</span>
           </div>
           <p className="pruvs-program-description">{p.description||t('No program description')}</p>
@@ -123,7 +122,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
             <span>{t('Discount redemptions')}: <b>{p.redemptions??0}</b></span>
           </div>
           <details className="pruvs-program-tree"><summary><span><MapPin size={14}/>{t(stores.find(s=>s.id===p.store_id)?.name||'Location not found')}</span><ChevronRight size={14}/></summary>
-            <div className="pruvs-program-tree-children"><span className="pruvs-program-tree-current"><Gift size={14}/>{p.title}</span>
+            <div className="pruvs-program-tree-children"><span className="pruvs-program-tree-current"><Gift size={14}/>{stores.find(s=>s.id===p.store_id)?.name||t('Location not found')} · {p.title}</span>
               {campaigns.filter(c=>c.program_id===p.id).length?campaigns.filter(c=>c.program_id===p.id).map(c=><button type="button" key={c.id} onClick={()=>onOpenCampaign?.(c.id,p.id)}><Sparkles size={14}/><span>{c.headline}</span><small>{t(c.status||'draft')}</small><ExternalLink size={13}/></button>):<small>{t('No campaigns in this program')}</small>}
             </div>
           </details>
@@ -172,7 +171,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
     </section>
     {editingProgram&&<div className="pruvs-program-dialog-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget){setEditing(null);setError('');setBlockers([])}}}>
       <section className="pruvs-program-dialog" role="dialog" aria-modal="true" aria-labelledby="pruvs-program-dialog-title">
-        <header className="pruvs-program-dialog-head"><div><span className="eyebrow">{t('Loyalty program')}</span><h2 id="pruvs-program-dialog-title">{t('Edit criteria')}</h2><p>{editingProgram.title}</p></div>
+        <header className="pruvs-program-dialog-head"><div><span className="eyebrow">{t('Loyalty program')}</span><h2 id="pruvs-program-dialog-title">{t('Edit criteria')}</h2><p>{stores.find(s=>s.id===editingProgram.store_id)?.name||t('Location not found')} · {editingProgram.title}</p></div>
           <button type="button" className="btn outline" aria-label={t('Close program editor')} onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={17}/></button>
         </header>
         <div className="pruvs-program-dialog-body">
