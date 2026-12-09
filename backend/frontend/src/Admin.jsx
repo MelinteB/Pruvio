@@ -1,6 +1,9 @@
 import { t } from "./i18n";
 import React, { useState, useEffect } from 'react';
-import { Search, Download, ArrowLeft, Users, Database, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, CreditCard, Database, Download, Settings } from 'lucide-react';
+import { CORE_DATASETS, OperationsOverview, SubscriptionOverview } from './AdminDashboard';
+import AdminRecordList from './AdminRecordList';
+import './core-admin.css';
 import { request, send, headers, money } from './api';
 import { useApp, useLoad, Title, Panel, Field, Message, Spinner, Badge, Empty } from './common';
 function Table({
@@ -224,11 +227,15 @@ export default function Admin() {
   const {
     user
   } = useApp();
-  const catalog = useLoad(() => request('/admin/catalog'), []);
+  const [view, setView] = useState('overview');
+  const catalog = useLoad(() => view === 'records' ? request('/admin/catalog') : Promise.resolve(null), [view]);
   const [entity, setEntity] = useState('users'),
-    [search, setSearch] = useState(''),
     [q, setQ] = useState(''),
     [offset, setOffset] = useState(0),
+    [limit, setLimit] = useState(25),
+    [sort, setSort] = useState(''),
+    [direction, setDirection] = useState('desc'),
+    [conditions, setConditions] = useState([]),
     [filter, setFilter] = useState({
       field: '',
       value: ''
@@ -241,13 +248,13 @@ export default function Admin() {
     [bill, setBill] = useState(null),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
-    [busy, setBusy] = useState(false),
-    [showAdvanced,setShowAdvanced] = useState(false),
-    [showBilling,setShowBilling] = useState(false);
-  const operational = useLoad(() => request('/admin/operational-overview'), []);
+    [busy, setBusy] = useState(false);
   const info = catalog.data?.find(c => c.key === entity);
-  const query = `?q=${encodeURIComponent(q)}&offset=${offset}&field=${encodeURIComponent(filter.field)}&value=${encodeURIComponent(filter.value)}&include_deleted=${showDeleted}`;
-  const records = useLoad(() => request('/admin/records/' + entity + query), [entity, q, offset, filter.field, filter.value, showDeleted]);
+  const options = new URLSearchParams({ q, field: filter.field, value: filter.value,
+    include_deleted: showDeleted, conditions: JSON.stringify(conditions), sort, direction });
+  const query = '?' + new URLSearchParams({ ...Object.fromEntries(options), offset, limit });
+  const records = useLoad(() => view === 'records' ? request('/admin/records/' + entity + query)
+    : Promise.resolve(null), [view, entity, query]);
   async function run(fn) {
     setBusy(true);
     setError('');
@@ -272,11 +279,22 @@ export default function Admin() {
       value: ''
     });
     setQ('');
-    setSearch('');
+    setConditions([]);
+    setSort('');
+    setDirection('desc');
+    setShowDeleted(false);
   }
-  async function open(row) {
+  function showRecords(key, status) {
+    selectEntity(key);
+    if (status) {
+      setConditions([{ field: 'status', operator: 'eq', value: status }]);
+      setShowDeleted(key === 'users' && status === 'deleted');
+    }
+    setView('records');
+  }
+  async function openRecord(key, id) {
     await run(async () => {
-      setRecord(await request('/admin/records/' + entity + '/' + encodeURIComponent(row[info.pk])));
+      setRecord(await request('/admin/records/' + key + '/' + encodeURIComponent(id)));
       setChanges({});
       setBill(null);
       setBills(null);
@@ -295,7 +313,7 @@ export default function Admin() {
   }
   async function exportCSV() {
     await run(async () => {
-      const r = await fetch('/api/v1/admin/records/' + entity + '/export' + query, {
+      const r = await fetch('/api/v1/admin/records/' + entity + '/export?' + options, {
         headers: headers(),
         credentials: 'same-origin'
       });
@@ -308,23 +326,42 @@ export default function Admin() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
   }
-  return <><Title eyebrow={t("ADMINISTRATION" )} title={t("Admin operations")}>{t("Focus on users, receipts, shared bills and reports. Advanced tools are available only when needed.")}</Title>{error && <Message error={error} />} {notice && <Message>{notice}</Message>} {catalog.error && <Message error={catalog.error} />}
- <div className="stats">{operational.data && <><Panel><span>{t("OCR completions this month")}</span><strong>{operational.data.ocr_completed}</strong><small>{operational.data.ocr_attempts} {t("external OCR log entries")}</small></Panel><Panel><span>{t("Messages / notification events")}</span><strong>{operational.data.notification_events}</strong><small>{operational.data.notification_unread} {t("unread outbox events")}</small></Panel></>}{['users', 'cases', 'split_bill_sessions'].map(key => <Panel key={key}><span>{catalog.data?.find(c => c.key === key)?.label || key}</span><strong>{catalog.data?.find(c => c.key === key)?.count ?? '—'}</strong></Panel>)}</div>
- <section className="v22-admin-advanced">
-   <button type="button" className="secondary v22-admin-billing-toggle" aria-expanded={showBilling} onClick={()=>setShowBilling(v=>!v)}>{showBilling?'Hide':'Show'} {t("subscriptions, billing and advanced finance operations")}</button>
-   {showBilling&&<div className="v22-admin-billing"><StripeFinanceSummary/><PendingUpgrades/><InvoiceEmailQueue/><PlanConfiguration/></div>}
- </section>
- <div className="admin-layout"><aside className="panel admin-menu"><h3>{t("Key operations")}</h3>
-   {['users','cases','split_bill_sessions','expense_reports','push_events'].map(key=>{
-     const item=catalog.data?.find(c=>c.key===key);
-     if(!item)return null;
-     return <button key={item.key} className={entity===item.key?'active':''} onClick={()=>selectEntity(item.key)}><span>{item.label}</span><small>{item.count}</small></button>;
-   })}
-   <details open={showAdvanced} onToggle={e=>setShowAdvanced(e.currentTarget.open)}>
-     <summary>{t("Advanced records")}</summary>
-     <p className="muted">{t("Technical and rarely used operations. Changes may affect live data.")}</p>
-     {(catalog.data||[]).filter(item=>!['users','cases','split_bill_sessions','expense_reports','push_events'].includes(item.key)).map(item=><button key={item.key} className={entity===item.key?'active':''} onClick={()=>selectEntity(item.key)}><span>{item.label}</span><small>{item.count}</small></button>)}
-   </details></aside><div>
+  const tabs = [['overview', 'Overview', Activity], ['records', 'Records', Database],
+    ['subscriptions', 'Subscriptions', CreditCard], ['billing', 'Billing settings', Settings]];
+  const keyRecords = CORE_DATASETS.map(([key]) => key);
+  const advanced = (catalog.data || []).filter(item => !keyRecords.includes(item.key));
+  return <div className="core-admin"><Title eyebrow={t('ADMINISTRATION')} title={t('Admin operations')}>
+    {t('Monitor Core activity, manage records and track subscriptions.')}
+  </Title>
+  <nav className="core-admin-nav" aria-label={t('Admin sections')}>
+    {tabs.map(([key, label, Icon]) => <button key={key} type="button" className={view === key ? 'selected' : ''}
+      aria-current={view === key ? 'page' : undefined} onClick={() => setView(key)}><Icon size={16}/> {t(label)}</button>)}
+  </nav>
+  {error && <Message error={error}/>} {notice && <Message>{notice}</Message>}
+  {view === 'overview' && <OperationsOverview openRecords={showRecords}/>}
+  {view === 'subscriptions' && <SubscriptionOverview openUser={id => {
+    showRecords('users'); openRecord('users', id);
+  }}/>}
+  {view === 'billing' && <div className="core-admin-billing">
+    <PlanConfiguration/><StripeFinanceSummary/><PendingUpgrades/><InvoiceEmailQueue/>
+  </div>}
+  {view === 'records' && <div className="core-admin-record-layout">
+    <aside className="core-admin-card core-admin-record-nav" aria-label={t('Record categories')}>
+      <h3>{t('Record categories')}</h3>
+      {CORE_DATASETS.map(([key, label, Icon]) => <button type="button" key={key}
+        className={entity === key ? 'selected' : ''} aria-current={entity === key ? 'true' : undefined}
+        onClick={() => selectEntity(key)}><Icon size={16}/><span>{t(label)}</span>
+        <small>{catalog.data?.find(item => item.key === key)?.count ?? '—'}</small></button>)}
+      <details>
+        <summary>{t('Advanced records')}</summary>
+        {[...new Set(advanced.map(item => entityGroup(item.key)))].map(group => <section key={group}><h4>{t(group)}</h4>
+          {advanced.filter(item => entityGroup(item.key) === group).map(item => <button type="button" key={item.key}
+            className={entity === item.key ? 'selected' : ''} onClick={() => selectEntity(item.key)}>
+            <span>{t(item.label)}</span><small>{item.count}</small></button>)}</section>)}
+      </details>
+      {catalog.error && <Message error={catalog.error}/>}
+    </aside>
+    <div>
  {record ? <Panel><button className="text-button" onClick={() => {
             setRecord(null);
             setBill(null);
@@ -369,13 +406,16 @@ export default function Admin() {
                   value: String(v)
                 });
               }}>{label}</button>)}</div></>}
- </Panel> : <Panel><div className="row between wrap"><h2>{info?.label || entity}</h2><button disabled={busy} onClick={exportCSV}><Download size={16} /> {t("Export CSV")}</button></div>{entity === 'users' && <label className="check"><input type="checkbox" checked={showDeleted} onChange={e => {setShowDeleted(e.target.checked);setOffset(0)}} />{t("Show removed accounts")}</label>}<form className="search-row" onSubmit={e => {
-            e.preventDefault();
-            setQ(search);
-            setOffset(0);
-          }}><Search size={18} /><input aria-label={t("Search records")} placeholder={t("Search these records…")} value={search} onChange={e => setSearch(e.target.value)} /><button>{t("Search")}</button></form>{filter.field && <div className="row"><Badge>{filter.field + ' = ' + filter.value}</Badge><button onClick={() => setFilter({
-              field: '',
-              value: ''
-            })}>{t("Clear filter")}</button></div>}{(records.loading || catalog.loading) ? <Spinner /> : records.error ? <Message error={records.error} /> : <Table rows={records.data?.rows} pk={info?.pk} onSelect={info?.pk ? open : null} actions={entity === 'users' ? row => <div className="row wrap"><button disabled={busy} onClick={() => open(row)}>{t("Edit")}</button><button className="danger" disabled={busy || row.id === user.id || row.status === 'deleted'} onClick={() => act(row, 'delete')}>{t("Remove")}</button></div> : null} />}<div className="row pager"><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 25))}>{t("Previous")}</button><span>{offset + 1}–{Math.min(offset + 25, records.data?.total || 0)} {t("of")} {records.data?.total || 0}</span><button disabled={offset + 25 >= (records.data?.total || 0)} onClick={() => setOffset(offset + 25)}>{t("Next")}</button></div></Panel>}
- </div></div></>;
+ </Panel> : <AdminRecordList key={entity} entity={entity} info={info}
+    records={{ ...records, loading: records.loading || catalog.loading }} q={q} conditions={conditions} legacyFilter={filter}
+    showDeleted={showDeleted} sort={sort} direction={direction} limit={limit} offset={offset} busy={busy}
+    onApply={(search, applied) => { setQ(search); setConditions(applied); setOffset(0); }}
+    onClear={() => { setQ(''); setConditions([]); setFilter({ field: '', value: '' }); setOffset(0); }}
+    onDeleted={value => { setShowDeleted(value); setOffset(0); }}
+    onSort={key => { setDirection(sort === key && direction === 'asc' ? 'desc' : 'asc'); setSort(key); setOffset(0); }}
+    onLimit={value => { setLimit(value); setOffset(0); }} onPage={setOffset}
+    onOpen={row => openRecord(entity, row[info.pk])} onExport={exportCSV}/>}
+    </div>
+  </div>}
+  </div>;
 }

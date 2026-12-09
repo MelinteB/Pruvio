@@ -4,17 +4,19 @@ import json
 import secrets
 import os
 from datetime import datetime
+from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException,Query,Response,Header
 from fastapi.responses import FileResponse
 from pathlib import Path
 from pydantic import ValidationError
-from sqlalchemy import cast,String,or_,inspect,Column,Integer,DateTime,Text,Float,Boolean
+from sqlalchemy import inspect,Column,Integer,DateTime,String,Text
 from app.db.database import get_db,Base
 from app.models.user import User
 from app.models.social_identity import SocialAccount
 from app.models.document import Document
 from app.services import admin_dashboard_service as d
 from app.react_app.auth import admin,revoke_user
+from app.react_app.admin_reporting import activity_summary, filter_records, sort_records
 
 router=APIRouter(prefix='/api/v1/admin')
 legacy_router=APIRouter(prefix='/admin/user-controls',tags=['Admin - User Controls'])
@@ -63,33 +65,45 @@ def catalog(identity=Depends(admin),db=Depends(get_db)):
     return result
 
 
-def filtered(db,entity,q,field,value):
-    model,pk,cols=model_info(entity);query=db.query(model)
-    if q:
-        escaped=q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
-        searchable=[c for c in cols if isinstance(c.type,(String,Text,Integer,Float,Boolean,DateTime))]
-        if searchable:query=query.filter(or_(*[cast(c,String).ilike('%'+escaped+'%',escape='\\') for c in searchable]))
-    if field:
-        column=next((c for c in cols if c.name==field),None)
-        if column is None:raise ValueError('Invalid filter field.')
-        query=query.filter(cast(column,String)==value)
-    return query,pk,cols
+def filtered(db, entity, q, field, value, conditions='', include_deleted=False):
+    model, pk, cols = model_info(entity)
+    visible = {column.name: column for column in cols}
+    query = filter_records(db.query(model), visible, q, field, value, conditions, d.convert)
+    if entity == 'users' and not include_deleted:
+        query = query.filter(User.status != 'deleted')
+    return query, pk, cols
+
 
 @router.get('/records/{entity}')
-def records(entity:str,q:str='',offset:int=Query(0,ge=0),field:str='',value:str='',include_deleted:bool=False,identity=Depends(admin),db=Depends(get_db)):
-    query,pk,cols=filtered(db,entity,q,field,value)
-    if entity=='users' and not include_deleted:query=query.filter(User.status!='deleted')
-    return {'total':query.count(),'rows':[d.serialize(r) for r in query.order_by(pk.desc()).offset(offset).limit(25)]}
+def records(entity: str, q: str = '', offset: int = Query(0, ge=0),
+            field: str = '', value: str = '', include_deleted: bool = False,
+            conditions: str = Query('', max_length=4000), sort: str = '',
+            direction: Literal['asc', 'desc'] = 'desc', limit: int = Query(25, ge=1, le=100),
+            identity=Depends(admin), db=Depends(get_db)):
+    query, pk, cols = filtered(db, entity, q, field, value, conditions, include_deleted)
+    ordered = sort_records(query, {column.name: column for column in cols}, pk, sort, direction)
+    return {'total': query.count(), 'rows': [d.serialize(row) for row in ordered.offset(offset).limit(limit)]}
+
 
 @router.get('/records/{entity}/export')
-def export(entity:str,q:str='',field:str='',value:str='',identity=Depends(admin),db=Depends(get_db)):
-    query,pk,cols=filtered(db,entity,q,field,value)
-    if query.count()>10000:raise ValueError('Narrow the filter to 10,000 records or fewer.')
-    output=io.StringIO();writer=csv.DictWriter(output,fieldnames=[c.name for c in cols]);writer.writeheader()
-    for row in query.order_by(pk).yield_per(100):
-        writer.writerow({k:("'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v) for k,v in d.serialize(row).items()})
-    d.add_audit(db,identity[0].id,'react','export',entity,None);db.commit()
-    return Response(output.getvalue().encode('utf-8-sig'),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename="pruvs-{entity}.csv"'})
+def export(entity: str, q: str = '', field: str = '', value: str = '', include_deleted: bool = False,
+           conditions: str = Query('', max_length=4000), sort: str = '',
+           direction: Literal['asc', 'desc'] = 'desc', identity=Depends(admin), db=Depends(get_db)):
+    query, pk, cols = filtered(db, entity, q, field, value, conditions, include_deleted)
+    ordered = sort_records(query, {column.name: column for column in cols}, pk, sort, direction)
+    if query.count() > 10000:
+        raise ValueError('Narrow the filter to 10,000 records or fewer.')
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=[column.name for column in cols])
+    writer.writeheader()
+    for row in ordered.yield_per(100):
+        writer.writerow({k: ("'" + v if isinstance(v, str) and v.lstrip().startswith(('=', '+', '-', '@')) else v)
+                         for k, v in d.serialize(row).items()})
+    d.add_audit(db, identity[0].id, 'react', 'export', entity, None)
+    db.commit()
+    return Response(output.getvalue().encode('utf-8-sig'), media_type='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename="pruvs-{entity}.csv"'})
+
 
 @router.get('/records/{entity}/{record_id}')
 def record(entity:str,record_id:str,identity=Depends(admin),db=Depends(get_db)):
@@ -244,3 +258,13 @@ def operational_overview(identity=Depends(admin),db=Depends(get_db)):
       'registered_users':db.query(User).filter(User.status!='deleted').count(),
       'receipts':db.query(Case).count(),
       'note':'OCR completions are processed receipt cases; attempts are external-provider log records. Notification events are not delivery confirmation.'}
+
+
+@router.get('/management-overview')
+def management_overview(days: Literal['7', '30', '90'] = '30', identity=Depends(admin), db=Depends(get_db)):
+    from app.models.case import Case
+    from app.models.expense import ExpenseReport
+    from app.models.push_notification import PushEvent
+    from app.models.split_bill_session import SplitBillSession
+
+    return activity_summary(db, (User, Case, SplitBillSession, ExpenseReport, PushEvent), int(days))

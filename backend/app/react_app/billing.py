@@ -6,10 +6,12 @@ source of payment activation. Disabled by default until sandbox is configured.
 import html
 import hashlib
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 from urllib.parse import urlparse
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from app.db.database import get_db, SessionLocal
 from app.models.user import User
@@ -17,6 +19,7 @@ from app.models.pruvs_commerce import DemoSubscription
 from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
     PruvsStripeCheckout, PruvsStripeEvent, PruvsInvoiceEmail)
 from app.react_app.auth import current, admin
+from app.react_app.admin_reporting import acquisition_rows, day_window, escaped_like
 from app.react_app.stripe_tax_policy import catalog_tax_policy
 from app.react_app.subscription_schedule import lower_tier, schedule_downgrade, pending_downgrade, cancel_downgrade
 from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready, core_diagnostic, core_portal_id, resolve_core_portal
@@ -30,7 +33,7 @@ def enabled():
     return os.getenv('PRUVS_STRIPE_ENABLED', 'false').lower() == 'true'
 
 
-def stripe_sdk(require_enabled=True):
+def stripe_sdk(require_enabled=True, timeout=None):
     try:
         import stripe
     except ImportError:
@@ -45,6 +48,9 @@ def stripe_sdk(require_enabled=True):
         raise HTTPException(503, 'Live Stripe payments are not permitted in staging.')
     if not secret.startswith((f'sk_{mode}_', f'rk_{mode}_')):
         raise HTTPException(503, 'Stripe credentials do not match the selected mode.')
+    if timeout is not None:
+        return stripe.StripeClient(secret, stripe_version='2026-11-18.endive',
+                                   http_client=stripe.RequestsClient(timeout=timeout), max_network_retries=0)
     return stripe.StripeClient(secret, stripe_version='2026-11-18.endive')
 
 
@@ -356,6 +362,89 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
     except Exception:
         result['message'] = 'Unable to verify Stripe API; check key, Balance read permission and environment.'
     return result
+
+
+@router.get('/admin/subscriptions')
+def admin_subscriptions(
+    days: Literal['7', '30', '90'] = '30', q: str = Query('', max_length=120),
+    plan: Literal['', 'plus', 'business'] = '', status: str = Query('', max_length=32),
+    focus: Literal['', 'renewing', 'ending', 'attention', 'active'] = '',
+    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
+    identity=Depends(admin), db=Depends(get_db),
+):
+    account = PruvsStripeAccount
+    now = datetime.utcnow()
+    renewal_cutoff = now + timedelta(days=7)
+    linked = account.subscription_id.is_not(None)
+    active = (account.status.in_(('active', 'trialing')) & account.paid_at.is_not(None)
+              & (account.current_period_end > now))
+    renewing = active & account.cancel_at_period_end.is_(False) & (account.current_period_end <= renewal_cutoff)
+    ending = (account.current_period_end > now) & account.cancel_at_period_end.is_(True)
+    attention = account.status.in_(('past_due', 'unpaid', 'incomplete', 'paused'))
+    base = db.query(account).filter(linked)
+    distribution = base.with_entities(account.plan, account.status, func.count()).group_by(
+        account.plan, account.status).order_by(account.status, account.plan).all()
+    start, _ = day_window(int(days))
+    snapshot = {
+        'linked': sum(row[2] for row in distribution),
+        'active': base.filter(active).count(), 'renewing': base.filter(renewing).count(),
+        'ending': base.filter(ending).count(), 'attention': base.filter(attention).count(),
+        'checkouts': db.query(PruvsStripeCheckout).filter(PruvsStripeCheckout.created_at >= start).count(),
+    }
+    query = db.query(account, User.name, User.email).outerjoin(User, User.id == account.user_id).filter(linked)
+    if q.strip():
+        needle = '%' + escaped_like(q.strip()) + '%'
+        query = query.filter(or_(User.name.ilike(needle, escape='\\'), User.email.ilike(needle, escape='\\'),
+                                 cast(account.user_id, String).ilike(needle, escape='\\')))
+    if plan:
+        query = query.filter(account.plan == plan)
+    if status:
+        query = query.filter(account.status == status)
+    if focus:
+        query = query.filter({'renewing': renewing, 'ending': ending, 'attention': attention, 'active': active}[focus])
+    rows = query.order_by(account.updated_at.desc(), account.user_id).offset(offset).limit(limit)
+    return {
+        'summary': snapshot,
+        'distribution': [{'plan': p, 'status': state, 'count': count} for p, state, count in distribution],
+        'total': query.count(),
+        'rows': [{'user_id': row.user_id, 'name': name, 'email': email, 'plan': row.plan,
+                  'status': row.status, 'last_payment_verified': row.paid_at,
+                  'period_end': row.current_period_end, 'cancel_at_period_end': row.cancel_at_period_end}
+                 for row, name, email in rows],
+    }
+
+
+@router.get('/admin/subscription-acquisitions')
+def admin_subscription_acquisitions(days: Literal['7', '30', '90'] = '30',
+                                    identity=Depends(admin), db=Depends(get_db)):
+    """Read the sandbox initial invoices linked to Core, without mutating Stripe."""
+    if (os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() != 'true'
+            or os.getenv('PRUVS_STRIPE_MODE', 'test').lower() != 'test'):
+        raise HTTPException(503, 'Acquisition history is available in Stripe sandbox on staging.')
+    start, dates = day_window(int(days))
+    account = PruvsStripeAccount
+    linked = {row.subscription_id: row for row in db.query(account).filter(
+        account.subscription_id.is_not(None), account.customer_id.is_not(None))}
+    if not linked:
+        return {'dates': dates, 'rows': [], 'truncated': False}
+    params = {'created': {'gte': int(start.replace(tzinfo=timezone.utc).timestamp())},
+              'status': 'paid', 'limit': 100}
+    invoices = []
+    has_more = False
+    try:
+        stripe = stripe_sdk(require_enabled=False, timeout=8)
+        for _ in range(3):
+            page = stripe.v1.invoices.list(params)
+            items = read(page, 'data', []) or []
+            invoices.extend(items)
+            has_more = bool(read(page, 'has_more'))
+            if not has_more or not items or not identifier(items[-1]):
+                break
+            params['starting_after'] = identifier(items[-1])
+    except Exception as error:
+        raise HTTPException(503, 'Stripe acquisition history is unavailable. Check sandbox invoice read access.') from error
+    rows = acquisition_rows(invoices, linked, _invoice_subscription_id, read, identifier, dt, start)
+    return {'dates': dates, 'rows': rows, 'truncated': has_more}
 
 
 @router.get('/admin/finance')
