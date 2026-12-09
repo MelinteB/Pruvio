@@ -94,7 +94,7 @@ export function BillSummaryStrip({data,mine,currency}) {
       <span className="core-bill-art-people" aria-hidden="true"><span><Users size={19}/></span><span><Users size={19}/></span></span>
       <span className="core-bill-art-caption">{t('One bill, shared fairly')}</span>
     </div>
-    <div className="core-bill-people" aria-label={t("People in this bill")}>{people.slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(people), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
+    <div className="core-bill-people" aria-label={t("People in this bill")}>{people.slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(people), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
   </section>;
 }
 
