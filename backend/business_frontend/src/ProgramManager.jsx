@@ -13,7 +13,20 @@ async function changeProgram(path,token,method='POST',body){
   const res=await fetch(API+path,{method,headers:{Authorization:'Bearer '+token,
     'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json().catch(()=>({}));
-  if(!res.ok){const detail=data.detail;const message=typeof detail==='string'?detail:(detail?.message||(Array.isArray(detail)?detail.map(item=>item?.msg||item?.message).filter(Boolean).join(' · '):'' )||data.message||'Could not update loyalty program');const error=new Error(message);error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;}
+  if(!res.ok){
+    const detail=data.detail;
+    const fieldErrors=Array.isArray(detail)?detail.map(item=>{
+      const field=Array.isArray(item?.loc)?item.loc.filter(x=>x!=='body').join('. '):'';
+      return [field,item?.msg||item?.message].filter(Boolean).join(': ');
+    }).filter(Boolean).join(' · '):'';
+    const message=typeof detail==='string'?detail:
+      (detail?.message||fieldErrors||data.message||
+       (res.status===409?'This action conflicts with the program status, location availability, or retained history. Resolve the visible blocker and try again.':
+        res.status===422?'Some program details are invalid. Review the fields and try again.':
+        res.status===403?'Your account does not have permission to change this program.':
+        'The program could not be updated (HTTP '+res.status+'). Refresh and retry; if it continues, contact support with this status code.'));
+    const error=new Error(message);error.status=res.status;error.code=detail?.code;error.blockers=detail?.blockers||[];throw error;
+  }
   return data;
 }
 function criteriaFrom(p){
@@ -52,7 +65,6 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
       notify?.(t(success));
     }catch(e){
       setError(e.message||'Update failed');setErrorProgramId(id);setBlockers(e.blockers||[]);
-      if(keepEditorOpen){const target=programs.find(p=>p.id===id);if(target){setEditing(target.id);setDraft(criteriaFrom(target));}}
     }
     finally{setBusy('')}
   }
@@ -151,7 +163,7 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
           </div>}
           {error&&errorProgramId===p.id&&!editing&&<div className="pruvs-management-error" role="alert">
             <AlertTriangle size={18}/><span>{t(error)}</span>
-            <button type="button" className="btn subtle" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button>
+            <button type="button" className="pruvs-management-error-dismiss" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button>
           </div>}
           {canManage&&['draft','archived'].includes(p.status)&&!canDelete(p)&&
             <small className="pruvs-program-retain-note">{t('Customer, purchase-code, campaign, or redemption history prevents permanent deletion. Keep this program archived to preserve the record.')}</small>}
@@ -164,14 +176,20 @@ export default function ProgramManager({programs=[],stores=[],campaigns=[],token
           <button type="button" className="btn outline" aria-label={t('Close program editor')} onClick={()=>{setEditing(null);setError('');setBlockers([])}}><X size={17}/></button>
         </header>
         <div className="pruvs-program-dialog-body">
-          {error&&<div className="pruvs-management-error" role="alert"><AlertTriangle size={18}/><span>{t(error)}</span><button type="button" className="btn subtle" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button></div>}
+          {error&&<div className="pruvs-management-error" role="alert"><AlertTriangle size={18}/><span>{t(error)}</span><button type="button" className="pruvs-management-error-dismiss" aria-label={t('Dismiss error')} onClick={()=>{setError('');setErrorProgramId('');setBlockers([])}}><X size={14}/></button></div>}
           {editingLocation&&(editingLocation.active===false||editingLocation.archived)&&<div className="pruvs-program-blocker" role="status">
             <div><AlertTriangle size={18}/><span><strong>{t('This program’s location is unavailable.')}</strong><small>{t('Activate the location before publishing or resuming this program.')}</small></span></div>
             <button type="button" className="btn subtle" onClick={()=>{const id=editingLocation.id;setEditing(null);onOpenLocation?.(id)}}>{t('Open location settings')} <ExternalLink size={14}/></button>
           </div>}
           {blockers.length>0&&<div className="pruvs-program-blocker-list">{blockers.map((item,i)=><article key={item.program_id||item.type+i}><span><strong>{t(item.title||item.message||item.type)}</strong>{item.count>0&&<small>{t('{count} records need review',{count:item.count})}</small>}</span>
             <button type="button" className="btn subtle" onClick={()=>{setEditing(null);if(item.view==='loyalty'&&item.program_id)onOpenProgram?.(item.program_id);else if(item.store_id||item.location_id||item.type==='location')onOpenLocation?.(item.store_id||item.location_id||editingProgram.store_id);else onOpenView?.(item.view||'loyalty',item.program_id,item.campaign_id)}}>{t(item.view==='claims'?'Open purchase reviews':item.view==='integrations'?'Open rewards':item.view==='loyalty'?'Open program':'Open location')} <ExternalLink size={13}/></button></article>)}</div>}
-          <form className="pruvs-program-editor" onSubmit={e=>{e.preventDefault();act(editingProgram.id,'PATCH','/v1/merchant/programs/'+editingProgram.id,draft)}}>
+          <form className="pruvs-program-editor" onSubmit={e=>{
+            e.preventDefault();
+            const original=criteriaFrom(editingProgram);
+            const changes=Object.fromEntries(Object.entries(draft).filter(([key,value])=>value!==original[key]));
+            if(!Object.keys(changes).length){setError('No changes to save.');setErrorProgramId(editingProgram.id);return;}
+            act(editingProgram.id,'PATCH','/v1/merchant/programs/'+editingProgram.id,changes);
+          }}>
             <label>{t('Location')}<select required value={draft.store_id||''} onChange={e=>setDraft(x=>({...x,store_id:e.target.value}))}>
               {stores.filter(s=>s.active!==false||s.id===draft.store_id).map(s=><option value={s.id} key={s.id}>{s.name}{s.active===false?' · '+t('Inactive'):''}</option>)}
             </select></label>
