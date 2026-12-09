@@ -3,7 +3,7 @@ from sqlalchemy import String, DateTime, Text, ForeignKey, inspect, select, func
 from sqlalchemy.orm import Mapped, mapped_column
 from fastapi import HTTPException
 from .db import Base
-from .models import Merchant, Store, Program, Membership, ReceiptClaim, Reward, Promotion, uid, utcnow
+from .models import Merchant, Store, Program, Membership, ReceiptClaim, Reward, Promotion, PurchaseCode, uid, utcnow
 from datetime import datetime
 import json
 
@@ -67,11 +67,21 @@ def audit(db, staff, kind, object_id, action, details=None):
 def program_counts(db, p):
     count=lambda model, *where: db.scalar(select(func.count(model.id)).where(model.program_id==p.id,*where)) or 0
     outstanding=count(Reward,Reward.merchant_id==p.merchant_id,Reward.status.in_(('available','reserved')))
+    purchase_codes=count(PurchaseCode,PurchaseCode.merchant_id==p.merchant_id)
+    redemptions=0
+    try:
+        from .models_v067 import DiscountRedemption
+        if inspect(db.get_bind()).has_table(DiscountRedemption.__tablename__):
+            redemptions=count(DiscountRedemption,DiscountRedemption.merchant_id==p.merchant_id)
+    except Exception:
+        redemptions=0
     return {'memberships':count(Membership),
             'in_progress_memberships':count(Membership,Membership.stamps>0),
             'pending_claims':count(ReceiptClaim,ReceiptClaim.merchant_id==p.merchant_id,ReceiptClaim.status=='pending'),
             'outstanding_rewards':outstanding,
             'outstanding_reward_minor':outstanding*p.reward_minor,
+            'purchase_codes':purchase_codes,
+            'redemptions':redemptions,
             'campaigns':count(Promotion,Promotion.merchant_id==p.merchant_id)}
 
 def location_counts(db, store):
@@ -80,7 +90,7 @@ def location_counts(db, store):
             'pending_claims':0,'outstanding_rewards':0,'in_progress_memberships':0,'campaigns':0}
     for p in programs:
         summary=program_counts(db,p)
-        for k in ('pending_claims','outstanding_rewards','in_progress_memberships','campaigns'):counts[k]+=summary[k]
+        for k in ('pending_claims','outstanding_rewards','in_progress_memberships','purchase_codes','redemptions','campaigns'):counts[k]+=summary[k]
     return counts
 
 def program_lifecycle_blockers(db, program):
@@ -119,6 +129,8 @@ def location_retirement_blockers(db, store, *, deleting=False):
                           'memberships':summary['memberships'],
                           'pending_claims':summary['pending_claims'],
                           'outstanding_rewards':summary['outstanding_rewards'],
+                          'purchase_codes':summary['purchase_codes'],
+                          'redemptions':summary['redemptions'],
                           'count':1})
             for campaign in db.scalars(select(Promotion).where(
                 Promotion.program_id==p.id,Promotion.merchant_id==store.merchant_id
