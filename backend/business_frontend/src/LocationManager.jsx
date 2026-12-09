@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ExternalLink,MapPin,Search,Star,Navigation,Link2,Link2Off,Save,Trash2,Gift,Sparkles,X,AlertCircle} from 'lucide-react';
 import './business-management-v073.css';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 import {merchantPlacesRequest,useMerchantPlaces} from './merchantPlaces.js';
 import './location-manager-v0618.css';
 import './loyalty-management-v074.css';
@@ -127,7 +128,7 @@ export default function LocationManager({stores=[],programs=[],campaigns=[],toke
         <button className="btn outline" type="button" aria-label={t('Close location details')} onClick={()=>{setDialogId('');setBlocker(null)}}><X size={18}/></button>
       </header>
       <div className="pruvs-location-dialog-body">
-    {error&&<div ref={errorRef} className="pruvs-management-error" role="alert"><AlertCircle size={17}/><span>{t(error)}</span></div>}
+    {error&&<InlineError ref={errorRef} className="pruvs-management-error" message={t(error)} onDismiss={()=>{setError('');setBlocker(null)}}/>}
     <p>{t('Linked loyalty programs')}: {programs.filter(p=>p.store_id===store.id).length} · {t('Published')}: {programs.filter(p=>p.store_id===store.id&&p.status==='published').length}</p>
     <p>{t('Campaigns')}: {store.campaigns??0} · {t('Pending claims')}: {store.pending_claims??0} · {t('Outstanding rewards')}: {store.outstanding_rewards??0}</p>
     <section className="pruvs-location-tree" aria-label={t('Location loyalty hierarchy')}>
@@ -163,7 +164,7 @@ export default function LocationManager({stores=[],programs=[],campaigns=[],toke
     {canManage&&google.unavailable&&<p role="status">{t(google.unavailable)} {t('You can use your Pruvs location without a listing.')}</p>}
     {canManage&&google.readiness?.unreachable&&<p role="status">{t('Google Maps availability could not be checked.')}
       {' '}<button type="button" className="btn subtle" onClick={google.retryReadiness}>{t('Retry')}</button></p>}
-    {google.status==='error'&&<p className="promo-error" role="alert">{t('Google Maps search failed. Try again.')}</p>}
+    {google.status==='error'&&<InlineError className="promo-error" message={t('Google Maps could not complete the search right now. Check your connection and try again.')}/>}
     {google.status==='empty'&&<p role="status">{t('No Google Maps listings found. Try a different search.')}</p>}
     {google.places.length>0&&<div className="pruvs-location-results" aria-label={t('Google Maps search results')}>{google.places.map(place=><div key={place.place_id}>
       <span><strong>{place.name}</strong><small>{place.address}</small><small>{t('Provided by Google Maps')}</small></span>
