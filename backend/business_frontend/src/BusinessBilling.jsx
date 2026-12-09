@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {useBusinessLanguage} from './i18n.jsx';
+import InlineError from './InlineError.jsx';
 
 const API=(import.meta.env.VITE_API_BASE||'').replace(/\/$/,'');
 async function billingRequest(token,path,method='GET',body){
@@ -42,7 +43,7 @@ export default function MerchantBilling({token,role}){
     {state==='success'&&<p role="status">{t(data?.status==='active'?'Subscription payment verified.':'Checkout returned. Subscription activates only after verified Stripe payment. Refresh to check status.')}</p>}
     {state==='changed'&&<p role="status">{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</p>}
     {state==='cancelled'&&<p role="status">{t('Checkout cancelled.')}</p>}
-    {error&&<p className="error-text" role="alert">{t(error)}</p>}{notice&&<p role="status">{notice}</p>}
+    {error&&<InlineError className="error-text" message={t(error)} onDismiss={()=>setError('')}/>}{notice&&<p role="status">{notice}</p>}
     <button className="btn outline" type="button" onClick={load}>{t('Refresh billing')}</button>
     {data&&<>
       {data.schema_ready===false&&<p role="status" className="info-banner">{t('Billing database migration pending. Plans are visible, but checkout is disabled.')}</p>}
