@@ -40,7 +40,7 @@ async function call(path,token,body,method){
   }
   return data;
 }
-export default function PromotionConsole({token,programs,merchantName='',locale='en',mode='promotions',initialView='studio',canManage=true,onOpenLoyalty,focusCampaignId='',onCampaignFocusHandled}){
+export default function PromotionConsole({token,programs,stores=[],merchantName='',locale='en',mode='promotions',initialView='studio',canManage=true,onOpenLoyalty,focusCampaignId='',onCampaignFocusHandled}){
   const {t}=useBusinessLanguage();
   const lastDefaultBrief=useRef('');
   const lastBriefProgram=useRef('');
@@ -67,6 +67,8 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
   useEffect(()=>()=>{if(localMediaPreview)URL.revokeObjectURL(localMediaPreview)},[localMediaPreview]);
   const published=programs.filter(p=>p.status==='published');
   const currentProgram=programs.find(p=>p.id===programId);
+  const programLocationName=p=>stores.find(s=>s.id===p.store_id)?.name||p.store_name||t('Location not found');
+  const programDisplayName=p=>`${programLocationName(p)} · ${p.title}`;
   const displayedMediaUrl=mediaUrl&&!mediaPreviewError?mediaUrl:localMediaPreview;
   const mediaCannotSave=uploadPending||mediaPreviewError;
   const targetMediaType={png:'image/png',gif:'image/gif',mp4:'video/mp4',gallery:'image/jpeg'}[creativeFormat];
@@ -407,7 +409,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
         </div>
         <div className="pruvs-studio-2027-workspace">
           <div className="pruvs-studio-2027-editor">
-        <label className="pruvs-ai-program-select">{t('Published loyalty program')}<select required value={programId} disabled={Boolean(editingPromotionId)} onChange={e=>changeProgram(e.target.value)}>{published.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+        <label className="pruvs-ai-program-select">{t('Published loyalty program')}<select required value={programId} disabled={Boolean(editingPromotionId)} onChange={e=>changeProgram(e.target.value)}>{published.map(p=><option key={p.id} value={p.id}>{programDisplayName(p)}</option>)}</select></label>
         <div className="pruvs-ai-grid">
           <label>{t('Campaign specialist')}<select value={skillId} onChange={e=>{const id=e.target.value;setSkillId(id);const skill=skills.find(s=>s.id===id);if(skill)setCreativeInstructions(locale==='ro'?skill.briefRo:skill.briefEn);}}>{skills.map(s=><option key={s.id} value={s.id}>{locale==='ro'?s.ro:s.en}</option>)}</select></label>
           <label>{t('Campaign goal')}<input value={goal} minLength={8} maxLength={300} onChange={e=>setGoal(e.target.value)}/></label>
@@ -416,7 +418,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
           <label>{t('Creative format')}<select value={creativeFormat} onChange={e=>{if(e.target.value!==creativeFormat){if((e.target.value==='gallery')!==(creativeFormat==='gallery')){if((gallery.length||mediaUrl)&&!window.confirm(t('Changing gallery mode removes the selected artwork. Continue?')))return;resetMedia();}setCreativeFormat(e.target.value);}}}><option value="gallery">{t('Multi-picture gallery')}</option><option value="png">{t('Branded image')}</option><option value="gif">{t('Animated GIF (3 seconds)')}</option><option value="mp4">{t('Short video MP4 (3 seconds)')}</option></select></label>
           <label>{t('Watermark text')}<input value={watermark} maxLength={70} onChange={e=>setWatermark(e.target.value)}/></label>
         </div>
-        {currentProgram&&<div className="pruvs-ai-criteria"><strong>{t('Program conditions (locked)')}</strong><small>{currentProgram.title} · {t('Minimum {minimum} RON · {count} verified purchases → {reward} RON reward',{minimum:(currentProgram.min_purchase_minor/100).toFixed(2),count:currentProgram.stamps_required,reward:(currentProgram.reward_minor/100).toFixed(2)})}</small></div>}
+        {currentProgram&&<div className="pruvs-ai-criteria"><strong>{t('Program conditions (locked)')}</strong><small>{programDisplayName(currentProgram)} · {t('Minimum {minimum} RON · {count} verified purchases → {reward} RON reward',{minimum:(currentProgram.min_purchase_minor/100).toFixed(2),count:currentProgram.stamps_required,reward:(currentProgram.reward_minor/100).toFixed(2)})}</small></div>}
         <div className="pruvs-ai-image-source" aria-label={t('Main campaign picture and subject')}>
           <div><h4>1. {t('Main campaign picture and subject')}</h4>
             <p>{t('Upload a product or scene photo first. Pruvs AI will describe what is visible in this image and use it as the main subject. PNG, GIF and MP4 will use the same photo.')}</p></div>
@@ -454,7 +456,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
         </div>
         <div className="pruvs-ai-brief-editor" aria-label={t('Predefined campaign brief editor')}>
           <div className="row between wrap"><h4>2. {t('Predefined campaign text · edit before generating')}</h4>
-            <button type="button" className="btn subtle" disabled={!currentProgram||aiBusy||assetBusy} onClick={()=>setCreativeInstructions(predefinedCampaignBrief(currentProgram,locale))}>{t('Restore predefined text')}</button></div>
+            <button type="button" className="btn subtle" disabled={!currentProgram||aiBusy||assetBusy} onClick={()=>setCreativeInstructions(predefinedCampaignBrief({...currentProgram,title:programDisplayName(currentProgram)},locale))}>{t('Restore predefined text')}</button></div>
           <label htmlFor="pruvs-campaign-brief">{t('Your campaign instructions')}</label>
           <textarea id="pruvs-campaign-brief" value={creativeInstructions} rows={6} maxLength={1200}
             placeholder={t('Describe the promotion you want Pruvs AI to write.')}
@@ -578,7 +580,7 @@ export default function PromotionConsole({token,programs,merchantName='',locale=
     </>:<>
       <p className="helper">After a completed sale, issue a one-time purchase code. Give it to the customer, who must select an owned receipt in Pruvs. The claim still requires your approval before any stamps are credited. This pilot does not verify the fiscal transaction with a POS.</p>
       <form className="promo-form" onSubmit={e=>{e.preventDefault();submit(async()=>{const value=Math.round(Number(amount)*100);if(!Number.isSafeInteger(value)||value<=0)throw new Error('Enter a valid amount.');const result=await call('/v1/merchant/pilot/purchases/issue',token,{program_id:programId,amount_minor:value});setCode({...result,program_id:programId});setNotice('Code created for completed checkout. It expires after 30 minutes.')})}}>
-        <label>Published loyalty program<select required value={programId} onChange={e=>changeProgram(e.target.value)}>{published.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+        <label>Published loyalty program<select required value={programId} onChange={e=>changeProgram(e.target.value)}>{published.map(p=><option key={p.id} value={p.id}>{programDisplayName(p)}</option>)}</select></label>
         <label>Actual completed receipt amount (RON)<input type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>
         <button className="btn primary" disabled={!programId||busy}><Ticket size={17}/> Issue one-time purchase code</button>
       </form>
