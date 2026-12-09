@@ -437,6 +437,18 @@ def delete_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_acto
     if promotion.status!='archived':
         raise HTTPException(409,'Archive the campaign before permanently deleting it.')
 
+    # Keep the monthly quota event, but detach it from the deleted creative.
+    # This preserves the allowance count without a foreign-key reference.
+    from .models_v0727 import CampaignWidgetUsage
+    usage_rows=db.scalars(select(CampaignWidgetUsage).where(
+        CampaignWidgetUsage.promotion_id==promotion.id,
+    ).with_for_update()).all()
+    for usage in usage_rows:
+        if usage.merchant_id!=staff.merchant_id:
+            raise HTTPException(409,'Campaign usage ownership mismatch; deletion was stopped.')
+        usage.promotion_id=None
+    db.flush()
+
     # Remove the gallery FK row and detach durable media registry records. The
     # external objects are left for the existing age-gated orphan cleanup job.
     from .campaign_gallery_v0624 import CampaignGallery, gallery_ready

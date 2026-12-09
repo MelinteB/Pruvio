@@ -44,6 +44,7 @@ MIGRATIONS = (
         "merchant_billing_events", "merchant_billing_invoices", "merchant_billing_email_outbox",
     )),
     ("b20_0729_subscription_management.sql", ("merchant_billing_plan_details", "merchant_billing_ai_usage")),
+    ("b21_0730_campaign_widget_delete_retention.sql", ("merchant_campaign_usage_nullable_v0730",)),
 )
 
 
@@ -233,7 +234,7 @@ def _statements(path: Path) -> list[str]:
         if not statement or statement.upper() in {"BEGIN", "COMMIT"}:
             continue
         statements.append(statement)
-    if not statements or any(not item.upper().startswith(("CREATE TABLE", "CREATE INDEX")) for item in statements):
+    if not statements or any(not item.upper().startswith(("CREATE TABLE", "CREATE INDEX", "ALTER TABLE")) for item in statements):
         raise RuntimeError(f"Refusing unexpected SQL in migration {path.name}")
     return statements
 

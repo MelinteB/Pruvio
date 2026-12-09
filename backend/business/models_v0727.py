@@ -42,8 +42,8 @@ class CampaignWidgetUsage(Base):
         String(36), ForeignKey('merchant_staff.id'), nullable=False)
     merchant_id: Mapped[str] = mapped_column(
         String(36), ForeignKey('merchants.id'), nullable=False)
-    promotion_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey('loyalty_promotions.id'), nullable=False)
+    promotion_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey('loyalty_promotions.id'), nullable=True)
     month_key: Mapped[str] = mapped_column(String(7), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False)
