@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/core-android-package.yml'
       - 'mobile/core/**'
+      - 'mobile/google-play/**'
+      - 'mobile/qa/android_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,8 +61,65 @@ jobs:
           unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/index.android.bundle'
           if unzip -Z1 pruvs-core-unsigned.aab | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then exit 1; fi
           sha256sum pruvs-core-* > SHA256SUMS
+          cp -R ../../google-play/. ./
       - uses: actions/upload-artifact@v4
         with:
           name: pruvs-core-android
           if-no-files-found: error
           path: mobile/core/artifacts/
+
+  device:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pruvs-core-android
+          path: delivery
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          ANDROID_QA_APK: delivery/pruvs-core-qa.apk
+          ANDROID_SCREENSHOT_DIR: screenshots
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 mobile/qa/android_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-phone-screenshots
+          if-no-files-found: error
+          path: screenshots/
+  windows-signing:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pruvs-core-android
+          path: delivery
+      - name: Test PowerShell signing using a disposable QA-only keystore
+        shell: pwsh
+        working-directory: delivery
+        run: |
+          $env:QA_STORE_PASSWORD = [guid]::NewGuid().ToString()
+          $keytoolExe = (Get-Command keytool.exe).Source
+          $jarsignerExe = (Get-Command jarsigner.exe).Source
+          function keytool { & $keytoolExe @args -storepass:env QA_STORE_PASSWORD }
+          function jarsigner { & $jarsignerExe @args -storepass:env QA_STORE_PASSWORD }
+          ./Sign-PruvsCore.ps1 -CreateKey -KeyStore test-only.p12
+          if (!(Test-Path pruvs-core-play-signed.aab) -or !(Test-Path pruvs-core-upload-cert.pem)) { throw 'Local signing test failed.' }

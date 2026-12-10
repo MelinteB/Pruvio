@@ -1,0 +1,7 @@
+Pruvs Core
+
+Scanează bonuri, împarte nota în lei și distribuie sumele calculate.
+
+Introdu suma în lei și numărul de persoane pentru a împărți nota chiar și fără internet. Pruvs repartizează fiecare ban, astfel încât suma părților să fie egală cu totalul. Trimite rezultatul folosind meniul de distribuire Android.
+
+Deschide contul Pruvs Core pentru a scana bonuri, a vedea istoricul și a gestiona contul. Aceste funcții se deschid în browser pe pruvs.io și necesită conexiune la internet. Aplicația este disponibilă în română și engleză.
