@@ -26,7 +26,7 @@ EDITABLE = {
     "split_bill_participants": {"display_name"},
     "passkey_credentials": {"device_name"},
 }
-HIDDEN = {"password_hash", "username_key", "token", "participant_token", "token_hash", "claim_hash",
+HIDDEN = {"attempt_key", "request_json", "password_hash", "username_key", "token", "participant_token", "token_hash", "claim_hash",
           "code_hash", "code_ciphertext", "challenge_id", "credential_id", "public_key", "context_value"}
 # Explicit projections for authentication-related models: never leak future secret fields.
 SECURITY_FIELDS = {
