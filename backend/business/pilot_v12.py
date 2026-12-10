@@ -1,5 +1,5 @@
-"""Customer-issued receipt verification codes (v1.2, staging pilot only).
-Merchant must inspect consented image; code lookup does not credit stamps.
+"""Direct customer-consented receipt submissions, plus legacy receipt codes.
+Only merchant approval of a reviewed complete package can award a voucher.
 """
 import hashlib
 import os
@@ -25,13 +25,16 @@ def ready():
     if os.getenv('PRUVS_BUSINESS_CUSTOMER_CODES_V12_ENABLED','false').lower()!='true':
         raise HTTPException(503,'Customer receipt codes pilot is not enabled')
 
-from .pilot_enrollment_v0612 import merchant_pilot_allowed
+from .pilot_enrollment_v0612 import program_pilot_allowed
+from .pilot_readiness_v069 import merchant_receipt_report
 
-class CustomerClaimIn(BaseModel):
+class CustomerReceiptIn(BaseModel):
     program_id:str=Field(min_length=36,max_length=36)
-    code_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
     receipt_proof:str=Field(min_length=60,max_length=4096)
     evidence:EvidenceIn
+
+class CustomerClaimIn(CustomerReceiptIn):
+    code_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
 
 class CodeLookup(BaseModel):
     code:str=Field(min_length=24,max_length=40)
@@ -46,18 +49,38 @@ def require_active_program_location(db, program):
 def eligible(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     ready()
     p=db.get(Program,program_id)
-    if not p or p.status!='published' or not merchant_pilot_allowed(db,p.merchant_id):
-        raise HTTPException(404,'Program not available for receipt-code pilot')
+    if not p:
+        return {'eligible':False,'reason':'program_unavailable'}
+    if p.status!='published':
+        return {'eligible':False,'reason':'program_not_published','program_id':p.id}
+    if not program_pilot_allowed(db,p):
+        return {'eligible':False,'reason':'program_approval_required','program_id':p.id,'store_id':p.store_id}
+    readiness=merchant_receipt_report(db,p.merchant_id,p.id)
+    if not readiness['receipt_review_ready']:
+        return {'eligible':False,'reason':'receipt_pilot_not_ready','program_id':p.id,
+                'blocked_by':readiness.get('blocked_by',[])}
     member=db.scalar(select(Membership).where(Membership.program_id==p.id,Membership.consumer_id==consumer_id))
-    if not member:raise HTTPException(403,'Join the loyalty program before claiming')
-    require_active_program_location(db,p)
-    return {'store_id':p.store_id,'currency':p.currency,'min_purchase_minor':p.min_purchase_minor}
+    if not member:
+        return {'eligible':False,'reason':'membership_required','program_id':p.id}
+    try:
+        require_active_program_location(db,p)
+    except HTTPException:
+        return {'eligible':False,'reason':'location_unavailable','program_id':p.id,'store_id':p.store_id}
+    return {'eligible':True,'reason':'eligible','program_id':p.id,'store_id':p.store_id,
+            'currency':p.currency,'min_purchase_minor':p.min_purchase_minor}
 
 @router.post('/v1/customer/pilot/claims/v12/customer-code',status_code=201)
 def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
+    return _submit_customer_receipt(payload,consumer_id,db,with_code=True)
+
+@router.post('/v1/customer/pilot/claims/submit',status_code=201)
+def submit_customer_receipt(payload:CustomerReceiptIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
+    return _submit_customer_receipt(payload,consumer_id,db,with_code=False)
+
+def _submit_customer_receipt(payload,consumer_id,db,*,with_code):
     ready()
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published' or not merchant_pilot_allowed(db,p.merchant_id):
+    if not p or p.status!='published' or not program_pilot_allowed(db,p) or not merchant_receipt_report(db,p.merchant_id,p.id)['receipt_review_ready']:
         raise HTTPException(404,'Program unavailable')
     membership_id=db.scalar(select(Membership.id).where(
         Membership.program_id==p.id,Membership.consumer_id==consumer_id))
@@ -93,6 +116,8 @@ def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(custome
             or evidence.image_sha256!=sha or evidence.merchant_label!=label
             or evidence.receipt_date!=payload.evidence.receipt_date):
             raise HTTPException(409,'Pending receipt evidence has changed; contact the merchant instead of reissuing a code')
+        if not with_code:
+            return {'claim_id':existing.id,'status':'pending','already_submitted':True}
         code=db.get(CustomerClaimCode,existing.id)
         if not code:raise HTTPException(409,'Use the existing merchant receipt verification flow')
         code.code_hash=payload.code_hash;code.expires_at=expiry
@@ -120,12 +145,13 @@ def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(custome
         db.add(claim);db.flush()
         db.add(ReceiptEvidence(claim_id=claim.id,merchant_id=p.merchant_id,
           merchant_label=label,receipt_date=payload.evidence.receipt_date,image_jpeg=img,image_sha256=sha))
-        db.add(CustomerClaimCode(claim_id=claim.id,merchant_id=p.merchant_id,
-          code_hash=payload.code_hash,expires_at=expiry))
+        if with_code:
+            db.add(CustomerClaimCode(claim_id=claim.id,merchant_id=p.merchant_id,
+              code_hash=payload.code_hash,expires_at=expiry))
         db.commit()
     except IntegrityError:
         db.rollback();raise HTTPException(409,'Receipt already claimed or code conflict') from None
-    return {'claim_id':claim.id,'status':'pending','expires_at':expiry.isoformat()}
+    return {'claim_id':claim.id,'status':'pending',**({'expires_at':expiry.isoformat()} if with_code else {})}
 
 @router.post('/v1/merchant/claims/customer-code-v12/lookup')
 def lookup_customer_code(body:CodeLookup,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):

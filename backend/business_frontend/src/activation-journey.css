@@ -21,10 +21,30 @@
 .pruvs-admin-brand span{font-size:14px;color:#9bded2;font-weight:500}
 .pruvs-admin-account{display:grid;gap:5px;background:#20404b;border-radius:12px;padding:14px;font-size:13px}
 .pruvs-admin-account small{color:#acc7cb}
-.pruvs-admin-nav{background:#2d5860;color:white;border-radius:10px;padding:14px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700}
+.pruvs-admin-nav{background:transparent;color:#d4e4e6;border:1px solid transparent;border-radius:10px;padding:14px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;text-align:left;cursor:pointer}
+.pruvs-admin-nav.is-active,.pruvs-admin-nav:hover{background:#244a52;color:white;border-color:#356168}
 .pruvs-admin-logout{display:flex;align-items:center;gap:9px;margin-top:auto;border:0;background:transparent;color:#d3e2e7;text-align:left;padding:12px;cursor:pointer}
 .pruvs-admin-main{flex:1;min-width:0;max-width:1250px;padding:52px clamp(18px,5vw,70px)}
 .pruvs-admin-main h1{font-size:32px;margin:10px 0}
 .pruvs-admin-eyebrow{color:#128c7a;font-weight:800;letter-spacing:.13em;font-size:11px}
 .pruvs-admin-subtitle{font-size:14px;color:#72888d;margin-bottom:26px}
+.pruvs-admin-ai-scripts{display:grid;gap:15px;max-width:980px}
+.pruvs-admin-ai-intro{display:flex;align-items:center;gap:13px;padding:18px;border:1px solid #dce8e2;border-radius:18px;background:linear-gradient(120deg,#fff,#f2f8f5)}
+.pruvs-admin-ai-intro>span{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#e1f4e9;color:#087957;flex:none}
+.pruvs-admin-ai-intro>div{flex:1;min-width:0}.pruvs-admin-ai-intro h2{margin:0;color:#153e2e;font-size:18px}.pruvs-admin-ai-intro p{margin:5px 0 0;color:#61776d;font-size:12px;line-height:1.55}
+.pruvs-admin-ai-guard{display:flex;gap:9px;align-items:flex-start;padding:12px 14px;border:1px solid #dce7df;border-radius:12px;background:#f7faf8;color:#526b5d;font-size:12px;line-height:1.55}
+.pruvs-admin-ai-guard svg{color:#16815e;flex:none}
+.pruvs-admin-ai-search{display:flex;align-items:center;gap:8px;max-width:420px;padding:0 12px;border:1px solid #cbded4;border-radius:12px;background:white;color:#58816c}
+.pruvs-admin-ai-search input{width:100%;min-height:44px;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important}
+.pruvs-admin-ai-card{display:grid;gap:13px;padding:17px;border:1px solid #dce8e1;border-radius:16px;background:white;box-shadow:0 5px 18px rgba(27,65,41,.035)}
+.pruvs-admin-ai-card header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pruvs-admin-ai-card header>div{display:grid;gap:4px;min-width:0}.pruvs-admin-ai-card header strong{color:#183d2e}.pruvs-admin-ai-card header small,.pruvs-admin-ai-card label small{color:#70847a;font-size:11px}
+.pruvs-admin-ai-card header>span{flex:none;padding:6px 9px;border-radius:99px;background:#edf3ef;color:#53675d;font-size:10px;font-weight:750}
+.pruvs-admin-ai-card header>span.is-custom{background:#e5f6ed;color:#0c704f}
+.pruvs-admin-ai-card label{display:grid;gap:7px;color:#355b48;font-size:12px;font-weight:750}
+.pruvs-admin-ai-card textarea{min-height:140px;padding:12px 14px;border:1px solid #d2e1d8;border-radius:12px;background:#fbfdfb;color:#233f31;font:inherit;font-weight:450;line-height:1.65;resize:vertical}
+.pruvs-admin-ai-card .btn{justify-self:start}
+@media(max-width:540px){.pruvs-admin-ai-intro{align-items:flex-start;flex-wrap:wrap}.pruvs-admin-ai-intro>div{flex-basis:calc(100% - 58px)}.pruvs-admin-ai-intro>.btn{margin-left:55px}.pruvs-admin-ai-card header{align-items:flex-start;flex-direction:column}}
 @media(max-width:760px){.pruvs-admin-layout{display:block}.pruvs-admin-aside{width:100%;gap:12px;padding:16px}.pruvs-admin-logout{margin-top:0}.pruvs-admin-main{padding:26px 14px}.pruvs-activation-done{flex-wrap:wrap}}
+
+.pruvs-activation-checklist{margin:18px 0;padding:16px;border:1px solid #d8e5de;border-radius:14px;background:#f8fbf9}.pruvs-activation-checklist h3{margin:0 0 6px;color:#143b2d;font-size:1rem}.pruvs-activation-checklist>p{margin:0 0 12px;color:#587066;font-size:.9rem}.pruvs-activation-checklist ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}.pruvs-activation-checklist li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;background:#fff}.pruvs-activation-checklist li.is-ready{color:#17613e}.pruvs-activation-checklist li.needs-attention{color:#9a4b13;background:#fffaf3}.pruvs-activation-checklist li small{font-size:.8rem;font-weight:600}.pruvs-activation-checklist li.needs-attention small{color:#9a4b13}

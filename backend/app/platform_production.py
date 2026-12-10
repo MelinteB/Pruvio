@@ -41,6 +41,18 @@ mount_business_ui(business_app, dist_dir=business_dist, enabled=True)
 
 @asynccontextmanager
 async def lifespan(platform):
+    from business.db import Base as BusinessBase, engine as business_engine
+    from sqlalchemy import inspect, text
+    with business_engine().connect() as connection:
+        if connection.scalar(text("SELECT current_database()")) != "pruvs_business":
+            raise RuntimeError("Unexpected production Business database")
+        inspector = inspect(connection)
+        for name, table in BusinessBase.metadata.tables.items():
+            if not inspector.has_table(name, schema="public"):
+                raise RuntimeError("Production Business migration missing table: " + name)
+            actual = {column["name"] for column in inspector.get_columns(name, schema="public")}
+            if not set(table.columns.keys()).issubset(actual):
+                raise RuntimeError("Production Business migration missing columns: " + name)
     async with core_app.router.lifespan_context(core_app):
         yield
 
