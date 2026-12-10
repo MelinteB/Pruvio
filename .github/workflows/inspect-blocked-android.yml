@@ -25,4 +25,4 @@ jobs:
           sudo freshclam
           clamscan --version
       - name: Scan archive without running its contents
-        run: clamscan --scan-archive=yes --max-filesize=500M --max-scansize=2048M --max-files=100000 --alert-exceeds-max=yes kit.zip
+        run: clamscan --scan-archive=yes --max-scantime=600000 --max-filesize=500M --max-scansize=2048M --max-files=100000 --alert-exceeds-max=yes kit.zip
