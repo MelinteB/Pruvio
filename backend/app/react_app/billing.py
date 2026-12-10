@@ -135,12 +135,13 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
     plan = get_plan(db, plan_key)
     if not plan['stripe_ready']:
         raise HTTPException(409, 'This plan is not published to Stripe yet.')
-    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
-        from app.react_app.staging_stripe_catalog import verify_price
-        try:
-            verify_price(stripe,plan['stripe_price_id'],'core',plan_key,plan['price_minor'],plan['interval'],plan['interval_count'],plan['currency'])
-        except Exception:
-            raise HTTPException(409,'Stripe price verification failed. Contact Pruvs support.')
+    from app.react_app.staging_stripe_catalog import verify_price
+    live = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower() == 'live'
+    try:
+        verify_price(stripe, plan['stripe_price_id'], 'core', plan_key, plan['price_minor'],
+                     plan['interval'], plan['interval_count'], plan['currency'], live=live)
+    except Exception as error:
+        raise HTTPException(409, 'Stripe price verification failed. Contact Pruvs support.') from error
     uid = identity[0].id
     db.query(User).filter_by(id=uid).with_for_update().first()
     existing = db.get(PruvsStripeAccount, uid)
@@ -417,10 +418,12 @@ def admin_subscriptions(
 @router.get('/admin/subscription-acquisitions')
 def admin_subscription_acquisitions(days: Literal['7', '30', '90'] = '30',
                                     identity=Depends(admin), db=Depends(get_db)):
-    """Read the sandbox initial invoices linked to Core, without mutating Stripe."""
-    if (os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() != 'true'
-            or os.getenv('PRUVS_STRIPE_MODE', 'test').lower() != 'test'):
-        raise HTTPException(503, 'Acquisition history is available in Stripe sandbox on staging.')
+    """Read paid acquisition invoices from the configured environment."""
+    mode = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower()
+    staging = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() == 'true'
+    production = os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').lower() == 'true'
+    if (staging, production, mode) not in ((True, False, 'test'), (False, True, 'live')):
+        raise HTTPException(503, 'Stripe reporting is unavailable for this environment.')
     start, dates = day_window(int(days))
     account = PruvsStripeAccount
     linked = {row.subscription_id: row for row in db.query(account).filter(
@@ -442,7 +445,7 @@ def admin_subscription_acquisitions(days: Literal['7', '30', '90'] = '30',
                 break
             params['starting_after'] = identifier(items[-1])
     except Exception as error:
-        raise HTTPException(503, 'Stripe acquisition history is unavailable. Check sandbox invoice read access.') from error
+        raise HTTPException(503, 'Stripe acquisition history is unavailable. Check invoice read access.') from error
     rows = acquisition_rows(invoices, linked, _invoice_subscription_id, read, identifier, dt, start)
     return {'dates': dates, 'rows': rows, 'truncated': has_more}
 
@@ -770,8 +773,14 @@ def _on_event(db, event, stripe):
             row.updated_at = datetime.utcnow()
     elif event_type == 'invoice.payment_failed':
         sid = _invoice_subscription_id(data)
-        row = db.query(PruvsStripeAccount).filter_by(subscription_id=sid).first() if sid else None
-        if row:
+        row = db.query(PruvsStripeAccount).filter_by(subscription_id=sid).with_for_update().first() if sid else None
+        if row and row.customer_id and row.customer_id == identifier(read(data,'customer')):
+            current_subscription = stripe.v1.subscriptions.retrieve(sid)
+            if (read(current_subscription,'status') != 'past_due'
+                    or identifier(read(current_subscription,'customer')) != row.customer_id
+                    or not identifier(data)
+                    or identifier(read(current_subscription,'latest_invoice')) != identifier(data)):
+                return None
             row.status = 'past_due'
             row.updated_at = datetime.utcnow()
             # Access through end of already-paid period; account_plan enforces expiry.

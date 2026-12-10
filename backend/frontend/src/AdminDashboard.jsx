@@ -153,7 +153,7 @@ export function SubscriptionOverview({ openUser }) {
     </div>
     <div className="core-admin-charts">
       <section className="core-admin-card">
-        <div className="core-admin-card-heading"><div><h3>{t('Paid subscription acquisition')}</h3><span className="core-admin-muted">{t('Stripe sandbox')}</span></div>
+        <div className="core-admin-card-heading"><div><h3>{t('Paid subscription acquisition')}</h3><span className="core-admin-muted">Stripe</span></div>
           <button type="button" className="core-admin-icon-btn" onClick={acquisitions.reload} disabled={acquisitions.loading} aria-label={t('Refresh acquisition history')}><RefreshCw size={16}/></button></div>
         {acquisitions.loading ? <Spinner/> : acquisitions.error ? <Message error={acquisitions.error}/> : <DailyChart tone="blue"
           title={t('Paid initial invoices')} dates={acquisitions.data?.dates}
