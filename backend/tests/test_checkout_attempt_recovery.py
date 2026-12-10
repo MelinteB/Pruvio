@@ -16,6 +16,11 @@ from app.react_app.checkout_attempt import start_or_resume
 
 @pytest.fixture
 def checkout(tmp_path):
+    import importlib
+    import pkgutil
+    import app.models
+    for module in pkgutil.iter_modules(app.models.__path__):
+        importlib.import_module('app.models.' + module.name)
     engine = create_engine('sqlite:///' + str(tmp_path/'checkout.db'))
     Base.metadata.create_all(engine)
     with Session(engine) as db:
