@@ -69,20 +69,21 @@ def test_activity_uses_complete_status_totals_and_zero_fills_days(db, monkeypatc
                                                 {'status': 'blocked', 'count': 1}], 'daily': [0, 1, 2]}
 
 
-def test_only_positive_initial_sandbox_invoices_for_the_exact_core_subscription_count():
+@pytest.mark.parametrize('live', [True, False])
+def test_initial_invoices_match_core_subscription_and_mode(live):
     account = SimpleNamespace(user_id=8, customer_id='cus_core')
-    valid = dict(id='in_initial', status='paid', billing_reason='subscription_create', livemode=False,
+    valid = dict(id='in_initial', status='paid', billing_reason='subscription_create', livemode=live,
                  amount_paid=1999, currency='ron', customer='cus_core', subscription='sub_core',
                  status_transitions={'paid_at': 1765324800},
                  parent={'subscription_details': {'metadata': {'pruvs_plan': 'plus'}}})
     candidates = [
         dict(valid, billing_reason='subscription_cycle'), dict(valid, amount_paid=0),
         dict(valid, paid_out_of_band=True), dict(valid, customer='cus_business'),
-        dict(valid, subscription='sub_old'), dict(valid, livemode=True), valid, valid,
+        dict(valid, subscription='sub_old'), dict(valid, livemode=not live, amount_paid=8888), valid, valid,
     ]
     read = lambda value, key, default=None: (value or {}).get(key, default)
     rows = acquisition_rows(candidates, {'sub_core': account}, lambda invoice: invoice['subscription'],
                             read, str, lambda ts: datetime.utcfromtimestamp(ts),
-                            datetime(2025, 12, 1))
+                            datetime(2025, 12, 1), live=live)
     assert rows == [{'user_id': 8, 'paid_day': '2025-12-10', 'plan': 'plus',
                      'amount_minor': 1999, 'currency': 'ron'}]

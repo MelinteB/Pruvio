@@ -46,6 +46,8 @@ def stripe_sdk(require_enabled=True, timeout=None):
         raise HTTPException(503, 'Invalid Stripe mode.')
     if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').strip().lower() == 'true' and mode != 'test':
         raise HTTPException(503, 'Live Stripe payments are not permitted in staging.')
+    if os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').strip().lower() == 'true' and mode != 'live':
+        raise HTTPException(503, 'Production requires live Stripe mode.')
     if not secret.startswith((f'sk_{mode}_', f'rk_{mode}_')):
         raise HTTPException(503, 'Stripe credentials do not match the selected mode.')
     if timeout is not None:
@@ -431,7 +433,7 @@ def admin_subscription_acquisitions(days: Literal['7', '30', '90'] = '30',
             params['starting_after'] = identifier(items[-1])
     except Exception as error:
         raise HTTPException(503, 'Stripe acquisition history is unavailable. Check invoice read access.') from error
-    rows = acquisition_rows(invoices, linked, _invoice_subscription_id, read, identifier, dt, start)
+    rows = acquisition_rows(invoices, linked, _invoice_subscription_id, read, identifier, dt, start, live=production)
     return {'dates': dates, 'rows': rows, 'truncated': has_more}
 
 
