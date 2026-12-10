@@ -36,3 +36,6 @@ if __name__ == "__main__":
     with psycopg.connect(url, autocommit=True) as conn:
         migrate(conn, args.expected_database)
     print("Both Core migrations committed.")
+    if args.expected_database == "pruvio" and os.getenv("APP_ENV", "").strip().lower() == "production":
+        from apply_business_0643_production import run
+        run()

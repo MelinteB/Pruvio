@@ -1,0 +1,110 @@
+"""Guarded additive production Business migrations for 0.6.43.
+
+Only the reviewed Business SQL files b13–b21 are accepted. Run before the
+production application is switched over. No staging credentials or data.
+"""
+import os
+import re
+from pathlib import Path
+import psycopg
+from psycopg import sql
+from sqlalchemy.engine import make_url
+
+MIGRATIONS = (
+    ("b13a0623_merchant_accounts.sql", ("merchant_signup_rates", "merchant_staff_actions_v1")),
+    ("b14a0624_campaign_gallery.sql", ("loyalty_promotion_gallery_v0624",)),
+    ("b15a0624_management.sql", ("merchant_location_archives_v0624", "merchant_management_audit_v0624")),
+    ("b16a0725_campaign_media_registry.sql", ("loyalty_campaign_media_v0725",)),
+    ("b17_0726_program_scoped_pilot_approval.sql", ("merchant_program_pilot_enrollment_v0726", "merchant_program_pilot_audit_v0726")),
+    ("b18_0727_campaign_widgets_ai_profiles.sql", ("merchant_campaign_ai_profiles_v0727", "merchant_campaign_ai_edits_v0727", "merchant_campaign_widget_usage_v0727")),
+    ("b19_0728_merchant_billing.sql", ("merchant_billing_plans", "merchant_billing_accounts", "merchant_billing_checkouts", "merchant_billing_events", "merchant_billing_invoices", "merchant_billing_email_outbox")),
+    ("b20_0729_subscription_management.sql", ("merchant_billing_plan_details", "merchant_billing_ai_usage")),
+    ("b21_0730_campaign_widget_delete_retention.sql", ("merchant_campaign_usage_nullable_v0730",)),
+)
+BASE = ("merchants", "merchant_staff", "stores", "loyalty_programs", "loyalty_promotions", "loyalty_rewards")
+DIR = Path(__file__).resolve().parents[1] / "business_migrations" / "versions"
+ALTER = "ALTER TABLE merchant_campaign_widget_usage_v0727 ALTER COLUMN promotion_id DROP NOT NULL"
+
+def parsed_url(raw, database):
+    url = make_url(raw)
+    if (url.drivername not in ("postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2")
+            or url.database != database or not url.host or not url.username):
+        raise RuntimeError("Unexpected database configuration; refusing Business migration")
+    return url.set(drivername="postgresql")
+
+def location(url):
+    return (url.host.lower(), url.port or 5432, url.database)
+
+def open_connection(url):
+    return psycopg.connect(url.render_as_string(hide_password=False), autocommit=True, connect_timeout=10)
+
+def statements(path):
+    clean = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+    for value in clean.split(";"):
+        value = value.strip()
+        if not value or value.upper() in ("BEGIN", "COMMIT"):
+            continue
+        normalized = " ".join(value.split())
+        if not (re.match(r"^CREATE (TABLE|INDEX)\b", normalized, re.I) or normalized.lower() == ALTER.lower()):
+            raise RuntimeError("Unexpected SQL in " + path.name)
+        yield value
+
+def exists(conn, name):
+    return conn.execute("SELECT to_regclass(%s) IS NOT NULL", ("public." + name,)).fetchone()[0]
+
+def nullable(conn):
+    row = conn.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_campaign_widget_usage_v0727' AND column_name='promotion_id'").fetchone()
+    return row == ("YES",)
+
+def identity(conn):
+    return conn.execute("SELECT current_database(), current_user, inet_server_addr()::text, inet_server_port()").fetchone()
+
+def run():
+    if os.getenv("APP_ENV", "").strip().lower() != "production" or os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() == "true":
+        raise RuntimeError("Production Business migration requires production mode")
+    core = parsed_url(os.environ["DATABASE_URL"], "pruvio")
+    app = parsed_url(os.environ["BUSINESS_DATABASE_URL"], "pruvs_business")
+    owner = parsed_url(os.getenv("BUSINESS_MIGRATION_DATABASE_URL") or os.environ["BUSINESS_DATABASE_URL"], "pruvs_business")
+    if location(core) == location(app) or location(app) != location(owner):
+        raise RuntimeError("Unexpected production database routing")
+    with open_connection(app) as app_conn, open_connection(owner) as conn:
+        app_id, owner_id = identity(app_conn), identity(conn)
+        if app_id[0] != "pruvs_business" or owner_id[0] != "pruvs_business" or app_id[2:] != owner_id[2:]:
+            raise RuntimeError("Production Business database identity mismatch")
+        app_role = app_id[1]
+        with conn.transaction():
+            conn.execute("SET LOCAL search_path TO public, pg_catalog")
+            conn.execute("SET LOCAL lock_timeout TO '5s'")
+            conn.execute("SET LOCAL statement_timeout TO '30s'")
+            if not conn.execute("SELECT pg_try_advisory_xact_lock(76114621, 643)").fetchone()[0]:
+                raise RuntimeError("Another Business migration is running")
+            if not all(exists(conn, table) for table in BASE):
+                raise RuntimeError("Business base schema missing; no migrations applied")
+            for filename, tables in MIGRATIONS:
+                present = [exists(conn, table) for table in tables]
+                if all(present):
+                    if filename.startswith("b21_") and not nullable(conn):
+                        raise RuntimeError("Business b21 marker exists but nullable column does not match")
+                    continue
+                if any(present):
+                    raise RuntimeError("Partially installed migration requires review: " + filename)
+                for statement in statements(DIR / filename):
+                    conn.execute(statement)
+                if not all(exists(conn, table) for table in tables):
+                    raise RuntimeError("Business migration verification failed: " + filename)
+                if filename.startswith("b21_") and not nullable(conn):
+                    raise RuntimeError("Business nullable-column verification failed")
+                if owner_id[1] != app_role:
+                    for table in tables:
+                        conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(sql.Identifier(table), sql.Identifier(app_role)))
+            for _, tables in MIGRATIONS:
+                for table in tables:
+                    for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                        if not conn.execute("SELECT has_table_privilege(%s, %s, %s)", (app_role, "public." + table, privilege)).fetchone()[0]:
+                            raise RuntimeError("Missing Business application grant: " + table)
+            if not nullable(conn):
+                raise RuntimeError("Required Business migration b21 not verified")
+    print("Production Business 0.6.43 additive migrations committed and grants verified.", flush=True)
+
+if __name__ == "__main__":
+    run()

@@ -114,6 +114,8 @@ def billing_schema_ready(db):
 
 
 def require_billing_schema(db: Session = Depends(get_db)):
+    if not sandbox():
+        raise HTTPException(503, 'Live Business payments are not enabled.')
     if not billing_schema_ready(db):
         raise HTTPException(503, 'Business billing database migration is pending.')
 
@@ -170,7 +172,7 @@ def active_plan_key(db, account):
 def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
     ready = billing_schema_ready(db)
     if not ready:
-        return {'mode':'sandbox','payment_available':False,'schema_ready':False,
+        return {'mode':'sandbox' if sandbox() else 'unavailable','payment_available':False,'schema_ready':False,
                 'plans':catalog(db),'plan':None,'status':'migration_pending','paid_through':None,
                 'has_customer':False,'cancel_at_period_end':False,
                 'usage':usage(db,staff.merchant_id),'invoices':[],
@@ -194,7 +196,7 @@ def merchant_billing(staff=Depends(owner), db:Session=Depends(get_db)):
             scheduled_downgrade=pending_downgrade(api,subscription,'business')
         except Exception:
             pass
-    return {'mode':'sandbox', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
+    return {'mode':'sandbox' if sandbox() else 'unavailable', 'schema_ready':True, 'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade, 'payment_available': flag('PRUVS_BUSINESS_STRIPE_ENABLED') and configured() and stage_catalog_ready('business'),
             'plans':catalog(db), 'plan':active_plan_key(db,row), 'status':row.status if row else 'none',
             'paid_through':row.paid_through if row else None,
             'current_price_id':row.price_id if row else None,
@@ -714,6 +716,8 @@ async def webhook(request:Request,db:Session=Depends(get_db)):
 
 @router.get('/v1/platform/billing/finance')
 def finance(staff=Depends(operator),db:Session=Depends(get_db)):
+    if not sandbox():
+        return {'mode':'unavailable','plans':[],'schema_ready':billing_schema_ready(db),'subscriptions':[],'paid_invoices_by_currency':[],'email_counts':{},'invoices':[],'fiscal_provider_configured':False,'bank_reconciliation_configured':False}
     # Local invoice totals are not bank settlement or fiscal revenue.
     if not billing_schema_ready(db):
         return {'plans':catalog(db),'schema_ready':False,'subscriptions':[], 'paid_invoices_by_currency':[], 'email_counts':{},'invoices':[], 'fiscal_provider_configured':False,'bank_reconciliation_configured':False}

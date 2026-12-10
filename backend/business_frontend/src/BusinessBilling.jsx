@@ -33,6 +33,7 @@ export default function MerchantBilling({token,role}){
     setBusy(true);setError('');setNotice('');try{const result=await billingRequest(token,'/v1/merchant/billing/'+path,'POST',{...body,language});if(result.scheduled||result.cancelled){await load();setNotice(t(result.scheduled?'Downgrade scheduled for the end of the paid period.':'Scheduled downgrade cancelled.'));return;}stripeDestination(result.checkout_url||result.url);}catch(e){setError(e.message)}finally{setBusy(false)}
   }
   if(role!=='owner')return <section className="panel"><h2>{t('Subscription & billing')}</h2><p>{t('Only the merchant owner can access billing.')}</p></section>;
+  if(data?.mode==='unavailable')return <section className="panel"><h2>{t('Subscription & billing')}</h2><p>{language==='ro'?'Plățile pentru abonamente Business nu sunt încă disponibile în producție.':'Business subscription payments are not yet available in production.'}</p></section>;
   const current=data?.plans?.find(x=>x.key===data?.plan);
   const state=new URLSearchParams(location.search).get('billing');
   const subscribed=Boolean(data?.plan&&!['canceled','none','incomplete_expired'].includes(data.status));
@@ -98,6 +99,7 @@ export function BusinessFinance({token}){
   useEffect(()=>{reload();},[token]);
   async function mutate(path,method,body){setBusy(true);setError('');try{await billingRequest(token,path,method,body);await reload();}catch(e){setError(e.message)}finally{setBusy(false)}}
   const set=(key,field,value)=>setDraft(old=>({...old,[key]:{...old[key],[field]:value}}));
+  if(data?.mode==='unavailable')return <section className="panel"><h2>{t('Business subscription management')}</h2><p>{language==='ro'?'Configurarea plăților live pentru Business este în curs.':'Live Business billing is not yet enabled.'}</p></section>;
   const max=Math.max(1,...(data?.subscriptions||[]).map(x=>x.count));
   return <section className="panel pruvs-billing">
     <h2>{t("Business subscription management")}</h2><p>{t("Sandbox data. Merchant payments to Pruvs only; loyalty discount reconciliation is separate.")}</p>
