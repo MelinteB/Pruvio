@@ -30,6 +30,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-database", required=True)
     args = parser.parse_args()
-    with psycopg.connect(os.environ["CORE_MIGRATION_DATABASE_URL"], autocommit=True) as conn:
+    url = os.getenv("CORE_MIGRATION_DATABASE_URL") or os.environ["DATABASE_URL"]
+    # Render may supply a SQLAlchemy driver-qualified PostgreSQL URL.
+    url = url.replace("postgresql+psycopg://", "postgresql://", 1)
+    with psycopg.connect(url, autocommit=True) as conn:
         migrate(conn, args.expected_database)
     print("Both Core migrations committed.")
