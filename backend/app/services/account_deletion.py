@@ -16,7 +16,7 @@ from app.models.case import Case
 from app.models.document import Document
 from app.models.split_bill_session import SplitBillSession
 from app.models.split_bill_participant import SplitBillParticipant
-from app.models.pruvs_billing import PruvsStripeAccount, PruvsStripeCheckout, PruvsInvoiceEmail
+from app.models.pruvs_billing import PruvsStripeAccount, PruvsStripeCheckout, PruvsInvoiceEmail, PruvsCheckoutAttempt
 
 
 def inspect_account(db, user) -> dict:
@@ -30,7 +30,7 @@ def inspect_account(db, user) -> dict:
     checkout_count = db.query(PruvsStripeCheckout).filter_by(user_id=uid).count()
     # The user must contact support before deleting records that may be subject
     # to billing, refund, tax or subscription obligations. Never modify Stripe here.
-    billed = bool(stripe and (stripe.customer_id or stripe.subscription_id or stripe.status in ('active', 'trialing', 'past_due', 'unpaid', 'incomplete'))) or bool(invoice_count or checkout_count)
+    billed = bool(stripe and (stripe.customer_id or stripe.subscription_id or stripe.status in ('active', 'trialing', 'past_due', 'unpaid', 'incomplete'))) or bool(invoice_count or checkout_count or db.get(PruvsCheckoutAttempt, uid))
     reasons = []
     if billed:
         reasons.append('Billing records require a support review before account deletion. Contact Pruvs support.')
