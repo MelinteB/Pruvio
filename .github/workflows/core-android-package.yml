@@ -1,0 +1,66 @@
+name: Package Core for Android
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/core-android-package.yml'
+      - 'mobile/core/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/core/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci && npm test
+      - run: npx expo prebuild --platform android --no-install
+      - name: Configure separate QA identity and unsigned store output
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/build.gradle")
+          data = path.read_text()
+          prefix, release = data.split("        release {", 1)
+          signing = "            signingConfig signingConfigs.debug"
+          assert release.count(signing) == 1
+          replacement = '            if (project.hasProperty("coreQa")) {\n' + '                applicationIdSuffix ".qa"\n' + '                signingConfig signingConfigs.debug\n' + '            }'
+          path.write_text(prefix + "        release {" + release.replace(signing, replacement))
+          PY
+      - name: Build standalone QA APK and Play upload bundle
+        working-directory: mobile/core/android
+        run: |
+          mkdir -p ../artifacts
+          ./gradlew --max-workers=2 -PcoreQa :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../artifacts/pruvs-core-qa.apk
+          ./gradlew --max-workers=2 :app:bundleRelease
+          cp app/build/outputs/bundle/release/app-release.aab ../artifacts/pruvs-core-unsigned.aab
+      - name: Verify Android artifacts
+        working-directory: mobile/core/artifacts
+        run: |
+          set -eu
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose pruvs-core-qa.apk
+          "$build_tools/aapt" dump badging pruvs-core-qa.apk > qa-package.txt
+          grep -F "package: name='io.pruvs.core.qa'" qa-package.txt
+          unzip -Z1 pruvs-core-qa.apk | grep -Fx 'assets/index.android.bundle'
+          unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/index.android.bundle'
+          if unzip -Z1 pruvs-core-unsigned.aab | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then exit 1; fi
+          sha256sum pruvs-core-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pruvs-core-android
+          if-no-files-found: error
+          path: mobile/core/artifacts/
