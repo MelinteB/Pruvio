@@ -13,7 +13,9 @@ import './campaign-library-v0615.css';
 export function effectiveCampaignStatus(p,now=Date.now()){
   if(p.status==='published'&&p.expires_at&&new Date(p.expires_at).getTime()<=now)
     return 'expired';
-  if(p.status==='published'&&p.is_live===false)
+  // Older/stale API payloads must never make a published row appear live
+  // when its current program, location or receipt approval cannot be checked.
+  if(p.status==='published'&&p.is_live!==true)
     return 'unavailable';
   return p.status||'draft';
 }
@@ -49,9 +51,10 @@ function PreviewDialog({campaign,onClose}){
         <button ref={closeRef} type="button" aria-label={t('Close campaign preview')} onClick={onClose}><X size={20}/></button></header>
       <CorePromotionPreview
         program={{stamps_required:campaign.stamps_required,reward_minor:campaign.reward_minor,currency:campaign.currency}}
-        merchantName={campaign.merchant_name} locationName={campaign.store_name}
+        merchantName={campaign.merchant_name}
         headline={campaign.headline} message={campaign.message}
         mediaUrl={campaign.media_url||''} mediaType={campaign.media_type||'image/jpeg'}
+        gallery={campaign.gallery||[]}
       />
       <p><ShieldCheck size={16}/> {t('Only published, unexpired offers from active programs appear in Pruvs Core. This preview does not publish the campaign.')}</p>
     </section>
@@ -60,7 +63,7 @@ function PreviewDialog({campaign,onClose}){
 
 export default function CampaignLibrary({
   campaigns=[],busy=false,canManage=true,onEdit,onCopy,onPublish,onUnpublish,
-  onReopen,onRepublish,onArchive,onRestore,onCreate,
+  onReopen,onRepublish,onArchive,onRestore,onDelete,onCreate,focusCampaignId='',onFocusHandled,
 }){
   const {t,language}=useBusinessLanguage();
   const [filter,setFilter]=useState('unpublished');
@@ -68,6 +71,15 @@ export default function CampaignLibrary({
   const [preview,setPreview]=useState(null);
   const now=Date.now();
   const current=campaigns.map(p=>({...p,effectiveStatus:effectiveCampaignStatus(p,now)}));
+  useEffect(()=>{
+    if(!focusCampaignId)return;
+    const target=current.find(p=>p.id===focusCampaignId);
+    if(!target)return;
+    setFilter(target.effectiveStatus);
+    setQuery('');
+    setPreview(target);
+    onFocusHandled?.();
+  },[focusCampaignId,campaigns,onFocusHandled]);
   const unpublished=current.filter(p=>p.effectiveStatus==='draft'||p.effectiveStatus==='paused');
   const counts={
     all:current.length,unpublished:unpublished.length,
@@ -78,7 +90,7 @@ export default function CampaignLibrary({
   const visible=current.filter(p=>{
     if(filter==='unpublished'&&!['draft','paused'].includes(p.effectiveStatus))return false;
     if(filter!=='unpublished'&&filter!=='all'&&p.effectiveStatus!==filter)return false;
-    return !q||[p.headline,p.message,p.program_title,p.merchant_name,p.store_name,p.store_address]
+    return !q||[p.headline,p.message,p.program_title,p.merchant_name]
       .some(value=>String(value||'').toLocaleLowerCase().includes(q));
   });
   const canCreate=canManage&&typeof onCreate==='function';
@@ -121,8 +133,7 @@ export default function CampaignLibrary({
         </div>
         <div className="pruvs-campaign-library-content">
           <span className="pruvs-campaign-library-overline">{p.program_title||t('Loyalty campaign')}</span>
-          {p.store_name&&<span className="pruvs-campaign-library-location">{p.store_name}{p.store_address?' · '+p.store_address:''}</span>}
-          <h3>{p.headline}</h3><p>{p.message}</p>
+          <h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p>
           <div className="pruvs-campaign-library-info">
             <span><CalendarDays size={14}/> {p.expires_at&&p.effectiveStatus==='published'
               ?t('Ends {date}',{date:new Date(p.expires_at).toLocaleDateString(language)})
@@ -134,6 +145,7 @@ export default function CampaignLibrary({
         </div>
         <div className="pruvs-campaign-library-actions">
           <button type="button" className="pruvs-campaign-library-preview" onClick={()=>setPreview(p)}><Eye size={16}/> {t('Preview')}</button>
+          {p.media_url&&p.media_type?.startsWith('video/')&&<a href={p.media_url} target="_blank" rel="noopener noreferrer"><Play size={16}/> {t('Open movie')}</a>}
           {canManage&&p.effectiveStatus==='draft'&&<>
             <button type="button" disabled={busy} onClick={()=>onEdit?.(p)}><PenLine size={16}/> {t('Edit')}</button>
             <button type="button" className="is-publish" disabled={busy} onClick={()=>onPublish?.(p)}><Globe2 size={16}/> {t('Publish')}</button>
@@ -158,6 +170,7 @@ export default function CampaignLibrary({
           {canManage&&p.effectiveStatus==='archived'&&<>
             <button type="button" className="is-primary" disabled={busy} onClick={()=>onRestore?.(p)}><FolderOpen size={16}/> {t('Restore draft')}</button>
             <button type="button" disabled={busy} onClick={()=>onCopy?.(p)}><Copy size={16}/> {t('Duplicate')}</button>
+            <button type="button" className="is-danger" disabled={busy} onClick={()=>onDelete?.(p)}><X size={16}/> {t('Delete permanently')}</button>
           </>}
         </div>
       </article>)}

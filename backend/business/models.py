@@ -33,6 +33,9 @@ class Store(Base):
     longitude: Mapped[float] = mapped_column(Float)
     active: Mapped[bool] = mapped_column(default=True)
 
+DELETED_PROGRAM_STATUS = 'deleted'
+
+
 class Program(Base):
     __tablename__='loyalty_programs'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

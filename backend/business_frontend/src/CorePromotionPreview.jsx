@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Gift,Smartphone,Monitor,ShieldCheck,ImageIcon,Film,MapPin} from 'lucide-react';
+import {Gift,Smartphone,Monitor,ShieldCheck,ImageIcon,Film} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
 // Share the *actual Core campaign card CSS*, rather than maintaining visual copies.
 import '../../frontend/src/promotions-preview.css';
@@ -7,6 +7,7 @@ import '../../frontend/src/campaign-creative.css';
 import '../../frontend/src/campaign-creative-v7162.css';
 import '../../shared_ui/pruvs-campaign-card-2027.css';
 import './core-promotion-preview.css';
+import CampaignGallery,{campaignMediaAssets} from './CampaignGallery.jsx';
 
 const amount=(minor,currency)=>`${(Number(minor||0)/100).toFixed(2)} ${currency||'RON'}`;
 
@@ -16,24 +17,15 @@ const amount=(minor,currency)=>`${(Number(minor||0)/100).toFixed(2)} ${currency|
  * frontend/src/CampaignCreative.jsx. No promotion is published here.
  */
 export default function CorePromotionPreview({
-  program,merchantName,locationName,headline,message,mediaUrl,mediaType,
-  onMediaError,onMediaReady,mediaPending=false,
+  program,merchantName,headline,message,mediaUrl,mediaType,
+  onMediaError,onMediaReady,mediaPending=false,gallery=[],
 }){
   const {t}=useBusinessLanguage();
   const [viewport,setViewport]=useState('phone');
-  const [reduceMotion,setReduceMotion]=useState(false);
-  useEffect(()=>{
-    if(typeof window.matchMedia!=='function')return;
-    const pref=window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update=()=>setReduceMotion(pref.matches);
-    update();pref.addEventListener?.('change',update);
-    return()=>pref.removeEventListener?.('change',update);
-  },[]);
   const [imageBroken,setImageBroken]=useState(false);
   useEffect(()=>setImageBroken(false),[mediaUrl]);
-  const hasMedia=Boolean(mediaUrl&&(/^(https:\/\/|blob:)/i.test(mediaUrl))&&
-    (mediaType?.startsWith('image/')||mediaType?.startsWith('video/')||
-     mediaUrl.startsWith('blob:')));
+  const campaignSlides=campaignMediaAssets({media_url:mediaUrl,media_type:mediaType},gallery);
+  const hasMedia=campaignSlides.length>0;
   const video=hasMedia&&mediaType?.startsWith('video/');
   const mediaKind=video?t('Short video'):mediaType==='image/gif'?t('Animated GIF'):t('Image');
   const title=headline?.trim()||t('Your campaign headline');
@@ -62,14 +54,8 @@ export default function CorePromotionPreview({
           <span className="pruvs-core-preview-media-kind">
             {video?<Film size={13}/>:<ImageIcon size={13}/>} {mediaKind}
           </span>
-          {video?
-            <video key={reduceMotion?'manual':'auto'} className="pruvs-campaign-creative-media" src={mediaUrl}
-              muted autoPlay={!reduceMotion} controls={reduceMotion} loop playsInline preload="metadata"
-              aria-label={title}
-              onLoadedData={()=>onMediaReady?.()} onError={()=>{setImageBroken(true);onMediaError?.()}}/>:
-            <img className="pruvs-campaign-creative-media" src={mediaUrl} alt={title}
-              onLoad={()=>onMediaReady?.()}
-              onError={()=>{setImageBroken(true);onMediaError?.()}}/>}
+          <CampaignGallery assets={campaignSlides} alt={title} translate={t}
+            onMediaError={()=>{setImageBroken(true);onMediaError?.()}} onMediaReady={()=>onMediaReady?.()}/>
           <div className="pruvs-campaign-creative-overlay">
             <span className="pruvs-campaign-creative-kicker">PRUVS · {merchant}</span>
             <h3>{title}</h3>
@@ -83,10 +69,9 @@ export default function CorePromotionPreview({
           <h3>{title}</h3><p>{copy}</p>
         </>}
         <div className="pruvs-promo-meta"><Gift size={16}/>
-          {program?t('{count} qualifying receipts → {reward} reward',{count:program.stamps_required,reward:amount(program.reward_minor,program.currency)})
+          {program?t('{count} qualifying receipts · Minimum {minimum} → {reward} reward',{count:program.stamps_required,minimum:amount(program.min_purchase_minor,program.currency),reward:amount(program.reward_minor,program.currency)})
             :t('Verified purchases earn loyalty rewards')}
         </div>
-        {locationName&&<div className="pruvs-core-preview-location"><MapPin size={14}/><span>{locationName}</span></div>}
         <span className="pruvs-core-preview-cta">{t('See loyalty program')}</span>
       </article>
     </div>

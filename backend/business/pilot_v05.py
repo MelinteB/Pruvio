@@ -17,8 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
-from .models import (Merchant, Staff, Store, Program, Membership, ReceiptClaim,
+from .models import (DELETED_PROGRAM_STATUS, Merchant, Staff, Store, Program, Membership, ReceiptClaim,
                      Promotion, PurchaseCode, utcnow)
+from .models_v0727 import CampaignWidgetUsage
 from .security import merchant_actor, customer_actor, decode
 
 router=APIRouter(tags=['Pruvs v0.5 Pilot'])
@@ -29,7 +30,8 @@ def can_manage(staff):
 
 def owned_program(db, staff, program_id):
     p=db.get(Program,program_id)
-    if not p or p.merchant_id != staff.merchant_id:raise HTTPException(404,'Program not found')
+    if not p or p.merchant_id != staff.merchant_id or p.status == DELETED_PROGRAM_STATUS:
+        raise HTTPException(404, 'Program not found')
     return p
 
 def program_is_discoverable(program, merchant, store):
@@ -69,7 +71,7 @@ def _promo_google_place_id(db,store):
     return linked_place_id(db,store.id)
 
 
-def promo_json(p,db,*,now=None):
+def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
     now=now or utcnow()
     program=db.get(Program,p.program_id)
     if program and program.merchant_id != p.merchant_id:
@@ -78,10 +80,33 @@ def promo_json(p,db,*,now=None):
     if store and store.merchant_id != p.merchant_id:
         store=None
     merchant=db.get(Merchant,p.merchant_id)
+    from .pilot_readiness_v069 import merchant_acquisition_ready
+    if acquisition_ready is None:
+        acquisition_ready = merchant_acquisition_ready(db,p.merchant_id,p.program_id)
     created=aware(p.created_at)
     published=aware(p.published_at)
     expires=aware(p.expires_at)
-    return {'id':p.id,
+    from .campaign_gallery_v0624 import gallery_assets
+    assets=gallery_assets(db,p)
+    from .media_assets_v0725 import promotion_media_assets
+    media_assets=promotion_media_assets(db,p.merchant_id,p.id) if assets or include_media_keys else []
+    media_url,media_type=p.media_url,p.media_type
+    # Older gallery saves replaced the movie URL with the cover photo, while
+    # retaining the merchant-owned render in the durable media registry.
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
+        movie=next((asset for asset in reversed(media_assets)
+                    if asset['asset_kind']=='render'
+                    and asset['media_key'].startswith('campaigns/'+p.merchant_id+'/renders/')
+                    and asset['media_key'].endswith('.mp4')),None)
+        if movie:
+            from .media_v067 import bucket_config,media_url as asset_url
+            try:
+                media_url=asset_url(bucket_config(),movie['media_key'])
+                media_type='video/mp4'
+            except HTTPException:
+                pass  # Keep the cover available if storage is unconfigured.
+    result={'id':p.id,
+            'gallery':assets,
             'created_at':created.isoformat() if created else None,
             'published_at':published.isoformat() if published else None,
             'merchant_name':merchant.name if merchant else '',
@@ -97,10 +122,19 @@ def promo_json(p,db,*,now=None):
             'headline':p.headline,'message':p.message,'status':p.status,
             'is_live':bool(p.status=='published' and expires and expires>now
                            and (published is None or published<=now)
-                           and program_is_discoverable(program,merchant,store)),
-            'media_url':p.media_url,'media_type':p.media_type,'media_alt':p.media_alt,
+                           and program_is_discoverable(program,merchant,store) and acquisition_ready),
+            'receipt_activation_ready':bool(acquisition_ready),
+            'media_url':media_url,'media_type':media_type,'media_alt':p.media_alt,
             'expires_at':expires.isoformat() if expires else None,
             'duration_days':p.duration_days}
+    if include_media_keys:
+        result['media_assets']=media_assets
+    return result
+
+class CampaignCopyFeedback(BaseModel):
+    generated_headline: str=Field(min_length=5,max_length=100)
+    generated_message: str=Field(min_length=10,max_length=500)
+
 
 class PromotionIn(BaseModel):
     program_id: str
@@ -110,6 +144,10 @@ class PromotionIn(BaseModel):
     media_url: str|None = Field(default=None,max_length=900)
     media_type: str|None = Field(default=None,max_length=40)
     media_alt: str|None = Field(default=None,max_length=160)
+    gallery_keys: list[str]|None = Field(default=None,max_length=5)
+    media_key: str|None = Field(default=None,max_length=500)
+    rendered_media_key: str|None = Field(default=None,max_length=500)
+    ai_feedback: CampaignCopyFeedback|None = None
 
     @field_validator('headline','message',mode='before')
     @classmethod
@@ -137,7 +175,12 @@ def merchant_promotions(staff:Staff=Depends(merchant_actor),db:Session=Depends(g
     rows=db.scalars(select(Promotion).where(Promotion.merchant_id==staff.merchant_id)
                     .order_by(Promotion.created_at.desc()).limit(100)).all()
     now=utcnow()
-    return [promo_json(p,db,now=now) for p in rows]
+    return [promo_json(p,db,now=now,include_media_keys=True) for p in rows]
+
+@router.get('/v1/merchant/promotions/quota')
+def merchant_campaign_quota(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    from .campaign_ai_profiles_v0727 import campaign_quota_json
+    return campaign_quota_json(db,staff)
 
 @router.post('/v1/merchant/promotions',status_code=201)
 def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -145,13 +188,33 @@ def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor
     can_manage(staff)
     program=owned_program(db,staff,payload.program_id)
     if program.status!='published':raise HTTPException(409,'Publish the loyalty program first.')
+    from .campaign_gallery_v0624 import validate_gallery, save_gallery
+    assets=validate_gallery(db,staff,payload.gallery_keys,payload.media_alt)
+    from .campaign_copy_v0624 import validate_campaign_copy
+    try:validate_campaign_copy(payload.headline,payload.message)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
     media_url,media_type,media_alt=campaign_media(payload)
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
+        media_url,media_type,media_alt=(assets[0][k] for k in ('media_url','media_type','media_alt'))
+    # One shared allowance per merchant. Locking the merchant prevents two staff
+    # users from racing past the same monthly limit.
+    db.scalar(select(Merchant).where(Merchant.id==staff.merchant_id).with_for_update())
+    from .campaign_ai_profiles_v0727 import require_widget_quota, record_copy_edit
+    month_key=require_widget_quota(db,staff)
     promo=Promotion(merchant_id=staff.merchant_id,program_id=program.id,
                     headline=payload.headline,message=payload.message,
                     media_url=media_url,media_type=media_type,media_alt=media_alt,
                     status='draft',duration_days=payload.duration_days)
-    db.add(promo);db.commit();db.refresh(promo)
-    return promo_json(promo,db)
+    db.add(promo);db.flush()
+    db.add(CampaignWidgetUsage(staff_id=staff.id,merchant_id=staff.merchant_id,
+        promotion_id=promo.id,month_key=month_key))
+    record_copy_edit(db,staff.id,payload.ai_feedback,promo.headline,promo.message)
+    if assets:save_gallery(db,promo,assets)
+    from .media_assets_v0725 import set_promotion_media
+    set_promotion_media(db,staff.merchant_id,promo.id,
+        list(payload.gallery_keys or []) + [key for key in (payload.media_key,payload.rendered_media_key) if key])
+    db.commit();db.refresh(promo)
+    return promo_json(promo,db,include_media_keys=True)
 
 @router.patch('/v1/merchant/promotions/{promotion_id}')
 def update_promotion_draft(promotion_id:str,payload:PromotionIn,
@@ -165,15 +228,30 @@ def update_promotion_draft(promotion_id:str,payload:PromotionIn,
     program=owned_program(db,staff,promo.program_id)
     if program.status!='published' or payload.program_id!=promo.program_id:
         raise HTTPException(409,'Keep the original published loyalty program for this draft.')
+    from .campaign_gallery_v0624 import validate_gallery, save_gallery, gallery_assets
+    assets=(gallery_assets(db,promo) if payload.gallery_keys is None
+            else validate_gallery(db,staff,payload.gallery_keys,payload.media_alt))
+    from .campaign_copy_v0624 import validate_campaign_copy
+    try:validate_campaign_copy(payload.headline,payload.message)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
     media_url,media_type,media_alt=campaign_media(payload)
+    if assets and media_type not in ('video/mp4','video/webm','image/gif'):
+        media_url,media_type,media_alt=(assets[0][k] for k in ('media_url','media_type','media_alt'))
+    if payload.gallery_keys is not None:save_gallery(db,promo,assets)
+    from .media_assets_v0725 import set_promotion_media
+    if payload.model_fields_set.intersection({'gallery_keys','media_key','rendered_media_key'}):
+        set_promotion_media(db,staff.merchant_id,promo.id,
+            list(payload.gallery_keys or []) + [key for key in (payload.media_key,payload.rendered_media_key) if key])
     promo.headline=payload.headline
     promo.message=payload.message
     promo.duration_days=payload.duration_days
     promo.media_url=media_url
     promo.media_type=media_type
     promo.media_alt=media_alt
+    from .campaign_ai_profiles_v0727 import record_copy_edit
+    record_copy_edit(db,staff.id,payload.ai_feedback,promo.headline,promo.message)
     db.commit()
-    return promo_json(promo,db)
+    return promo_json(promo,db,include_media_keys=True)
 
 
 @router.post('/v1/merchant/promotions/{promotion_id}/publish')
@@ -182,11 +260,12 @@ def publish_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),db:Se
     can_manage(staff)
     p=owned_campaign(db,staff,promotion_id)
     if p.status!='draft':raise HTTPException(409,'Only drafts may be published')
+    require_single_active_campaign_slot(db,p)
     require_publishable_campaign(db,staff,p)
     now=utcnow()
     p.status='published';p.published_at=now
     p.expires_at=now+timedelta(days=p.duration_days)
-    db.commit();return promo_json(p,db)
+    db.commit();return promo_json(p,db,include_media_keys=True)
 
 @router.post('/v1/merchant/promotions/{promotion_id}/republish')
 def republish_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),
@@ -199,12 +278,13 @@ def republish_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),
     ended=(p.status=='published' and (p.expires_at is None or aware(p.expires_at)<=now))
     if p.status!='paused' and not ended:
         raise HTTPException(409,'Only paused or expired promotions may be republished.')
+    require_single_active_campaign_slot(db,p)
     require_publishable_campaign(db,staff,p)
     p.status='published'
     p.published_at=now
     p.expires_at=now+timedelta(days=p.duration_days)
     db.commit()
-    return promo_json(p,db)
+    return promo_json(p,db,include_media_keys=True)
 
 
 @router.post('/v1/merchant/promotions/{promotion_id}/unpublish')
@@ -213,7 +293,7 @@ def unpublish_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),db:
     can_manage(staff)
     p=owned_campaign(db,staff,promotion_id)
     if p.status!='published':raise HTTPException(409,'Only live promotions may be unpublished')
-    p.status='paused';db.commit();return promo_json(p,db)
+    p.status='paused';db.commit();return promo_json(p,db,include_media_keys=True)
 
 def owned_campaign(db:Session,staff:Staff,promotion_id:str)->Promotion:
     promotion=db.scalar(
@@ -225,6 +305,46 @@ def owned_campaign(db:Session,staff:Staff,promotion_id:str)->Promotion:
     if promotion is None:
         raise HTTPException(404,'Promotion not found')
     return promotion
+
+
+def require_single_active_campaign_slot(db:Session,promotion:Promotion)->None:
+    """Serialize activation and enforce one live customer-facing campaign per location."""
+    merchant=db.scalar(select(Merchant).where(
+        Merchant.id==promotion.merchant_id,
+    ).with_for_update())
+    if merchant is None:
+        raise HTTPException(409,'The campaign loyalty program is unavailable.')
+    program=db.get(Program,promotion.program_id)
+    if program is None or program.merchant_id!=promotion.merchant_id:
+        raise HTTPException(409,'The campaign loyalty program is unavailable.')
+    store=db.get(Store,program.store_id)
+    location_name=store.name if store and store.merchant_id==promotion.merchant_id else 'this location'
+    now=utcnow()
+    active=db.execute(select(Promotion.id,Promotion.headline)
+        .join(Program,Program.id==Promotion.program_id)
+        .where(
+            Promotion.merchant_id==promotion.merchant_id,
+            Program.merchant_id==promotion.merchant_id,
+            Program.store_id==program.store_id,
+            Promotion.status=='published',
+            Promotion.expires_at.is_not(None),
+            Promotion.expires_at>now,
+            Promotion.id!=promotion.id,
+        ).limit(1)).first()
+    if active:
+        campaign_id,headline=active
+        raise HTTPException(409,detail={
+            'code':'ACTIVE_CAMPAIGN_EXISTS',
+            'message':f'A live campaign already exists at {location_name}. Pause it before publishing another campaign there. Campaigns at other locations can remain live.',
+            'merchant_id':promotion.merchant_id,
+            'location_id':program.store_id,
+            'location_name':location_name,
+            'active_campaign_id':campaign_id,
+            'active_campaign_headline':headline,
+            'blockers':[{'type':'campaign','view':'promotions','campaign_id':campaign_id,
+                         'program_id':program.id,'location_id':program.store_id,
+                         'title':headline,'status':'published','count':1}],
+        })
 
 
 def can_reopen_program(db:Session,staff:Staff,promotion:Promotion)->Program:
@@ -240,6 +360,20 @@ def require_publishable_campaign(db:Session,staff:Staff,promotion:Promotion)->No
     store=db.get(Store,program.store_id)
     if not program_is_discoverable(program,merchant,store):
         raise HTTPException(409,'An active merchant and location are required to publish a campaign.')
+    # Every current campaign is linked to a published loyalty program whose reward
+    # requires merchant-verified qualifying purchases. Keep this gate for those
+    # receipt-based rewards and return actionable readiness details to the editor.
+    from .pilot_readiness_v069 import acquisition_gate_enabled, merchant_receipt_report
+    if acquisition_gate_enabled():
+        readiness = merchant_receipt_report(db, staff.merchant_id, program.id)
+        if not readiness.get('receipt_review_ready'):
+            raise HTTPException(409, detail={
+                'code': 'RECEIPT_ACTIVATION_INCOMPLETE',
+                'message': 'Receipt rewards are not active for this merchant. The campaign remains a draft. Check the activation checklist under Loyalty.',
+                'program_id': program.id,
+                'store_id': program.store_id,
+                'blocked_by': readiness.get('blocked_by', []),
+            })
 
 
 @router.post('/v1/merchant/promotions/{promotion_id}/reopen')
@@ -250,12 +384,12 @@ def reopen_unpublished_promotion(promotion_id:str,staff:Staff=Depends(merchant_a
     promotion=owned_campaign(db,staff,promotion_id)
     if promotion.status!='paused':
         raise HTTPException(409,'Only paused promotions may be reopened for editing.')
-    can_reopen_program(db,staff,promotion)
+    owned_program(db,staff,promotion.program_id)
     promotion.status='draft'
     promotion.published_at=None
     promotion.expires_at=None
     db.commit()
-    return promo_json(promotion,db)
+    return promo_json(promotion,db,include_media_keys=True)
 
 
 @router.post('/v1/merchant/promotions/{promotion_id}/archive')
@@ -272,7 +406,7 @@ def archive_unpublished_promotion(promotion_id:str,staff:Staff=Depends(merchant_
         raise HTTPException(409,'Unpublish the live campaign before archiving it.')
     promotion.status='archived'
     db.commit()
-    return promo_json(promotion,db)
+    return promo_json(promotion,db,include_media_keys=True)
 
 
 @router.post('/v1/merchant/promotions/{promotion_id}/restore')
@@ -288,7 +422,57 @@ def restore_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_act
     promotion.published_at=None
     promotion.expires_at=None
     db.commit()
-    return promo_json(promotion,db)
+    return promo_json(promotion,db,include_media_keys=True)
+
+
+@router.delete('/v1/merchant/promotions/{promotion_id}')
+def delete_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Permanently remove archived creative so empty programs/locations can be retired.
+
+    Customer records are attached to the loyalty program, not the campaign. They
+    are deliberately retained and still block deletion of that program.
+    """
+    campaign_schema_ready(db)
+    can_manage(staff)
+    promotion=owned_campaign(db,staff,promotion_id)
+    if promotion.status!='archived':
+        raise HTTPException(409,'Archive the campaign before permanently deleting it.')
+
+    # Keep the monthly quota event, but detach it from the deleted creative.
+    # This preserves the allowance count without a foreign-key reference.
+    from .models_v0727 import CampaignWidgetUsage
+    usage_rows=db.scalars(select(CampaignWidgetUsage).where(
+        CampaignWidgetUsage.promotion_id==promotion.id,
+    ).with_for_update()).all()
+    for usage in usage_rows:
+        if usage.merchant_id!=staff.merchant_id:
+            raise HTTPException(409,'Campaign usage ownership mismatch; deletion was stopped.')
+        usage.promotion_id=None
+    db.flush()
+
+    # Remove the gallery FK row and detach durable media registry records. The
+    # external objects are left for the existing age-gated orphan cleanup job.
+    from .campaign_gallery_v0624 import CampaignGallery, gallery_ready
+    if gallery_ready(db):
+        gallery=db.get(CampaignGallery,promotion.id)
+        if gallery:
+            if gallery.merchant_id!=staff.merchant_id:
+                raise HTTPException(409,'Campaign gallery ownership mismatch; deletion was stopped.')
+            db.delete(gallery)
+    from .media_assets_v0725 import CampaignMediaAsset, media_registry_ready
+    if media_registry_ready(db):
+        assets=db.scalars(select(CampaignMediaAsset).where(
+            CampaignMediaAsset.promotion_id==promotion.id,
+        ).with_for_update()).all()
+        for asset in assets:
+            if asset.merchant_id!=staff.merchant_id:
+                raise HTTPException(409,'Campaign media ownership mismatch; deletion was stopped.')
+            asset.promotion_id=None
+    from .management_v0624 import audit
+    audit(db,staff,'campaign',promotion.id,'delete')
+    db.delete(promotion)
+    db.commit()
+    return {'deleted':True,'id':promotion_id,'customer_history_retained':True}
 
 
 @router.get('/v1/promotions')
@@ -311,9 +495,18 @@ def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db))
                Merchant.status=='active',
                Store.merchant_id==Merchant.id,Store.active.is_(True))
         .order_by(Promotion.published_at.desc(),Promotion.id.desc())
-        .limit(limit)
     ).all()
-    return [promo_json(p,db,now=now) for p in rows]
+    from .pilot_readiness_v069 import merchant_acquisition_ready
+    result=[]; eligibility={}
+    for p in rows:
+        if p.id not in eligibility:
+            # Receipt approval is scoped to the loyalty program (and its
+            # current location), not to the campaign's independent ID.
+            eligibility[p.id]=merchant_acquisition_ready(db,p.merchant_id,p.program_id)
+        if eligibility[p.id]:
+            result.append(promo_json(p,db,now=now,acquisition_ready=True))
+        if len(result)>=limit:break
+    return result
 
 class IssuePurchaseIn(BaseModel):
     program_id: str
@@ -339,9 +532,9 @@ def issue_purchase(payload:IssuePurchaseIn,staff:Staff=Depends(merchant_actor),d
     pilot_enabled();can_manage(staff)
     p=owned_program(db,staff,payload.program_id)
     if p.status!='published':raise HTTPException(409,'Program must be published')
-    from .pilot_enrollment_v0612 import db_mode_enabled, merchant_pilot_allowed
-    if db_mode_enabled() and not merchant_pilot_allowed(db,p.merchant_id):
-        raise HTTPException(403,'Merchant receipt pilot is not approved')
+    from .pilot_enrollment_v0612 import db_mode_enabled, program_pilot_allowed
+    if db_mode_enabled() and not program_pilot_allowed(db,p):
+        raise HTTPException(403,'This loyalty program and location are not approved for receipt rewards')
     if payload.amount_minor<p.min_purchase_minor:raise HTTPException(422,'Purchase below loyalty minimum')
     store=db.get(Store,p.store_id)
     if not store or not store.active:raise HTTPException(409,'Store inactive')
@@ -355,14 +548,27 @@ def issue_purchase(payload:IssuePurchaseIn,staff:Staff=Depends(merchant_actor),d
             'amount_minor':row.amount_minor,'currency':p.currency,
             'message':'Give this one-use code to the customer after the completed sale.'}
 
+@router.post('/v1/merchant/pilot/purchases/amount')
+def lookup_purchase_amount(payload:CodeIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Return the stored completed-sale amount for this merchant's code, including historical claims."""
+    pilot_enabled();can_manage(staff)
+    program=owned_program(db,staff,payload.program_id)
+    digest=hashlib.sha256(payload.code.upper().encode('ascii')).hexdigest()
+    row=db.scalar(select(PurchaseCode).where(
+        PurchaseCode.code_hash==digest,
+        PurchaseCode.merchant_id==staff.merchant_id,
+        PurchaseCode.program_id==program.id))
+    if not row:raise HTTPException(404,'Purchase code was not found for this loyalty program.')
+    return {'program_id':program.id,'amount_minor':row.amount_minor,'currency':program.currency}
+
 @router.post('/v1/customer/pilot/purchases/preview')
 def preview_purchase(payload:CodeIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     pilot_enabled()
     p=db.get(Program,payload.program_id)
     if not p or p.status!='published':raise HTTPException(404,'Program unavailable')
-    from .pilot_enrollment_v0612 import db_mode_enabled, merchant_pilot_allowed
-    if db_mode_enabled() and not merchant_pilot_allowed(db,p.merchant_id):
-        raise HTTPException(403,'Merchant receipt pilot is not approved')
+    from .pilot_enrollment_v0612 import db_mode_enabled, program_pilot_allowed
+    if db_mode_enabled() and not program_pilot_allowed(db,p):
+        raise HTTPException(403,'This loyalty program and location are not approved for receipt rewards')
     member=db.scalar(select(Membership).where(Membership.program_id==p.id,Membership.consumer_id==consumer_id))
     if not member:raise HTTPException(403,'Join the program before claiming')
     row=purchase_for_code(db,payload);validate_purchase(row,p.id)
@@ -377,9 +583,9 @@ def claim_purchase(payload:ClaimIn,consumer_id:str=Depends(customer_actor),db:Se
         raise HTTPException(409,'Use the updated v0.6 receipt submission flow.')
     p=db.get(Program,payload.program_id)
     if not p or p.status!='published':raise HTTPException(404,'Program unavailable')
-    from .pilot_enrollment_v0612 import db_mode_enabled, merchant_pilot_allowed
-    if db_mode_enabled() and not merchant_pilot_allowed(db,p.merchant_id):
-        raise HTTPException(403,'Merchant receipt pilot is not approved')
+    from .pilot_enrollment_v0612 import db_mode_enabled, program_pilot_allowed
+    if db_mode_enabled() and not program_pilot_allowed(db,p):
+        raise HTTPException(403,'This loyalty program and location are not approved for receipt rewards')
     member=db.scalar(select(Membership).where(Membership.program_id==p.id,Membership.consumer_id==consumer_id))
     if not member:raise HTTPException(403,'Join the program first')
     row=purchase_for_code(db,payload);validate_purchase(row,p.id)

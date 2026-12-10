@@ -47,7 +47,7 @@
   border:1px solid #edc9b9;border-radius:11px;font-size:12px;
 }
 .pruvs-core-preview-media-kind{
-  position:absolute;z-index:4;top:13px;left:13px;
+  position:absolute;z-index:4;top:13px;right:13px;
   display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 9px;
   border:1px solid rgba(255,255,255,.48);border-radius:999px;
   background:rgba(7,24,31,.62);backdrop-filter:blur(12px);
@@ -59,4 +59,3 @@
   .pruvs-core-preview-stage .pruvs-promo{padding:10px;max-width:100%}
   .pruvs-core-preview-head{flex-wrap:wrap}
 }
-.pruvs-core-preview-location{display:flex;align-items:center;gap:6px;margin-top:8px;color:#315f50;font-size:12px;font-weight:750}.pruvs-core-preview-location span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
