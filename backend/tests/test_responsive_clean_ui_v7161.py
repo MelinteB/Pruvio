@@ -32,7 +32,7 @@ def test_home_has_optional_offers_and_welcome_actions():
     assert '<History home>{PRUVS_REWARDS_UI_ENABLED&&<PromotionsPreview/>}</History>' in main
     assert 'export function History({home=false,billsOnly=false,children=null})' in history
     assert history.index('{home&&children}')<history.index('{home&&<HomeWelcome user={user}/>}')
-    assert '{!home&&<Title eyebrow="YOUR BILL LIBRARY"' in history
+    assert '{!home&&<Title eyebrow={t("YOUR BILL LIBRARY")}' in history
     assert '!home&&<small className="muted">' in history
 
 def test_core_tablet_phone_and_small_phone_modes():

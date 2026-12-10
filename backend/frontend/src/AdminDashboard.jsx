@@ -153,7 +153,7 @@ export function SubscriptionOverview({ openUser }) {
     </div>
     <div className="core-admin-charts">
       <section className="core-admin-card">
-        <div className="core-admin-card-heading"><div><h3>{t('Paid subscription acquisition')}</h3><span className="core-admin-muted">Stripe</span></div>
+        <div className="core-admin-card-heading"><div><h3>{t('Paid subscription acquisition')}</h3><span className="core-admin-muted">{t("Stripe")}</span></div>
           <button type="button" className="core-admin-icon-btn" onClick={acquisitions.reload} disabled={acquisitions.loading} aria-label={t('Refresh acquisition history')}><RefreshCw size={16}/></button></div>
         {acquisitions.loading ? <Spinner/> : acquisitions.error ? <Message error={acquisitions.error}/> : <DailyChart tone="blue"
           title={t('Paid initial invoices')} dates={acquisitions.data?.dates}
@@ -194,7 +194,7 @@ export function SubscriptionOverview({ openUser }) {
       <form className="core-admin-sub-filters" onSubmit={event => { event.preventDefault(); update({ q: search.trim() }); }}>
         <label>{t('Search')}<input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('Name, email or user ID')} maxLength={120}/></label>
         <label>{t('Plan')}<select value={filters.plan} onChange={event => update({ plan: event.target.value })}>
-          <option value="">{t('All plans')}</option><option value="plus">Plus</option><option value="business">Pro</option></select></label>
+          <option value="">{t('All plans')}</option><option value="plus">{t("Plus")}</option><option value="business">{t("Pro")}</option></select></label>
         <label>{t('Status')}<select value={filters.status} onChange={event => update({ status: event.target.value })}>
           <option value="">{t('All statuses')}</option>{Object.keys(counts).map(status => <option key={status} value={status}>{stateLabel(status)}</option>)}</select></label>
         <label>{t('Renewal and payment')}<select value={filters.focus} onChange={event => update({ focus: event.target.value })}>

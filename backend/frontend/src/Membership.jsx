@@ -18,7 +18,7 @@ function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw ne
 function Meter({title,value,unit}){
   if(!value)return <div className="psub-meter"><strong>{title}</strong><small>{t('Loading usage…')}</small></div>;
   const pct=value.allowance>0?Math.max(0,Math.min(100,100*value.used/value.allowance)):100;
-  return <div className="psub-meter"><div className="psub-row"><strong>{title}</strong><span>{value.used} / {value.allowance}</span></div><progress aria-label={title} max="100" value={pct}/><small className="psub-muted">{value.remaining} {t('remaining')} · {value.extra_pc} PC / {unit} {t('after allowance')}</small></div>;
+  return <div className="psub-meter"><div className="psub-row"><strong>{title}</strong><span>{value.used} / {value.allowance}</span></div><progress aria-label={title} max="100" value={pct}/><small className="psub-muted">{value.remaining} {t('remaining')} · {value.extra_pc} {t("PC /")} {unit} {t('after allowance')}</small></div>;
 }
 function StripeStatus({billing,available,plans}){
   const pricesReady=['plus','business'].every(k=>plans?.[k]?.stripe_ready);
@@ -75,7 +75,7 @@ export default function Membership(){
 
   return <section id="membership" className="psub" aria-label={t('Subscription & billing')}>
     <header className="psub-hero">
-      <div><span className="psub-eyebrow">PRUVS CORE</span><h2>{t('Subscription & billing')}</h2><p>{t('Manage your plan, receipt allowance, payments and invoices in one place.')}</p></div>
+      <div><span className="psub-eyebrow">{t("PRUVS CORE")}</span><h2>{t('Subscription & billing')}</h2><p>{t('Manage your plan, receipt allowance, payments and invoices in one place.')}</p></div>
       <div className="psub-hero-plan"><span className="psub-eyebrow">{t('Your current plan')}</span><strong>{displayName(plan)}</strong><small>{membership?.source==='administrator'?t('Assigned by administration'):membership?.source==='stripe'?t('Paid through Stripe'):t('Free membership')}</small></div>
     </header>
     <nav className="psub-tabs" aria-label={t('Billing workspace')}>
@@ -91,7 +91,7 @@ export default function Membership(){
     {isPaying&&billing.status==='active'&&<p className="psub-muted">{t('Current plan benefits are available now, during the paid period.')}</p>}
     {tab==='plans'&&<>
       <p className="psub-muted">{t('Upgrades take effect after the prorated payment is verified. The full new recurring price applies at the next renewal. Only downgrades are scheduled for the end of the paid period.')}</p>
-      <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{membership?.month||'—'} · UTC</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
+      <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{membership?.month||'—'} {t("· UTC")}</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
         <div className="psub-meters"><Meter title={t('AI receipt scans')} value={membership?.usage?.ocr} unit={t('scan')}/><Meter title={t('Expense reports')} value={membership?.usage?.expense_report} unit={t('report')}/></div>
         <p className="psub-muted">{t('Monthly allowances reset on the first day of each calendar month (UTC).')}</p>
       </section>
@@ -119,7 +119,7 @@ export default function Membership(){
     {tab==='billing'&&<>
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <section className="psub-section">
-        <div className="psub-row"><div><h3>{t('Subscription status')}</h3><p className="psub-muted">{t('Payment provider')}: Stripe</p></div><button type="button" className="secondary psub-secondary-action" disabled={saving} onClick={refresh}><RefreshCw size={15}/>{t('Refresh')}</button></div>
+        <div className="psub-row"><div><h3>{t('Subscription status')}</h3><p className="psub-muted">{t('Payment provider')}{t(": Stripe")}</p></div><button type="button" className="secondary psub-secondary-action" disabled={saving} onClick={refresh}><RefreshCw size={15}/>{t('Refresh')}</button></div>
         <div className="psub-facts"><div className="psub-fact"><small>{t('Plan')}</small><strong>{planName(plan)}</strong></div><div className="psub-fact"><small>{t('Billing price')}</small><strong>{isPaying?(billing.current_price?amount(billing.current_price.price_minor,billing.current_price.currency)+' / '+(billing.current_price.interval_count>1?billing.current_price.interval_count+' ':'')+t(billing.current_price.interval):'—'):current?.price_display||'—'}</strong></div><div className="psub-fact"><small>{t('Stripe status')}</small><strong>{t(billing.status||'none')}</strong></div><div className="psub-fact"><small>{t(billing.cancel_at_period_end?'Paid period ends':'Next billing renewal')}</small><strong>{dateLabel(billing.period_end)}</strong></div></div>
         {billing.pending_change&&<p className="psub-muted">{t('A subscription change is pending. Refresh after Stripe confirmation.')}</p>}
         {billing.cancel_at_period_end&&<p className="psub-muted">{t('Automatic renewal is scheduled to stop at the end of the current paid period.')}</p>}
@@ -143,14 +143,14 @@ export default function Membership(){
     </>}
     {tab==='credits'&&<section className="psub-section">
       <div className="psub-row"><div><span className="psub-eyebrow psub-muted">{t('Promotional credits')}</span><h3>{t('Pruvs Credits')}</h3></div><Wallet size={25}/></div>
-      <div className="psub-facts"><div className="psub-fact"><small>{t('Available balance')}</small><span className="psub-credits-total">{membership?.credits??'—'} PC</span></div><div className="psub-fact"><small>{t('Bonus AI scans available')}</small><span className="psub-credits-total">{membership?.bonus_ocr_remaining??0}</span></div></div>
-      <p>{t('Qualifying referrals earn')} {membership?.reward_policy?.pc_reward??5} PC + {membership?.reward_policy?.ocr_bonus??2} {t('AI OCR scans.')}</p>
-      <h3>{t('Use your credits')}</h3><p><strong>{membership?.pc_costs?.ocr??2} PC</strong> {t('= one additional AI OCR scan;')} <strong>{membership?.pc_costs?.expense_report??5} PC</strong> {t('= one additional expense report after your monthly allowance runs out.')}</p>
+      <div className="psub-facts"><div className="psub-fact"><small>{t('Available balance')}</small><span className="psub-credits-total">{membership?.credits??'—'} {t("PC")}</span></div><div className="psub-fact"><small>{t('Bonus AI scans available')}</small><span className="psub-credits-total">{membership?.bonus_ocr_remaining??0}</span></div></div>
+      <p>{t('Qualifying referrals earn')} {membership?.reward_policy?.pc_reward??5} {t("PC +")} {membership?.reward_policy?.ocr_bonus??2} {t('AI OCR scans.')}</p>
+      <h3>{t('Use your credits')}</h3><p><strong>{membership?.pc_costs?.ocr??2} {t("PC")}</strong> {t('= one additional AI OCR scan;')} <strong>{membership?.pc_costs?.expense_report??5} {t("PC")}</strong> {t('= one additional expense report after your monthly allowance runs out.')}</p>
       <p className="psub-muted">{t('Credits are spent only with your explicit consent on Scan or Create expense report. They are not cash or merchant loyalty points, and cannot be transferred or exchanged for vouchers.')}</p>
       <div className="row wrap"><Link className="secondary" to="/upload">{t('Scan a receipt')}</Link><Link className="secondary" to="/expenses/new">{t('Create expense report')}</Link></div>
       <h3>{t('Referrals and credit history')}</h3><p>{membership?.referrals?.rewarded??0} {t('qualified')} · {membership?.referrals?.pending??0} {t('pending')}</p>
       <button type="button" className="secondary" disabled={saving} onClick={reconcile}>{t('Recheck pending referrals')}</button>
-      {!!membership?.credit_entries?.length&&<details><summary>{t('Credit history')}</summary><ul>{membership.credit_entries.map((e,i)=><li key={i}>{e.delta>0?'+':''}{e.delta} PC · {e.reason.replaceAll('_',' ')} · {e.at?.slice(0,10)}</li>)}</ul></details>}
+      {!!membership?.credit_entries?.length&&<details><summary>{t('Credit history')}</summary><ul>{membership.credit_entries.map((e,i)=><li key={i}>{e.delta>0?'+':''}{e.delta} {t("PC ·")} {e.reason.replaceAll('_',' ')} · {e.at?.slice(0,10)}</li>)}</ul></details>}
     </section>}
   </section>;
 }

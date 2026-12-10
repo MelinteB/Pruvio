@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, { useEffect, useMemo, useState } from 'react';
 import './phone-number-field.css';
 
@@ -74,11 +75,11 @@ export default function PhoneNumberField({ phone = '', country = 'RO', onPhoneCh
   const selected = countries.find(entry => entry.country === country);
   const error = touched ? phoneLengthError(phone,country,countries) : '';
   return <div className="phone-enrollment-field">
-    <label className="phone-enrollment-label" htmlFor="pruvs-phone-national">Phone number</label>
-    <small className="phone-enrollment-reason">Required for sharing receipts and bills</small>
+    <label className="phone-enrollment-label" htmlFor="pruvs-phone-national">{t("Phone number")}</label>
+    <small className="phone-enrollment-reason">{t("Required for sharing receipts and bills")}</small>
     <div className="phone-enrollment-controls">
       <select
-        aria-label="Phone country and dialing prefix"
+        aria-label={t("Phone country and dialing prefix")}
         value={country}
         onChange={e => { onCountryChange(e.target.value); setTouched(true); }}
       >
@@ -108,6 +109,6 @@ export default function PhoneNumberField({ phone = '', country = 'RO', onPhoneCh
     <small className={'phone-enrollment-hint' + (error ? ' phone-enrollment-error' : '')} id="pruvs-phone-hint" role={error ? 'alert' : undefined}>
       {error || (selected ? `Country prefix ${selected.calling_code} · number checked for ${country}` : 'Choose your country')}
     </small>
-    {failed && <small className="phone-enrollment-hint">Full country list is unavailable; showing common countries.</small>}
+    {failed && <small className="phone-enrollment-hint">{t("Full country list is unavailable; showing common countries.")}</small>}
   </div>;
 }

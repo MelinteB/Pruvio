@@ -239,11 +239,11 @@ function AccountRewards(){
     return active?{...o, promotionHeadline:active.headline}:o;
   });
   return <>
-    <Title eyebrow="PRUVS REWARDS" title={t(tab==='wallet'?'My loyalty wallet':tab==='receipts'?'Saved receipts':'Discover local loyalty programs')}>
+    <Title eyebrow={t("PRUVS REWARDS")} title={t(tab==='wallet'?'My loyalty wallet':tab==='receipts'?'Saved receipts':'Discover local loyalty programs')}>
       {t(tab==='wallet'?'Track merchant approvals, purchase progress and rewards in one place.':tab==='receipts'?'Your saved receipts stay separate from loyalty verification.':'One Pruvs account for merchant rewards. Purchases require merchant verification before earning stamps.')}
     </Title>
     <div className="pruvs-rewards-workspace">
-    <nav className="pruvs-rewards-view-nav" aria-label="Rewards views">
+    <nav className="pruvs-rewards-view-nav" aria-label={t("Rewards views")}>
       <span className="pruvs-rewards-view-nav-title">{t('Your rewards')}</span>
       {[
         ['offers',Compass,'Discover','Find local loyalty programs'],
@@ -256,20 +256,18 @@ function AccountRewards(){
     <section className="pruvs-rewards-view">
     {error&&<Message error={error}/>} {message&&<Message>{message}</Message>}
     {loading&&<Spinner/>}
-    {status && !status.enabled && <Panel title="Loyalty pilot not enabled">
-      <p>Rewards will appear when the Pruvs-to-Business connection is enabled by the operator. Your existing receipts are unchanged.</p>
+    {status && !status.enabled && <Panel title={t("Loyalty pilot not enabled")}>
+      <p>{t("Rewards will appear when the Pruvs-to-Business connection is enabled by the operator. Your existing receipts are unchanged.")}</p>
     </Panel>}
     {!loading && status?.enabled && tab==='offers' && <>
-      {membershipsState!=='ready'&&<Panel title="Membership status unavailable">
-        <p>We could not verify which programs you have already joined. Joining is temporarily disabled to avoid accidental duplicate actions.</p>
-        <button type="button" onClick={()=>refresh(null,'offers')}><RefreshCcw size={16}/> Retry membership check</button>
+      {membershipsState!=='ready'&&<Panel title={t("Membership status unavailable")}>
+        <p>{t("We could not verify which programs you have already joined. Joining is temporarily disabled to avoid accidental duplicate actions.")}</p>
+        <button type="button" onClick={()=>refresh(null,'offers')}><RefreshCcw size={16}/> {t("Retry membership check")}</button>
       </Panel>}
-      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning">
-        Featured campaigns are currently unavailable. Published loyalty programs are still available below.
-      </p>}
-      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> Offers near me</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> Search area on map</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null);}} disabled={!!busy}><Compass size={17}/> All offers</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> Refresh</button></div>
-      {cityFilter&&<p className="pruvs-v7150-city-status">Showing Pruvs merchant programs matching <strong>{cityFilter}</strong>. <button type="button" onClick={()=>setCityOpen(true)}>Change city</button></p>}
-      {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.</p>}
+      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning"> {t("Featured campaigns are currently unavailable. Published loyalty programs are still available below.")} </p>}
+      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> {t("Offers near me")}</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> {t("Search area on map")}</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null);}} disabled={!!busy}><Compass size={17}/> {t("All offers")}</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> {t("Refresh")}</button></div>
+      {cityFilter&&<p className="pruvs-v7150-city-status">{t("Showing Pruvs merchant programs matching")} <strong>{cityFilter}</strong>. <button type="button" onClick={()=>setCityOpen(true)}>{t("Change city")}</button></p>}
+      {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">{t("Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.")}</p>}
       {featuredPromotions.length>0&&<section className="rewards-featured">
         <h2>{t('Featured merchant promotions')}</h2>
         <CampaignCarousel key={selectedFeaturedCampaign?.id||'featured'} campaigns={featuredPromotions}
@@ -279,10 +277,10 @@ function AccountRewards(){
             const description=offer?.program.description;
             return <Panel className="rewards-card rewards-promotion">
               {hasCampaignCreative(p)?<CampaignCreative promotion={p}/>:
-                <><small className="rewards-promo-tag">LOCAL PROMOTION · {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
+                <><small className="rewards-promo-tag">{t("LOCAL PROMOTION ·")} {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
               {p.program_title&&p.program_title!==p.headline&&<strong>{p.program_title}</strong>}
               {description&&description!==p.message&&<p>{description}</p>}
-              <p><strong>{p.stamps_required} eligible receipts</strong> to earn {money(p.reward_minor/100,p.currency)} · Minimum purchase {money(p.min_purchase_minor/100,p.currency)}</p>
+              <p><strong>{p.stamps_required} {t("eligible receipts")}</strong> {t("to earn")} {money(p.reward_minor/100,p.currency)} {t("· Minimum purchase")} {money(p.min_purchase_minor/100,p.currency)}</p>
               <small>{p.store_name}{offer?.distance_km!=null?' · '+offer.distance_km+' km away':''}{p.expires_at?' · Ends '+new Date(p.expires_at).toLocaleDateString():''}</small>
               <OfferLocation promotion={p} compact/>
               <button type="button" className="primary" disabled={!!busy||!canJoin||member}
@@ -295,20 +293,20 @@ function AccountRewards(){
       <div className="rewards-cards">{remainingOffers.map(o=><Panel key={o.program.id} className="rewards-card"><div className="rewards-icon"><Gift size={22}/></div><small className="muted">{o.merchant_name} · {o.store.name}</small>
         {activePromotionByProgram.has(o.program.id)&&hasCampaignCreative(activePromotionByProgram.get(o.program.id))&&
           <CampaignCreative promotion={activePromotionByProgram.get(o.program.id)} compact/>}
-        <h2>{o.program.title}</h2><p>{o.program.description}</p><p><strong>{o.program.stamps_required} qualifying receipts</strong> to earn {money(o.program.reward_minor/100,o.program.currency)}</p>
-        {o.distance_km!=null && <small>{o.distance_km} km away</small>}
-        <button type="button" className="primary" disabled={!!busy || !canJoin || joined.has(o.program.id)} onClick={()=>perform(o.program.id,()=>send('/loyalty/programs/'+o.program.id+'/join'),()=> 'Joined '+o.program.title+'.')}>{joined.has(o.program.id)?<><CheckCircle2 size={16}/> Joined</>:busy===o.program.id?'Joining…':'Join loyalty program'}</button>
+        <h2>{o.program.title}</h2><p>{o.program.description}</p><p><strong>{o.program.stamps_required} {t("qualifying receipts")}</strong> {t("to earn")} {money(o.program.reward_minor/100,o.program.currency)}</p>
+        {o.distance_km!=null && <small>{o.distance_km} {t("km away")}</small>}
+        <button type="button" className="primary" disabled={!!busy || !canJoin || joined.has(o.program.id)} onClick={()=>perform(o.program.id,()=>send('/loyalty/programs/'+o.program.id+'/join'),()=> 'Joined '+o.program.title+'.')}>{joined.has(o.program.id)?<><CheckCircle2 size={16}/> {t("Joined")}</>:busy===o.program.id?'Joining…':'Join loyalty program'}</button>
       </Panel>)}
       </div>
       {!remainingOffers.length&&!featuredPromotions.length&&!error&&<Panel><p>{cityFilter?'No published Pruvs loyalty programs match this city. Try another city or choose All offers.':'No published merchant programs are available yet. Once merchants publish programs, they will appear here.'}</p></Panel>}
     </>}
     {!loading && status?.enabled && tab==='wallet' && walletState!=='ready' &&
-      <Panel title="Wallet temporarily unavailable">
-        <p>We could not retrieve your saved loyalty memberships or rewards. This is not confirmation that they were deleted.</p>
-        <button type="button" onClick={()=>refresh(null,'wallet')}><RefreshCcw size={16}/> Retry Wallet</button>
+      <Panel title={t("Wallet temporarily unavailable")}>
+        <p>{t("We could not retrieve your saved loyalty memberships or rewards. This is not confirmation that they were deleted.")}</p>
+        <button type="button" onClick={()=>refresh(null,'wallet')}><RefreshCcw size={16}/> {t("Retry Wallet")}</button>
       </Panel>}
     {!loading && status?.enabled && tab==='wallet' && walletState==='ready' && <>
-      <Panel title="Loyalty progress">
+      <Panel title={t("Loyalty progress")}>
         {wallet.memberships?.length ? wallet.memberships.map(m=>{
           const p=byProgram.get(m.program_id)?.program;
           const linked=claims.filter(c=>c.program_id===m.program_id);
@@ -341,7 +339,7 @@ function AccountRewards(){
                     'Saved receipt originals remain in your Pruvs account.\n\nContinue?';
                   if(window.confirm(warning))
                     perform('leave-'+m.program_id,()=>send('/loyalty/programs/'+m.program_id+'/leave',{confirm_forfeit:true}),()=> 'You left '+(m.title||'the program')+'. Its linked receipts cannot be reused.');
-                }}>Leave program</button>
+                }}>{t("Leave program")}</button>
             </div>
             <div className="pruvs-rewards-progress-card">
               <div className="pruvs-rewards-progress-label"><strong>{collected} <small>{t('of')}</small> {target}</strong><span>{t('receipts collected')}</span></div>
@@ -349,48 +347,47 @@ function AccountRewards(){
               <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):rewardCount>0?t('Reward ready — redeem it before earning more receipts.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available rewards below.')}</p>
             </div>
             <section className="pruvs-package-receipts" aria-label={'Receipts for '+(m.title||'loyalty program')}>
-              <div className="pruvs-package-head"><strong>Receipts linked to this campaign</strong>
-                <small>{pending.length} awaiting package review · {remaining} receipt slot{remaining===1?'':'s'} remaining</small>
+              <div className="pruvs-package-head"><strong>{t("Receipts linked to this campaign")}</strong>
+                <small>{pending.length} {t("awaiting package review ·")} {remaining} {t("receipt slot")}{remaining===1?'':'s'} {t("remaining")}</small>
               </div>
-              {!offer&&<p className="muted">This campaign is not currently accepting purchase verification.</p>}
-              {offer&&!status?.receipt_v06_enabled&&<p className="muted">Campaign purchase verification is not enabled for this account in the current environment.</p>}
-              {claimsState==='unavailable'&&<p role="status">Receipt status could not be loaded. Receipt submission is unavailable until verification is restored.</p>}
+              {!offer&&<p className="muted">{t("This campaign is not currently accepting purchase verification.")}</p>}
+              {offer&&!status?.receipt_v06_enabled&&<p className="muted">{t("Campaign purchase verification is not enabled for this account in the current environment.")}</p>}
+              {claimsState==='unavailable'&&<p role="status">{t("Receipt status could not be loaded. Receipt submission is unavailable until verification is restored.")}</p>}
               {claimsState==='ready'&&<>
                 {linked.length>0?<ol className="pruvs-package-list">
                   {linked.map((c,i)=>{
                     const original=receipts.find(r=>r.receipt_ref===c.receipt_ref);
                     return <li key={c.claim_id}>
-                      <div><strong>Receipt {i+1}</strong>
+                      <div><strong>{t("Receipt")} {i+1}</strong>
                         <small>{original?.merchant_name||'Previously linked receipt'} · {money(c.amount_minor/100,p?.currency||'RON')}</small>
                         <small className={'pruvs-package-status '+c.status}>{c.status==='pending'?'Awaiting package review':c.status==='approved'?'Merchant verified':c.status==='cancelled'?'Forfeited on leaving':c.status==='rejected'?'Rejected':c.status}</small>
                         {c.status==='rejected'&&c.rejection_reason&&<small role="status">{c.rejection_reason}</small>}
-                        {original&&<Link to={'/receipt/'+original.case_id}>View saved receipt</Link>}
+                        {original&&<Link to={'/receipt/'+original.case_id}>{t("View saved receipt")}</Link>}
                       </div>
                     </li>;
                   })}
-                </ol>:<p className="muted">No receipts linked yet. Add one saved receipt per required purchase.</p>}
+                </ol>:<p className="muted">{t("No receipts linked yet. Add one saved receipt per required purchase.")}</p>}
                 {verificationChoices.length>0&&offer&&status?.receipt_v06_enabled&&
                   <div className="pruvs-package-add">
-                    <strong>Add a receipt to this campaign</strong>
-                    <small>Choose a saved receipt. The merchant reviews all required receipts together before issuing your voucher.</small>
-                    <label>Purchase receipt
-                      <select value={receipt?.case_id||''} onChange={e=>setSelectedReceiptByProgram(v=>({...v,[m.program_id]:e.target.value}))}>
+                    <strong>{t("Add a receipt to this campaign")}</strong>
+                    <small>{t("Choose a saved receipt. The merchant reviews all required receipts together before issuing your voucher.")}</small>
+                    <label>{t("Purchase receipt")} <select value={receipt?.case_id||''} onChange={e=>setSelectedReceiptByProgram(v=>({...v,[m.program_id]:e.target.value}))}>
                         {verificationChoices.map(({receipt:r,claim})=><option key={(claim?'pending-':'new-')+r.case_id} value={r.case_id}>{claim?'Awaiting verification':'New purchase'} · {r.merchant_name||'Receipt'} · {money(r.receipt_total,r.currency||'RON')} · #{r.case_id}</option>)}
                       </select>
                     </label><CustomerReceiptCode key={'campaign-'+m.program_id+'-'+receipt.case_id}
                       caseId={receipt.case_id} userId={user?.id} storageMode={receipt.storage_mode}
                       programs={[offer]} existingClaim={choice?.claim} onFinished={()=>refresh(null,'wallet')}/>
                   </div>}
-                {!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">Scan a receipt to continue this campaign</Link>}
-                {rewardCount>0&&<p className="pruvs-package-ready">You have an unused reward. Redeem it before beginning another package of receipts.</p>}
-                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">All required receipts are linked. Your package is under review. Your voucher QR will appear after merchant approval.</p>}
-                {m.status!=='published'&&<p className="muted">Program paused. Existing receipt records remain linked; new QR submissions require an active program.</p>}
+                {!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">{t("Scan a receipt to continue this campaign")}</Link>}
+                {rewardCount>0&&<p className="pruvs-package-ready">{t("You have an unused reward. Redeem it before beginning another package of receipts.")}</p>}
+                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">{t("All required receipts are linked. Your package is under review. Your voucher QR will appear after merchant approval.")}</p>}
+                {m.status!=='published'&&<p className="muted">{t("Program paused. Existing receipt records remain linked; new QR submissions require an active program.")}</p>}
               </>}
             </section>
           </div>;
-        }):<p>No programs joined yet. Start in Discover.</p>}
+        }):<p>{t("No programs joined yet. Start in Discover.")}</p>}
       </Panel>
-      <Panel title="Available rewards">
+      <Panel title={t("Available rewards")}>
         {wallet.rewards?.length?<div className="pruvs-rewards-cards">{wallet.rewards.map(r=>{
           const program=byProgram.get(r.program_id)?.program;
           const reservedUntil=Date.parse(r.reserved_until||'');
@@ -410,9 +407,9 @@ function AccountRewards(){
           </article>;
         })}</div>:<div className="pruvs-rewards-empty"><span><Gift size={24}/></span><div><strong>{t('No rewards unlocked yet')}</strong><p>{t('Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.')}</p><button type="button" className="secondary" onClick={()=>selectView('offers')}>{t('Explore loyalty programs')} <ChevronRight size={15}/></button></div></div>}
       </Panel>
-      <Panel title="Discount reconciliation">
+      <Panel title={t("Discount reconciliation")}>
         <p className="muted">{t('Sale totals are reported by the merchant and are not independently verified by a POS or bank system.')}</p>
-        {redemptionsState==='unavailable'?<p role="status">Discount history is temporarily unavailable while the Business reconciliation service is being updated.</p>:
+        {redemptionsState==='unavailable'?<p role="status">{t("Discount history is temporarily unavailable while the Business reconciliation service is being updated.")}</p>:
          redemptions.length?redemptions.map(item=><div className="rewards-wallet-row" key={item.id}>
          <div><strong>{new Date(item.created_at).toLocaleDateString()} · {t('Discount reconciliation')}</strong>
           <small>{t('Sale before discount')}: {money((item.sale_amount_minor||0)/100,item.currency)}</small>
@@ -423,35 +420,35 @@ function AccountRewards(){
         </div>):<p>{t('No redeemed discounts yet.')}</p>}
        </Panel>
        {activeVoucher&&<div className="pruvs-v7151-voucher-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setActiveVoucher(null)}}>
-         <section className="pruvs-v7151-voucher" role="dialog" aria-modal="true" aria-label="Merchant checkout voucher">
-          <h2>Your reward is ready</h2><p>Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.</p>
-          <QRCodeSVG size={220} value={activeVoucher.code} title="One-time voucher QR code" />
-          <strong>{activeVoucher.code}</strong><small>Expires {new Date(activeVoucher.expires_at).toLocaleString()}</small>
-          <button type="button" onClick={()=>navigator.clipboard?.writeText(activeVoucher.code)}>Copy code</button>
-          <button type="button" className="secondary" onClick={()=>{setActiveVoucher(null);refresh(null,'wallet')}}>Close and refresh</button>
+         <section className="pruvs-v7151-voucher" role="dialog" aria-modal="true" aria-label={t("Merchant checkout voucher")}>
+          <h2>{t("Your reward is ready")}</h2><p>{t("Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.")}</p>
+          <QRCodeSVG size={220} value={activeVoucher.code} title={t("One-time voucher QR code")} />
+          <strong>{activeVoucher.code}</strong><small>{t("Expires")} {new Date(activeVoucher.expires_at).toLocaleString()}</small>
+          <button type="button" onClick={()=>navigator.clipboard?.writeText(activeVoucher.code)}>{t("Copy code")}</button>
+          <button type="button" className="secondary" onClick={()=>{setActiveVoucher(null);refresh(null,'wallet')}}>{t("Close and refresh")}</button>
          </section></div>}
     </>}
-    {!loading && status?.enabled && tab==='receipts' && <Panel title="Saved receipts">
-      <p className="muted">Review your scans here. Loyalty progress and purchase verification are managed from the joined campaign in My wallet.</p>
+    {!loading && status?.enabled && tab==='receipts' && <Panel title={t("Saved receipts")}>
+      <p className="muted">{t("Review your scans here. Loyalty progress and purchase verification are managed from the joined campaign in My wallet.")}</p>
       {receipts.map(r=><div className="rewards-wallet-row" key={r.case_id}>
         <div><strong>{r.merchant_name||'Saved receipt'}</strong><small>{money(r.receipt_total,r.currency||'RON')}</small></div>
-        <Link to={'/receipt/'+r.case_id}>View receipt</Link>
-        <button type="button" className="secondary" onClick={()=>setTab('wallet')}>My wallet</button>
+        <Link to={'/receipt/'+r.case_id}>{t("View receipt")}</Link>
+        <button type="button" className="secondary" onClick={()=>setTab('wallet')}>{t("My wallet")}</button>
       </div>)}
-      {!receipts.length&&<Link to="/upload">Scan your first receipt</Link>}
+      {!receipts.length&&<Link to="/upload">{t("Scan your first receipt")}</Link>}
     </Panel>}
     </section>
     </div>
     {cityOpen&&<div className="pruvs-v7150-city-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCityOpen(false)}}>
-      <section role="dialog" aria-modal="true" aria-label="Find Pruvs merchants by city" className="pruvs-v7150-city-dialog">
-        <header><div><small>PRUVS · LOCAL REWARDS</small><h2>Explore another city</h2></div><button type="button" aria-label="Close city search" onClick={()=>setCityOpen(false)}><X size={20}/></button></header>
-        <p>Location unavailable? Search for a city instead. Results include registered Pruvs merchants with published loyalty programs.</p>
-        <form onSubmit={browseCity} className="pruvs-v7150-city-form"><label htmlFor="pruvs-city-query">City name</label><input id="pruvs-city-query" autoFocus value={cityQuery} maxLength={80} placeholder="e.g. Bucharest, Cluj-Napoca" onChange={e=>setCityQuery(e.target.value)}/><button className="primary" type="submit" disabled={cityQuery.trim().length<2}><Search size={16}/> Find offers</button></form>
+      <section role="dialog" aria-modal="true" aria-label={t("Find Pruvs merchants by city")} className="pruvs-v7150-city-dialog">
+        <header><div><small>{t("PRUVS · LOCAL REWARDS")}</small><h2>{t("Explore another city")}</h2></div><button type="button" aria-label={t("Close city search")} onClick={()=>setCityOpen(false)}><X size={20}/></button></header>
+        <p>{t("Location unavailable? Search for a city instead. Results include registered Pruvs merchants with published loyalty programs.")}</p>
+        <form onSubmit={browseCity} className="pruvs-v7150-city-form"><label htmlFor="pruvs-city-query">{t("City name")}</label><input id="pruvs-city-query" autoFocus value={cityQuery} maxLength={80} placeholder={t("e.g. Bucharest, Cluj-Napoca")} onChange={e=>setCityQuery(e.target.value)}/><button className="primary" type="submit" disabled={cityQuery.trim().length<2}><Search size={16}/> {t("Find offers")}</button></form>
         {cityQuery.trim().length>=2&&<div className="pruvs-v7150-map-box">
-          {mapKey?<iframe title={'Google Maps — '+(mappedOffer?.store?.name||cityQuery)} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src={'https://www.google.com/maps/embed/v1/place?key='+encodeURIComponent(mapKey)+'&q='+encodeURIComponent(mappedOffer?mappedOffer.store.latitude+','+mappedOffer.store.longitude:cityQuery)} />:<div className="pruvs-v7150-map-fallback"><MapPin size={26}/><strong>Map preview requires a Google Maps Embed API key</strong><small>Area search and merchant map links remain available without device location.</small></div>}
-          {areaPreviewOffers.length>0&&<div className="pruvs-v7166-map-offers" aria-label="Rewards in selected area">{areaPreviewOffers.map(o=><button type="button" key={o.program.id} className={mappedOffer?.program.id===o.program.id?'selected':''} onClick={()=>setMapProgram(o.program.id)}><MapPin size={16}/><span><strong>{o.program.title}</strong><small>{o.store.name} · {o.store.address}</small></span></button>)}</div>}
-          {mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mappedOffer.store.latitude+','+mappedOffer.store.longitude)} target="_blank" rel="noopener noreferrer">Open {mappedOffer.store.name} in Google Maps</a>}
-          {!mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(cityQuery)} target="_blank" rel="noopener noreferrer">Open {cityQuery} in Google Maps</a>}
+          {mapKey?<iframe title={'Google Maps — '+(mappedOffer?.store?.name||cityQuery)} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src={'https://www.google.com/maps/embed/v1/place?key='+encodeURIComponent(mapKey)+'&q='+encodeURIComponent(mappedOffer?mappedOffer.store.latitude+','+mappedOffer.store.longitude:cityQuery)} />:<div className="pruvs-v7150-map-fallback"><MapPin size={26}/><strong>{t("Map preview requires a Google Maps Embed API key")}</strong><small>{t("Area search and merchant map links remain available without device location.")}</small></div>}
+          {areaPreviewOffers.length>0&&<div className="pruvs-v7166-map-offers" aria-label={t("Rewards in selected area")}>{areaPreviewOffers.map(o=><button type="button" key={o.program.id} className={mappedOffer?.program.id===o.program.id?'selected':''} onClick={()=>setMapProgram(o.program.id)}><MapPin size={16}/><span><strong>{o.program.title}</strong><small>{o.store.name} · {o.store.address}</small></span></button>)}</div>}
+          {mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mappedOffer.store.latitude+','+mappedOffer.store.longitude)} target="_blank" rel="noopener noreferrer">{t("Open")} {mappedOffer.store.name} {t("in Google Maps")}</a>}
+          {!mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(cityQuery)} target="_blank" rel="noopener noreferrer">{t("Open")} {cityQuery} {t("in Google Maps")}</a>}
         </div>}
       </section>
     </div>}
@@ -464,8 +461,8 @@ function PilotReceiptClaim({caseId,programs,onSuccess}){
   if(!programs.length)return null;
   const chosen=program||programs[0].program.id;
   return <form className="rewards-claim-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{const r=await send('/loyalty/receipts/'+caseId+'/claim',{program_id:chosen,code:code.trim().toUpperCase()});onSuccess(r.message||'Receipt sent for merchant review.');setCode('')}catch(ex){setError(ex.message)}finally{setBusy(false)}}}>
-    <label>Program<select value={chosen} onChange={e=>setProgram(e.target.value)}>{programs.map(o=><option key={o.program.id} value={o.program.id}>{o.program.title}</option>)}</select></label>
-    <label>Purchase code from merchant<input value={code} pattern="[A-Fa-f0-9]{24}" minLength={24} maxLength={24} required onChange={e=>setCode(e.target.value)} placeholder="24-character code"/></label>
+    <label>{t("Program")}<select value={chosen} onChange={e=>setProgram(e.target.value)}>{programs.map(o=><option key={o.program.id} value={o.program.id}>{o.program.title}</option>)}</select></label>
+    <label>{t("Purchase code from merchant")}<input value={code} pattern="[A-Fa-f0-9]{24}" minLength={24} maxLength={24} required onChange={e=>setCode(e.target.value)} placeholder={t("24-character code")}/></label>
     <button disabled={busy||code.trim().length!==24} type="submit">{busy?'Submitting…':'Request merchant verification'}</button>
     {error&&<Message error={error}/>}
   </form>;

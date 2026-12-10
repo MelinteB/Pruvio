@@ -52,7 +52,7 @@ APPLE_BRIDGE_COOKIE = "pruvs_apple_oauth_bridge"
 SIGNUP_COOKIE = "pruvs_social_pending"
 COOKIE_PATH = "/api/v1/auth/social"
 PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "apple")
-CONSUMER_PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "tiktok")
+CONSUMER_PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok")
 LINK_ONLY = frozenset(("facebook", "instagram", "tiktok"))
 AUTHORIZE = {
     "google": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -120,6 +120,7 @@ class CompleteSignup(BaseModel):
     accepted_privacy: bool
     marketing_opt_in: bool = False
     notifications_opt_in: bool = False
+    preferred_language: str = Field(default="ro", pattern="^(ro|en)$")
 
 
 def _state_secret():
@@ -449,7 +450,16 @@ def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
             tokens = entries[0]
             if not isinstance(tokens, dict):
                 raise HTTPException(502, "Unexpected Instagram identity response")
-        return {"subject": str(tokens.get("user_id") or ""), "name": "Instagram professional account",
+        access = tokens.get("access_token")
+        subject = str(tokens.get("user_id") or "")
+        if not subject or not isinstance(access, str) or not access:
+            raise HTTPException(502, "Instagram authorization unsuccessful")
+        profile = _fetch("https://graph.instagram.com/v24.0/me",
+                         params={"fields": "user_id,username"},
+                         headers={"Authorization": "Bearer " + access})
+        if str(profile.get("user_id") or "") != subject:
+            raise HTTPException(502, "Instagram identity mismatch")
+        return {"subject": subject, "name": str(profile.get("username") or "")[:255],
                 "email": "", "verified": False}
     if provider == "tiktok":
         tokens = _fetch(TOKEN[provider], method="POST", data={
@@ -858,7 +868,7 @@ def complete(data: CompleteSignup, request: Request, response: Response,
                 accepted_terms=True,accepted_terms_at=now,terms_version=TERMS_VERSION,
                 accepted_privacy=True,accepted_privacy_at=now,privacy_version=PRIVACY_VERSION,
                 marketing_opt_in=data.marketing_opt_in,
-                notifications_opt_in=data.notifications_opt_in,
+                notifications_opt_in=data.notifications_opt_in, preferred_language=data.preferred_language,
                 updated_at=now,last_seen_at=now)
     try:
         db.add(user);db.flush()

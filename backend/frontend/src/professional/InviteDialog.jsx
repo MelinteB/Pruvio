@@ -124,7 +124,7 @@ export default function InviteDialog({ open = false, onClose = () => {}, shareUr
         </div>
 
       </div>
-      <footer className="pruvs-invite-footer">{kind === 'group' && typeof onRevoke === 'function' && <button type="button" className="secondary" onClick={onRevoke}>Revoke invitation links</button>}<small>{t("People must sign in to Pruvs before joining. Sharing a link does not send it automatically.")}</small><button type="button" onClick={onClose}>{t("Done")}</button></footer>
+      <footer className="pruvs-invite-footer">{kind === 'group' && typeof onRevoke === 'function' && <button type="button" className="secondary" onClick={onRevoke}>{t("Revoke invitation links")}</button>}<small>{t("People must sign in to Pruvs before joining. Sharing a link does not send it automatically.")}</small><button type="button" onClick={onClose}>{t("Done")}</button></footer>
     </section>
   </div>;
 }
