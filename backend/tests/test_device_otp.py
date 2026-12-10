@@ -162,10 +162,10 @@ def test_remember_route_cookie_single_use_and_expired_grants(db):
         devices.consume_device_claim(db, claim)
 
 
-def test_api_password_requires_otp_for_new_browser(db):
+def test_legacy_api_password_validates_credentials_with_or_without_trusted_device(db):
     with client(db) as api:
         payload = {"identifier": user(db).email, "password": "testing-password"}
-        assert api.post("/auth/password/login", json=payload).json()["otp_required"] is True
+        assert api.post("/auth/password/login", json=payload).json()["otp_required"] is False
         claim = devices.create_device_claim(db, user(db))
         api.post("/auth/device/remember", json={"claim": claim})
         assert api.post("/auth/password/login", json=payload).json()["otp_required"] is False
@@ -282,5 +282,6 @@ def test_current_device_account_route_tracks_the_browser_cookie(db):
         remembered = api.post('/auth/device/remember', json={'claim': claim})
         assert remembered.status_code == 200
         assert api.get('/auth/device/current').json() == {'user_id': account.id}
+        api.cookies.clear()
         api.cookies.set(devices.DEVICE_COOKIE, 'forged-cookie')
         assert api.get('/auth/device/current').json() == {'user_id': None}

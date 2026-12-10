@@ -3,7 +3,7 @@ import os
 TERMS_VERSION = "draft-2026-09-29"
 PRIVACY_VERSION = "draft-2026-09-29"
 
-LEGAL_ENTITY_NAME = os.getenv("PRUVIO_LEGAL_ENTITY_NAME", "[LEGAL ENTITY NAME]")
+LEGAL_ENTITY_NAME = os.getenv("PRUVIO_LEGAL_ENTITY_NAME", "").strip() or "Pruvs SRL"
 LEGAL_CONTACT_EMAIL = os.getenv("PRUVIO_LEGAL_CONTACT_EMAIL", "").strip() or os.getenv("PRUVIO_SUPPORT_EMAIL", "").strip() or "[CONTACT EMAIL]"
 LEGAL_ADDRESS = os.getenv("PRUVIO_LEGAL_ADDRESS", "[REGISTERED ADDRESS]")
 
@@ -13,7 +13,7 @@ PRIVACY_TITLE = "Pruvs Privacy Notice — Draft"
 TERMS_SECTIONS = [
     (
         "1. About Pruvs",
-        f"These Terms govern your use of Pruvs, currently operated by {LEGAL_ENTITY_NAME}. "
+        f"These draft Terms describe the Pruvs service. The proposed operator is {LEGAL_ENTITY_NAME}. "
         "Pruvs helps users upload receipts, extract receipt data using OCR, translate item names, "
         "store receipt information and calculate shared expenses. These Terms are a product-stage draft "
         "and should be reviewed by qualified legal counsel before commercial launch.",
@@ -179,7 +179,7 @@ TERMS_TITLE_RO = "Termeni de utilizare Pruvs — Draft"
 PRIVACY_TITLE_RO = "Notă de confidențialitate Pruvs — Draft"
 
 TERMS_SECTIONS_RO = [
-    ("1. Despre Pruvs", f"Acești Termeni reglementează utilizarea Pruvs, operat în prezent de {LEGAL_ENTITY_NAME}. Pruvs ajută utilizatorii să încarce bonuri, să extragă date prin OCR, să traducă denumiri de produse, să păstreze informații despre bonuri și să calculeze cheltuieli comune. Documentul este un draft de etapă de produs și trebuie revizuit juridic înainte de lansarea comercială."),
+    ("1. Despre Pruvs", f"Acești Termeni în versiune de lucru descriu serviciul Pruvs. Operatorul propus este {LEGAL_ENTITY_NAME}. Pruvs ajută utilizatorii să încarce bonuri, să extragă date prin OCR, să traducă denumiri de produse, să păstreze informații despre bonuri și să calculeze cheltuieli comune. Documentul este un draft de etapă de produs și trebuie revizuit juridic înainte de lansarea comercială."),
     ("2. Eligibilitate și cont", "Trebuie să furnizezi informații corecte la înregistrare și să păstrezi accesul la emailul verificat și numărul de telefon de contact. Ești responsabil pentru activitatea realizată prin sesiunea ta autentificată. Pruvs poate restricționa sau suspenda conturile utilizate fraudulos, ilegal sau într-un mod care afectează serviciul ori alți utilizatori."),
     ("3. Verificare și securitate", "Pruvs poate solicita coduri unice prin email și poate suporta passkey-uri prin WebAuthn. Passkey-urile pot folosi amprenta, recunoașterea facială, PIN-ul dispozitivului, Windows Hello sau o cheie de securitate. Datele biometrice rămân pe dispozitiv și nu sunt transmise către Pruvs. Codurile de verificare sunt temporare și nu trebuie divulgate."),
     ("4. Procesarea bonurilor", "OCR-ul, detectarea limbii, traducerea și extragerea produselor sunt automate și pot conține erori. Trebuie să verifici cantitățile, prețurile, moneda, totalurile și traducerile înainte de utilizare. Bonul original sau documentul comerciantului rămâne sursa de referință."),

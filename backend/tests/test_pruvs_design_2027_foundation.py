@@ -77,11 +77,17 @@ def test_navigation_and_login_do_not_ship_a_dummy_merchant_identity():
 def test_pruvs_video_responds_to_reduced_motion_preference():
     customer=read('frontend/src/CampaignCreative.jsx')
     merchant=read('business_frontend/src/CorePromotionPreview.jsx')
-    for source in (customer,merchant):
-        assert "prefers-reduced-motion: reduce" in source
-        assert 'autoPlay={!reduceMotion}' in source
-        assert 'controls={reduceMotion}' in source
-        assert "addEventListener?.('change',update)" in source
+    shared=read('shared_ui/CampaignMediaCarousel.jsx')
+    assert '<CampaignGallery' in customer
+    assert 'CampaignMediaCarousel' in read('frontend/src/CampaignGallery.jsx')
+    assert 'prefers-reduced-motion: reduce' in shared
+    assert 'autoPlay={!paused}' in shared
+    assert 'controls={blocked||(reduceMotion&&!playing)}' in shared
+    assert "addEventListener?.('change',update)" in shared
+    assert 'prefers-reduced-motion: reduce' in merchant
+    assert 'autoPlay={!reduceMotion}' in merchant
+    assert 'controls={reduceMotion}' in merchant
+    assert "addEventListener?.('change',update)" in merchant
 
 
 def test_design_foundation_is_responsive_and_no_new_payment_side_effects():

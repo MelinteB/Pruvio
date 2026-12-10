@@ -25,6 +25,7 @@ function setup(approved,{receiptEnabled=true}={}){
     program:{id:program,title:'Cafe loyalty',description:'Stamp visits',
       stamps_required:5,reward_minor:1000,currency:'RON'}};
   request.mockImplementation(async path=>{
+    if(path.includes('/customer-code-v12/eligibility'))return {eligible:true,reason:'eligible',message:'This receipt meets the selected program conditions.'};
     if(path==='/loyalty/status')return {
       enabled:true,receipt_claims_enabled:receiptEnabled,receipt_v06_enabled:receiptEnabled,customer_codes_v12_enabled:receiptEnabled,
     };
@@ -47,11 +48,11 @@ describe('Core 7.1.56 Business-authoritative merchant pilot eligibility',()=>{
   it('does not offer receipt code if merchant is not Business-approved',async()=>{
     setup(false);mount();
     expect(await screen.findByText(/not currently accepting purchase verification/)).toBeTruthy();
-    expect(screen.queryByRole('button',{name:'Earn a stamp'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Add receipt to campaign'})).toBeNull();
   });
   it('keeps verification at campaign level when arriving from a receipt link',async()=>{
     setup(true);mount('/rewards?tab=receipts&case=42');
-    expect(await screen.findByText('Campaign purchase verification')).toBeTruthy();
+    expect(await screen.findByText('Add a receipt to this campaign')).toBeTruthy();
     expect(screen.getByRole('combobox',{name:'Purchase receipt'}).value).toBe('42');
     expect(screen.queryByText('Selected receipt')).toBeNull();
   });
@@ -59,14 +60,14 @@ describe('Core 7.1.56 Business-authoritative merchant pilot eligibility',()=>{
     setup(true,{receiptEnabled:false});
     mount('/rewards?tab=receipts&case=42');
     expect(await screen.findByText(/Campaign purchase verification is not enabled/)).toBeTruthy();
-    expect(screen.queryByRole('button',{name:'Earn a stamp'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Add receipt to campaign'})).toBeNull();
   });
   it('allows claiming only after Business advertises merchant approval',async()=>{
     setup(true);mount();
     const campaign=within(await screen.findByRole('region',{name:'Receipts for Cafe loyalty'}));
-    fireEvent.click(campaign.getByRole('button',{name:'Earn a stamp'}));
-    const dialog=within(screen.getByRole('dialog',{name:'Verify your purchase'}));
+    fireEvent.click(campaign.getByRole('button',{name:'Add receipt to campaign'}));
+    const dialog=within(screen.getByRole('dialog',{name:'Submit receipt to campaign'}));
     expect(dialog.getByRole('combobox',{name:'Joined loyalty program'}).value).toBe(program);
-    expect(dialog.getByRole('button',{name:'Create verification QR'}).disabled).toBe(true);
+    expect(dialog.getByRole('button',{name:'Submit receipt'}).disabled).toBe(true);
   });
 });

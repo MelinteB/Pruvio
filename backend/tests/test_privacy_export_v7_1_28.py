@@ -96,7 +96,7 @@ class PrivacyExportTests(unittest.TestCase):
         self.assertEqual(exc.exception.status_code, 413)
 
     def test_release_and_translated_ui(self):
-        self.assertEqual(RELEASE, '7.1.38')
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
         ui = (ROOT / 'frontend/src/Account.jsx').read_text()
         self.assertIn("send('/account/data-export')", ui)
         self.assertIn('URL.revokeObjectURL', ui)

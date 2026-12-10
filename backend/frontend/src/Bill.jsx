@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Users, Share2, Copy, Minus, Plus, Check, ArrowRight, ExternalLink, MessageCircle, UserRoundX } from 'lucide-react';
+import { Users, Share2, Copy, Minus, Plus, Check, CheckCircle2, ArrowRight, ClipboardList, ExternalLink, MessageCircle, ReceiptText, UserRoundX } from 'lucide-react';
 import ItemSwipeGesture from './ItemSwipeGesture';
 import { request, send, money, copy } from './api';
 import { useApp, useLoad, Title, Panel, Field, Spinner, Message, Badge } from './common';
@@ -52,11 +52,7 @@ export function Join() {
   return <><Title eyebrow={t("YOU'RE INVITED" )} title={t("Share the moment. Split the bill." )} />{loading ? <Spinner /> : error ? <Message error={error} /> : data && <Panel><Users size={36} /><h2>{t('Split')} · {data.source_name}</h2><p>{data.owner} · {t("Sign in with your own account and select the items you enjoyed.")}</p><Badge>{data.status}</Badge>{err && <Message error={err} />}<div className="row"><button className="primary" disabled={busy} onClick={enterBill}>{busy ? 'Opening your bill…' : data.joined || data.is_owner ? t("Open your bill") : t("Join bill")}</button></div></Panel>}</>;
 }
 function HoldAddQuantity({item,own,max,step,disabled,onSelect}){
- const press=useRef(null),skipClick=useRef(false);const [hint,setHint]=useState('');
- function clear(){if(press.current){clearTimeout(press.current.half);clearTimeout(press.current.all);press.current=null;}setHint('')}
- function start(e){if(disabled||e.button>0)return;clear();const p={since:performance.now()};press.current=p;p.half=setTimeout(()=>setHint('Release for half'),700);p.all=setTimeout(()=>setHint('Release for all'),1600)}
- function finish(){if(!press.current)return;const elapsed=performance.now()-press.current.since;clear();if(elapsed<700)return;skipClick.current=true;const half=Number.isInteger(max)?Math.ceil(max/2):Number((max/2).toFixed(3));onSelect(elapsed>=1600?max:half)}
- return <span className="pruvs-v7150-hold-wrap"><button type="button" disabled={disabled} aria-label={'Add '+item.name+'. Hold to select half or all'} title="Click: +1 · Hold 0.7s: half · Hold 1.6s: all" onPointerDown={start} onPointerUp={finish} onPointerCancel={clear} onPointerLeave={e=>{if(e.pointerType==='mouse')clear()}} onClick={e=>{if(skipClick.current){skipClick.current=false;e.preventDefault();return;}onSelect(Math.min(max,own+step))}}><Plus size={15}/></button>{hint&&<span className="pruvs-v7150-hold-hint" role="status">{hint}</span>}</span>;
+ return <span className="pruvs-v7150-hold-wrap"><button type="button" disabled={disabled} aria-label={'Add one '+item.name} title="Add one item" onClick={()=>onSelect(Math.min(max,own+step))}><Plus size={15}/></button></span>;
 }
 
 export default function Bill() {
@@ -280,20 +276,22 @@ export default function Bill() {
     settled = data.status !== 'open',
     link = location.origin + '/join/' + token,
     payment = data.owner_payment_details, paymentLink = payment?.payment_link || payment?.revolut_payment_link, linkMethod = payment?.payment_link ? 'payment_link' : 'revolut';
-  return <><Title eyebrow={t("A LITTLE LESS MATH" )} title={t('Split')+' · '+(data.source_name||t('Receipt'))} action={<button className="secondary" onClick={() => setShare(true)}><Share2 size={17} /> {t("Share bill")}</button>}><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live} · {data.joined_participants_count}/{data.expected_participants_count} {t("people ·")} <Badge>{data.status}</Badge></Title>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
+  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><span className="core-overline">{t("SHARED BILL")}</span><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{data.status}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} onClick={() => setShare(true)}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /></div>
- {section==='summary'?<nav className="pruvs-bill-summary-nav" aria-label="Bill step navigation">
-    <button type="button" className="secondary" onClick={()=>chooseSection('items')}>← Back to item selection</button>
-    <span>Step 2 of 2 · Summary & payment</span>
-  </nav>:<BillFlowNav active={section} onChange={chooseSection} />}
+ <BillFlowNav active={section} onChange={chooseSection} />
  {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title="How to divide this bill">
-   <p className="muted">Choose individual items, or split the entire receipt equally after everyone has joined. Switching back restores the earlier item selections.</p>
-   <div className="row wrap">
-     <button type="button" className={data.allocation_mode==='equal'?'primary':'secondary'} disabled={busy||settled||data.allocation_mode==='equal'||data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2} onClick={()=>{
+   <p className="muted">Choose how the receipt is shared. You can switch back to item-by-item selections at any time.</p>
+   <div className="pruvs-split-mode-actions" role="group" aria-label="Choose how to split this bill">
+     <button type="button" className={'pruvs-split-mode-card '+(data.allocation_mode==='items'?'is-selected':'')} aria-pressed={data.allocation_mode==='items'} disabled={busy||settled||data.allocation_mode==='items'} onClick={()=>applyAllocation('items')}>
+       <span className="pruvs-split-choice-icon"><ClipboardList size={20}/></span><span><strong>Choose items</strong><small>Each person selects what they ordered</small></span><CheckCircle2 className="pruvs-split-choice-check" size={18}/>
+     </button>
+     <button type="button" className={'pruvs-split-mode-card '+(data.allocation_mode==='equal'?'is-selected':'')} aria-pressed={data.allocation_mode==='equal'} disabled={busy||settled||data.allocation_mode==='equal'||data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2} onClick={()=>{
        if(window.confirm('Replace the current selections with an equal split? You can restore them afterwards.'))applyAllocation('equal')
-     }}>Split equally</button>
-     <button type="button" className={data.allocation_mode==='items'?'primary':'secondary'} disabled={busy||settled||data.allocation_mode!=='equal'} onClick={()=>applyAllocation('items')}>Return to individual items</button>
-   </div><div className="pruvs-v7150-assign-all"><label htmlFor="pruvs-assign-everything">Assign every item to</label><select id="pruvs-assign-everything" disabled={busy||settled||data.allocation_mode==='equal'} value={assignTarget||String(data.participants?.[0]?.participant_id||'')} onChange={e=>setAssignTarget(e.target.value)}>{data.participants.map(p=><option key={p.participant_id} value={p.participant_id}>{p.display_name}{p.participant_id===data.my_participant_id?' (you)':''}</option>)}</select><button className="secondary" type="button" disabled={busy||settled||data.allocation_mode==='equal'||!data.participants.length} onClick={()=>{const pid=Number(assignTarget||data.participants[0]?.participant_id);const participant=data.participants.find(p=>p.participant_id===pid);if(participant&&window.confirm('Assign all items to '+participant.display_name+' and replace existing selections?'))applyAllocation('assign-all',{participant_id:pid})}}>Assign all</button></div><small className="pruvs-v7150-mode-note">Mode: {data.allocation_mode==='equal'?'Equal shares':'Individual items'} · Revision {data.allocation_revision??0}</small>
+     }}>
+       <span className="pruvs-split-choice-icon"><Users size={20}/></span><span><strong>Split equally</strong><small>Divide the total evenly between everyone</small></span><CheckCircle2 className="pruvs-split-choice-check" size={18}/>
+     </button>
+   </div>{(data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2)&&<p className="pruvs-split-help"><Users size={15}/> Everyone needs to join before an equal split is available ({data.joined_participants_count} of {data.expected_participants_count} joined).</p>}
+   <details className="pruvs-advanced-allocation"><summary><span><ClipboardList size={15}/> More allocation options</span></summary><div className="pruvs-v7150-assign-all"><label htmlFor="pruvs-assign-everything">Assign all items to one person</label><select id="pruvs-assign-everything" disabled={busy||settled||data.allocation_mode==='equal'} value={assignTarget||String(data.participants?.[0]?.participant_id||'')} onChange={e=>setAssignTarget(e.target.value)}>{data.participants.map(p=><option key={p.participant_id} value={p.participant_id}>{p.display_name}{p.participant_id===data.my_participant_id?' (you)':''}</option>)}</select><button className="secondary" type="button" disabled={busy||settled||data.allocation_mode==='equal'||!data.participants.length} onClick={()=>{const pid=Number(assignTarget||data.participants[0]?.participant_id);const participant=data.participants.find(p=>p.participant_id===pid);if(participant&&window.confirm('Assign all items to '+participant.display_name+' and replace existing selections?'))applyAllocation('assign-all',{participant_id:pid})}}>Apply to all</button></div></details>
  </Panel>}
  <InviteDialog open={share} onClose={() => setShare(false)} shareUrl={link} billName={data.source_name || 'Shared bill'} onCopied={copied} seatsFull={data.joined_participants_count >= data.expected_participants_count} />
  <RemoveParticipantDialog participant={removeTarget} busy={busy} error={removeError} onCancel={() => { if (!busy) {setRemoveTarget(null);setRemoveError('');} }} onConfirm={confirmRemoval} />

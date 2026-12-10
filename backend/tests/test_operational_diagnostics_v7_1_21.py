@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class OperationalDiagnosticsTests(unittest.TestCase):
     def test_release_and_build_alignment(self):
-        self.assertEqual(RELEASE, '7.1.38')
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
         stamp=(ROOT/'frontend/scripts/stamp-build.mjs').read_text(encoding='utf8')
-        self.assertIn("version:'7.1.38'",stamp)
-        self.assertIn('pruvs-shell-v7.1.38', (ROOT/'app/static/react-service-worker.js').read_text())
-        self.assertIn("CLIENT_RELEASE = '7.1.38'", (ROOT/'frontend/src/professional/ReleaseUpdateBanner.jsx').read_text())
+        self.assertIn('version:readCoreRelease()',stamp)
+        self.assertIn("'pruvs-shell-v' + CORE_RELEASE", (ROOT/'app/static/react-service-worker.js').read_text())
+        self.assertIn('CLIENT_RELEASE = __PRUVS_CORE_RELEASE__', (ROOT/'frontend/src/professional/ReleaseUpdateBanner.jsx').read_text())
 
     def test_correlation_id_random_and_header_safety(self):
         a,b=new_request_id(),new_request_id()

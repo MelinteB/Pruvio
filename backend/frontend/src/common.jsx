@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import React, { createContext, useContext, useState, useEffect, useId } from 'react';
-import { LoaderCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { LoaderCircle, AlertCircle, CheckCircle2, X } from 'lucide-react';
 export const Context = createContext(null);
 export const useApp = () => useContext(Context);
 export function useLoad(loader, deps = []) {
@@ -34,11 +34,28 @@ export function useLoad(loader, deps = []) {
     reload
   };
 }
+function userFriendlyError(value){
+  const text=String(value||'').trim();
+  const lower=text.toLowerCase();
+  if(/failed to fetch|network error|network request failed|load failed/.test(lower))
+    return t("We couldn't connect to Pruvs right now. Check your internet connection and try again.");
+  if(/^(request|operation) failed(?:\\s*\\(\\d{3}\\))?$|^api failed$/.test(lower))
+    return t("We couldn't complete this request right now. Try again in a moment. If it continues, contact support.");
+  if(/internal server error|\\bhttp 5\\d\\d\\b/.test(lower))
+    return t("Something went wrong on our side. Please try again in a moment. If it continues, contact support.");
+  return text;
+}
 export function Message({
   error,
   children
 }) {
-  return <div role={error ? 'alert' : 'status'} className={'message ' + (error ? 'error' : 'success')}>{error ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}<span>{children || error}</span></div>;
+  const [dismissed,setDismissed]=useState(false);
+  useEffect(()=>{setDismissed(false)},[error]);
+  if(error&&dismissed)return null;
+  return <div role={error ? 'alert' : 'status'} aria-live={error?'assertive':'polite'} className={'message ' + (error ? 'error message-viewport' : 'success')}>
+    {error ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}<span>{children || (error?userFriendlyError(error):'')}</span>
+    {error&&<button type="button" className="message-dismiss" aria-label="Dismiss error" onClick={()=>setDismissed(true)}><X size={17}/></button>}
+  </div>;
 }
 export function Spinner() {
   return <div className="loading"><LoaderCircle className="spin" /> {t("Loading…")}</div>;

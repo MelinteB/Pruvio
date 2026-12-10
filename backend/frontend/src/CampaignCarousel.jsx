@@ -12,6 +12,7 @@ export function livePromotions(promotions) {
   for (const promotion of promotions) {
     if (!promotion.id || !promotion.program_id || byId.has(promotion.id)) continue;
     if (promotion.status && promotion.status !== 'published') continue;
+    if (promotion.is_live === false || promotion.receipt_activation_ready === false) continue;
     if (promotion.expires_at && !(Date.parse(promotion.expires_at) > now)) continue;
     byId.set(promotion.id, promotion);
   }
@@ -131,7 +132,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
         pointerStartX.current = null;
         setTouching(false);
       }}>
-    <div className="campaign-carousel-viewport" aria-live="off" data-visible-campaigns={shownCount}
+    <div className="campaign-carousel-viewport" aria-live="off"
       style={{'--campaigns-visible': shownCount}}>
       {visibleCampaigns.map((campaign, offset) => <div className="campaign-carousel-slide" key={campaign.id} data-direction={direction}
         role={count > 1 ? 'group' : undefined} aria-roledescription={count > 1 ? t('slide') : undefined}

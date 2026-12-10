@@ -16,19 +16,15 @@ from app.models.split_bill_item_assignment import SplitBillItemAssignment
 from app.models.pruvs_commerce import DemoSubscription,CreditEntry,Referral
 from app.models.pruvs_usage import PruvsMeteredUse,PruvsUpgradeRequest
 from app.react_app.usage import COSTS,used,metered,credit_balance
-from app.react_app.plan_catalog import plan_catalog, credit_costs
+from app.react_app.plan_catalog import DEFAULTS, plan_catalog, credit_costs
 from app.react_app.billing import billing_snapshot
 from app.react_app.auth import current,admin
 
 router=APIRouter(prefix='/api/v1/commerce',tags=['Pruvs Membership'])
 REWARD_CREDITS=5
-PLANS={
-    'free':{'price_eur':'0.00','ocr_allowance':3,'expense_reports':1},
-    'plus':{'price_eur':'2.99','ocr_allowance':50,'expense_reports':10},
-    'business':{'price_eur':'5.99','ocr_allowance':75,'expense_reports':25},
-}
+PLANS=DEFAULTS
 def canonical_plan(value):
-    # Honor old PRO admin assignments as Business without mutating the ledger.
+    # Preserve the legacy internal key for the customer-facing Pro plan.
     return 'business' if value == 'pro' else value if value in PLANS else 'free'
 
 def account_plan(db, user_id):
@@ -43,7 +39,7 @@ def account_plan(db, user_id):
         if not stripe_row:
             return 'free'
         # Access to a paid period persists after renewal failure, not indefinitely.
-        paid_period_valid = (stripe_row.current_period_end is None or
+        paid_period_valid = (stripe_row.current_period_end is not None and
                              stripe_row.current_period_end>datetime.utcnow())
         if paid_period_valid and stripe_row.status in ('active','trialing','past_due'):
             return canonical_plan(stripe_row.plan)
@@ -188,7 +184,8 @@ def status(identity=Depends(current),db=Depends(get_db)):
 @router.put('/admin/users/{uid}/subscription')
 def assign_subscription(uid:int,body:dict,identity=Depends(admin),db=Depends(get_db)):
     plan=str(body.get('plan','')).strip().lower()
-    if plan not in PLANS:raise HTTPException(422,'Choose free, plus or business.')
+    if plan == 'pro': plan = 'business'
+    if plan not in PLANS:raise HTTPException(422,'Choose Free, Plus or Pro.')
     from app.models.pruvs_billing import PruvsStripeAccount
     subscribed=db.get(PruvsStripeAccount,uid)
     if subscribed and subscribed.subscription_id and subscribed.status not in ('canceled','none','incomplete_expired'):
@@ -219,6 +216,7 @@ def admin_membership(uid:int,identity=Depends(admin),db=Depends(get_db)):
 @router.post('/upgrade-request')
 def request_upgrade(body:dict,identity=Depends(current),db=Depends(get_db)):
     wanted=str(body.get('plan','')).strip().lower()
+    if wanted == 'pro': wanted = 'business'
     if wanted not in ('plus','business'):
         raise HTTPException(422,'Select Plus or Business.')
     uid=identity[0].id

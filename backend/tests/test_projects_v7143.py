@@ -99,9 +99,9 @@ def test_receipt_allocation_and_nonowner_restriction(data):
     assert round(summary['outstanding_by_currency']['RON'],2)==6.67
     # Creating a conflicting linked split after allocation must not double count.
     split=receipts[0][1]
-    p.add_project_items(pid,{'items':[{'kind':'split','source_id':split.id}]},(owner,None),db)
-    with pytest.raises(HTTPException):
-        p.allocate_imported_receipt(pid,case.id,values,(owner,None),db)
+    with pytest.raises(ValueError,match='original receipt or one of its splits'):
+        p.add_project_items(pid,{'items':[{'kind':'split','source_id':split.id}]},(owner,None),db)
+    assert p.project_detail(pid,(owner,None),db)['outstanding_by_currency']['RON']==6.67
 
 
 def test_chat_only_joined_members_and_rate_guard(data,monkeypatch):

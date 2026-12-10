@@ -10,22 +10,48 @@ from fastapi import HTTPException
 from app.models.pruvs_billing import PruvsPlanConfig
 
 DEFAULTS = {
-    'free': {'price_minor': 0, 'ocr_allowance': 3, 'expense_reports': 1,
-             'description': 'Free receipt and expense management'},
-    'plus': {'price_minor': 299, 'ocr_allowance': 50, 'expense_reports': 10,
-             'description': 'AI receipt scanning and expense reports for individuals'},
-    'business': {'price_minor': 599, 'ocr_allowance': 75, 'expense_reports': 25,
-                 'description': 'Additional AI scans and reporting for business users'},
+    'free': {'price_minor': 0, 'ocr_allowance': 2, 'expense_reports': 1,
+             'description': 'Essential receipt scanning, bill splitting and expense tracking. 2 receipt scans and 1 expense report per month.'},
+    'plus': {'price_minor': 1999, 'ocr_allowance': 15, 'expense_reports': 10,
+             'description': 'Personal expense management for everyday purchases and travel. 15 receipt scans and 10 expense reports per month.'},
+    'business': {'price_minor': 3999, 'ocr_allowance': 45, 'expense_reports': 25,
+                 'description': 'Pro expense management for frequent users and professionals. 45 receipt scans and 25 expense reports per month.'},
 }
+PLAN_NAMES = {'free': 'Free', 'plus': 'Plus', 'business': 'Pro'}
+# Preserve the legacy Core key for existing entitlement and Stripe records.
+DEFAULT_CURRENCY = 'ron'
+
 FEATURES = ['Split bill and settlement history', 'Receipt history and corrections',
             'Expense tracking and reporting', 'Company and trip profiles',
             'Notifications and shared bills']
 
 
+# Preserve stable internal keys, with separate customer-facing text per locale.
+RO_DESCRIPTIONS = {
+    'free':'Scanarea bonurilor, împărțirea notei și gestionarea cheltuielilor. Include 2 scanări și 1 raport de cheltuieli pe lună.',
+    'plus':'Gestionarea cheltuielilor zilnice și de călătorie. Include 15 scanări și 10 rapoarte de cheltuieli pe lună.',
+    'business':'Gestionarea avansată a cheltuielilor pentru utilizatori frecvenți și profesioniști. Include 45 de scanări și 25 de rapoarte pe lună.',
+}
+RO_FEATURES = ['Împărțirea notei și istoricul decontărilor','Istoricul și corectarea bonurilor',
+               'Gestionarea cheltuielilor și rapoarte','Profiluri de companie și călătorie',
+               'Notificări și note partajate']
+
+def localized_content(row, key):
+    # Existing rows contain a list; extended rows contain a versioned object.
+    raw=json.loads(row.features_json or '[]') if row else FEATURES
+    if isinstance(raw,dict):
+        return {'name':raw.get('name',PLAN_NAMES[key]),'name_ro':raw.get('name_ro',PLAN_NAMES[key]),
+                'description_ro':raw.get('description_ro',''),
+                'features':raw.get('features',[]),'features_ro':raw.get('features_ro',[])}
+    default_desc=not row or row.description==DEFAULTS[key]['description']
+    return {'name':PLAN_NAMES[key],'name_ro':PLAN_NAMES[key],
+            'description_ro':RO_DESCRIPTIONS[key] if default_desc else '',
+            'features':raw,'features_ro':RO_FEATURES if raw==FEATURES else []}
+
 def as_dict(row, key):
     if row is None:
         d = dict(DEFAULTS[key])
-        d.update(key=key, currency='eur', interval='month', interval_count=1,
+        d.update(key=key, currency=DEFAULT_CURRENCY, interval='month', interval_count=1,
                  stripe_price_id=None, stripe_product_id=None, version=0,
                  features=FEATURES)
     else:
@@ -34,10 +60,12 @@ def as_dict(row, key):
              'ocr_allowance': row.ocr_allowance, 'expense_reports': row.expense_reports,
              'description': row.description, 'version': row.version,
              'stripe_price_id': row.stripe_price_id, 'stripe_product_id': row.stripe_product_id,
-             'features': json.loads(row.features_json or '[]')}
+             'features': []}
+    d.update(localized_content(row,key))
     d['price_eur'] = f"{d['price_minor'] / 100:.2f}" if d['currency'] == 'eur' else None
     d['price_display'] = f"{d['price_minor'] / 100:.2f} {d['currency'].upper()}"
-    d['stripe_ready'] = bool(d.get('stripe_price_id'))
+    from app.react_app.staging_stripe_catalog import core_offer_ready
+    d['stripe_ready'] = core_offer_ready(key,d.get('stripe_price_id'))
     return d
 
 
@@ -91,12 +119,12 @@ def update_plan(db, key, body, admin_id):
     interval_count = _count(body.get('interval_count', previous['interval_count']), 'Billing interval count', 12)
     if interval not in ('month', 'year') or not 1 <= interval_count <= (12 if interval == 'month' else 3):
         raise HTTPException(422, 'Choose 1–12 months or 1–3 years per billing period.')
-    if currency != 'eur':
-        raise HTTPException(422, 'Only EUR is supported in this release.')
+    if currency not in ('ron', 'eur'):
+        raise HTTPException(422, 'Choose RON or EUR.')
     if key == 'free' and minor != 0:
         raise HTTPException(422, 'The Free plan must remain free.')
     if key != 'free' and minor < 50:
-        raise HTTPException(422, 'Paid plans must be at least €0.50.')
+        raise HTTPException(422, 'Paid plans must be at least 0.50 in the selected currency.')
     ocr = _count(body.get('ocr_allowance', previous['ocr_allowance']), 'OCR allowance', 100000)
     reports = _count(body.get('expense_reports', previous['expense_reports']), 'Expense reports', 100000)
     description = str(body.get('description', previous['description'])).strip()
@@ -118,7 +146,25 @@ def update_plan(db, key, body, admin_id):
     existing.ocr_allowance = ocr
     existing.expense_reports = reports
     existing.description = description
-    existing.features_json = json.dumps(features)
+    def local_text(field, maximum):
+        value=str(body.get(field, previous[field])).strip()
+        if not value or len(value)>maximum:
+            raise HTTPException(422,'Provide the subscription text in both languages.')
+        return value
+    features_ro=body.get('features_ro',previous['features_ro'])
+    if not isinstance(features_ro,list) or len(features_ro)>30 or any(not isinstance(x,str) or not x.strip() or len(x)>150 for x in features_ro):
+        raise HTTPException(422,'Provide up to 30 valid Romanian feature labels.')
+    # Require explicit Romanian text when changing it through the extended editor,
+    # but preserve legacy API clients that do not send localized fields.
+    localized={'name':local_text('name',60),'name_ro':local_text('name_ro',60),
+               'description_ro':local_text('description_ro',400) if 'description_ro' in body else previous['description_ro'],
+               'features':features,'features_ro':features_ro}
+    from app.react_app.staging_stripe_catalog import stage_mode
+    prior_content=json.loads(existing.features_json or '[]')
+    # Explicit admin edits from this release onward supersede the legacy migration.
+    if stage_mode() or (isinstance(prior_content,dict) and prior_content.get('ron_catalog_20261207')):
+        localized['ron_catalog_20261207']=True
+    existing.features_json = json.dumps(localized,ensure_ascii=False)
     existing.updated_at = datetime.utcnow()
     existing.updated_by = admin_id
     existing.version = previous['version'] + 1
@@ -126,6 +172,100 @@ def update_plan(db, key, body, admin_id):
         existing.stripe_price_id = None  # publish new immutable Stripe Price explicitly
     db.commit()
     return get_plan(db, key)
+
+
+
+def seed_staging_core_catalog(db):
+    """Populate missing plans and replace only unpublished legacy defaults.
+
+    Called only by the isolated staging entry point after database verification.
+    Never overwrite an administrator-customized row or an attached Stripe price.
+    """
+    legacy = {'free': (0, 3, 1), 'plus': (299, 50, 10), 'business': (599, 75, 25)}
+    for key, values in DEFAULTS.items():
+        row = db.query(PruvsPlanConfig).filter_by(key=key).with_for_update().first()
+        if row is not None:
+            current = (row.price_minor, row.ocr_allowance, row.expense_reports)
+            if (row.stripe_price_id or row.stripe_product_id or row.updated_by is not None
+                    or row.currency != 'eur' or row.interval != 'month'
+                    or row.interval_count != 1 or current != legacy[key]):
+                continue
+        else:
+            row = PruvsPlanConfig(key=key, version=0)
+            db.add(row)
+        row.price_minor = values['price_minor']
+        row.currency = DEFAULT_CURRENCY
+        row.interval = 'month'
+        row.interval_count = 1
+        row.ocr_allowance = values['ocr_allowance']
+        row.expense_reports = values['expense_reports']
+        row.description = values['description']
+        row.features_json = json.dumps(FEATURES)
+        row.version = (row.version or 0) + 1
+        row.updated_at = datetime.utcnow()
+    db.commit()
+
+
+
+def migrate_verified_legacy_core_catalog(db, stripe):
+    """One-time, staging-only conversion of the exact old EUR offers.
+
+    The approved RON amounts must match both real sandbox prices before any
+    write. Never reprice Stripe subscriptions or overwrite post-migration
+    administrator edits. Existing local subscriptions block the migration.
+    """
+    import os
+    import logging
+    from app.react_app.staging_stripe_catalog import stage_mode, verify_price, read
+    from app.models.pruvs_billing import PruvsStripeAccount, PruvsStripeCheckout
+    if not stage_mode() or os.getenv('PRUVS_STRIPE_MODE','').lower()!='test' or os.getenv('STRIPE_TAX_POLICY')!='not_registered':
+        return []
+    if read(stripe.v1.balance.retrieve(),'livemode') is not False:
+        raise ValueError('Legacy catalog conversion requires sandbox')
+    legacy={'free':0,'plus':299,'business':599}
+    rows=db.query(PruvsPlanConfig).order_by(PruvsPlanConfig.key).with_for_update().all()
+    eligible=[]
+    for row in rows:
+        if row.key not in legacy:
+            continue
+        raw=json.loads(row.features_json or '[]')
+        if isinstance(raw,dict) and raw.get('ron_catalog_20261207'):
+            continue
+        if row.currency=='eur' and row.price_minor==legacy[row.key] and row.interval=='month' and row.interval_count==1:
+            eligible.append(row)
+    if not eligible:
+        return []
+    if db.query(PruvsStripeAccount).filter(PruvsStripeAccount.subscription_id.isnot(None)).first():
+        logging.getLogger('pruvs.staging.stripe').warning('Legacy Core catalog conversion skipped: existing linked Stripe subscription requires admin review')
+        return []
+    mappings={}
+    for key,env in [('plus','STRIPE_CORE_PLUS_PRICE_ID'),('business','STRIPE_CORE_PRO_PRICE_ID')]:
+        price_id=os.getenv(env,'').strip()
+        product=verify_price(stripe,price_id,'core',key,DEFAULTS[key]['price_minor'],'month',1,'ron')
+        mappings[key]=(price_id,product)
+    changed=[]
+    for row in eligible:
+        if row.stripe_price_id and db.query(PruvsStripeCheckout).filter_by(price_id=row.stripe_price_id).first():
+            logging.getLogger('pruvs.staging.stripe').warning('Legacy Core %s conversion skipped: historic checkout requires review',row.key)
+            continue
+        values=DEFAULTS[row.key]
+        content=localized_content(row,row.key)
+        content['description_ro']=RO_DESCRIPTIONS[row.key]
+        content['ron_catalog_20261207']=True
+        row.price_minor=values['price_minor']
+        row.currency='ron'
+        row.ocr_allowance=values['ocr_allowance']
+        row.expense_reports=values['expense_reports']
+        row.description=values['description']
+        row.features_json=json.dumps(content,ensure_ascii=False)
+        row.stripe_price_id,row.stripe_product_id=mappings.get(row.key,(None,None))
+        row.version=(row.version or 0)+1
+        row.updated_at=datetime.utcnow()
+        changed.append(row.key)
+    db.commit()
+    if changed:
+        logging.getLogger('pruvs.staging.stripe').warning('Approved legacy Core EUR catalog migrated to RON: %s',','.join(changed))
+    return changed
 
 
 def credit_costs(db):

@@ -21,5 +21,6 @@ email-validator>=2.2
 cryptography>=43.0
 openai>=2.0.0,<3.0.0
 pywebpush>=2.0,<3.0
-phonenumbers>=8.13,<10
 PyJWT[crypto]>=2.10,<3.0
+phonenumbers>=8.13,<10
+stripe==17.1.0

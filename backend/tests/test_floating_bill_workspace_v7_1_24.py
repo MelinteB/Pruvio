@@ -7,9 +7,9 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class FloatingBillWorkspaceTests(unittest.TestCase):
     def test_release_alignment(self):
-        self.assertEqual(RELEASE,'7.1.38')
-        self.assertIn("version:'7.1.38'",(ROOT/'frontend/scripts/stamp-build.mjs').read_text())
-        self.assertIn('pruvs-shell-v7.1.38',(ROOT/'app/static/react-service-worker.js').read_text())
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
+        self.assertIn('version:readCoreRelease()',(ROOT/'frontend/scripts/stamp-build.mjs').read_text())
+        self.assertIn("'pruvs-shell-v' + CORE_RELEASE",(ROOT/'app/static/react-service-worker.js').read_text())
     def test_overview_stays_on_screen(self):
         bill=(ROOT/'frontend/src/Bill.jsx').read_text()
         css=(ROOT/'frontend/src/floating-bill-workspace.css').read_text()
@@ -24,10 +24,10 @@ class FloatingBillWorkspaceTests(unittest.TestCase):
         self.assertIn("requested === 'summary' ? 'summary'",bill)
         self.assertIn("section==='summary'&&<div",bill)
         self.assertIn("section==='items'&&<div",bill)
-        self.assertIn("Back to item selection",bill)
+        self.assertIn("<BillFlowNav active={section} onChange={chooseSection}",bill)
         self.assertNotIn("requested !== 'summary'",bill)
         self.assertIn("['people','People',Users]",core)
-        self.assertNotIn("['summary','Summary',FileText]",core)
+        self.assertIn("['summary','Review',ReceiptText]",core)
     def test_blue_allocation_states_and_preservation(self):
         bill=(ROOT/'frontend/src/Bill.jsx').read_text()
         css=(ROOT/'frontend/src/floating-bill-workspace.css').read_text()

@@ -1,3 +1,4 @@
+import logging
 import os
 import secrets
 
@@ -18,6 +19,7 @@ from app.services.account_service import delete_user_completely, request_account
 from app.services.onboarding_otp_service import normalize_email, normalize_phone_number
 from app.services.user_service import create_user, get_user_by_id, update_user_admin
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _admin_key_header = APIKeyHeader(
@@ -242,9 +244,13 @@ def delete_user_by_id(user_id: int, db: Session = Depends(get_db)):
         from app.services.admin_dashboard_service import add_audit
         add_audit(db, None, "api_key", "delete", "users", user_id)
         delete_user_completely(db, user)
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as error:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"User deletion failed: {error}")
+        logger.error("Administrative user deletion failed (%s)", type(error).__name__)
+        raise HTTPException(status_code=500, detail="User deletion failed.") from None
 
     return {
         "deleted": True,

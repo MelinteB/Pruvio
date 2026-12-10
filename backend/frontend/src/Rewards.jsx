@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {Link,useLocation} from 'react-router-dom';
-import {Compass, Gift, MapPin, RefreshCcw, CheckCircle2, X, Search} from 'lucide-react';
+import {Link,useLocation,useNavigate} from 'react-router-dom';
+import {Compass, Gift, MapPin, RefreshCcw, CheckCircle2, X, Search, WalletCards, ReceiptText, ChevronRight, Clock3, CircleCheck, TicketCheck} from 'lucide-react';
 import {Title, Panel, Message, Spinner, useApp} from './common';
 import {request, send, money} from './api';
 import {t} from './i18n';
@@ -22,6 +22,7 @@ export default function Rewards(){
 function AccountRewards(){
   const {user}=useApp();
   const location=useLocation();
+  const navigate=useNavigate();
   const promotedProgram=new URLSearchParams(location.search).get('program');
   const [status,setStatus]=useState(null);
   const [offers,setOffers]=useState([]);
@@ -36,7 +37,12 @@ function AccountRewards(){
   const [redemptionsState,setRedemptionsState]=useState('loading');
   const [campaignState,setCampaignState]=useState('loading');
   const [receipts,setReceipts]=useState([]);
-  const [tab,setTab]=useState(()=>typeof window!=='undefined'&&(window.location.hash.startsWith('#loyalty=')||new URLSearchParams(window.location.search).get('tab')==='receipts')?'wallet':'offers');
+  const [tab,setTab]=useState(()=>{
+    if(typeof window==='undefined')return 'offers';
+    const requested=new URLSearchParams(window.location.search).get('tab');
+    if(['offers','wallet','receipts'].includes(requested))return requested;
+    return window.location.hash.startsWith('#loyalty=')?'wallet':'offers';
+  });
   const [busy,setBusy]=useState('');
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -46,6 +52,25 @@ function AccountRewards(){
   const [cityOpen,setCityOpen]=useState(false),[cityQuery,setCityQuery]=useState(''),[cityFilter,setCityFilter]=useState('');
   const [mapProgram,setMapProgram]=useState('');
   const mapKey=(import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY||'').trim();
+
+  useEffect(()=>{
+    if(tab!=='wallet'||!claims.some(claim=>claim.status==='pending'))return;
+    let active=true,inFlight=false;
+    async function poll(){
+      if(document.hidden||inFlight)return;
+      inFlight=true;
+      try{
+        const [latestClaims,latestWallet]=await Promise.all([request('/loyalty/claims'),request('/loyalty/wallet')]);
+        if(active&&Array.isArray(latestClaims)&&Array.isArray(latestWallet?.memberships)&&Array.isArray(latestWallet?.rewards)){
+          setClaims(latestClaims);setWallet(latestWallet);setClaimsState('ready');setWalletState('ready');
+        }
+      }catch{ /* Preserve the current wallet; the existing refresh action can retry. */ }
+      finally{inFlight=false}
+    }
+    const timer=window.setInterval(poll,15000);
+    document.addEventListener('visibilitychange',poll);
+    return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',poll)};
+  },[tab,claims.some(claim=>claim.status==='pending')]);
 
   async function refresh(locationOverride=coordinates, activeTab=tab){
     setError('');setLoading(true);
@@ -151,6 +176,18 @@ function AccountRewards(){
     }finally{setLoading(false);}
   }
   useEffect(()=>{refresh(null,tab);},[tab]);
+  useEffect(()=>{
+    const requested=new URLSearchParams(location.search).get('tab');
+    if(['offers','wallet','receipts'].includes(requested)&&requested!==tab)setTab(requested);
+  },[location.search]);
+
+  function selectView(next){
+    setTab(next);
+    const params=new URLSearchParams(location.search);
+    if(next==='offers')params.delete('tab');else params.set('tab',next);
+    const search=params.toString();
+    navigate({pathname:location.pathname,search:search?'?'+search:''},{replace:true});
+  }
 
   function nearMe(){
     setError('');setMessage('');
@@ -202,12 +239,21 @@ function AccountRewards(){
     return active?{...o, promotionHeadline:active.headline}:o;
   });
   return <>
-    <Title eyebrow="PRUVS REWARDS" title="Discover local loyalty programs">
-      One Pruvs account for merchant rewards. Purchases require merchant verification before earning stamps.
+    <Title eyebrow="PRUVS REWARDS" title={t(tab==='wallet'?'My loyalty wallet':tab==='receipts'?'Saved receipts':'Discover local loyalty programs')}>
+      {t(tab==='wallet'?'Track merchant approvals, purchase progress and rewards in one place.':tab==='receipts'?'Your saved receipts stay separate from loyalty verification.':'One Pruvs account for merchant rewards. Purchases require merchant verification before earning stamps.')}
     </Title>
-    <nav className="rewards-tabs" aria-label="Rewards views">
-      {['offers','wallet','receipts'].map(t=><button type="button" key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t==='offers'?'Discover':t==='wallet'?'My wallet':'Saved receipts'}</button>)}
+    <div className="pruvs-rewards-workspace">
+    <nav className="pruvs-rewards-view-nav" aria-label="Rewards views">
+      <span className="pruvs-rewards-view-nav-title">{t('Your rewards')}</span>
+      {[
+        ['offers',Compass,'Discover','Find local loyalty programs'],
+        ['wallet',WalletCards,'My wallet','Track progress and rewards'],
+        ['receipts',ReceiptText,'Saved receipts','Review your receipt history'],
+      ].map(([key,Icon,label,description])=><button type="button" key={key} aria-label={t(label)} aria-current={tab===key?'page':undefined} className={tab===key?'selected':''} onClick={()=>selectView(key)}>
+        <Icon size={19}/><span><strong>{t(label)}</strong><small>{t(description)}</small></span><ChevronRight size={15}/>
+      </button>)}
     </nav>
+    <section className="pruvs-rewards-view">
     {error&&<Message error={error}/>} {message&&<Message>{message}</Message>}
     {loading&&<Spinner/>}
     {status && !status.enabled && <Panel title="Loyalty pilot not enabled">
@@ -275,18 +321,18 @@ function AccountRewards(){
           const unused=receipts.filter(r=>!claims.some(c=>c.receipt_ref===r.receipt_ref));
           const selected=selectedReceiptByProgram[m.program_id];
           const rewardCount=(wallet.rewards||[]).filter(r=>r.program_id===m.program_id && ['available','reserved'].includes(r.status)).length;
-          const pendingChoices=pending.map(claim=>({claim,receipt:receipts.find(r=>r.receipt_ref===claim.receipt_ref)})).filter(x=>x.receipt);
           const newChoices=remaining>0&&rewardCount===0?unused.map(receipt=>({claim:null,receipt})):[];
-          const verificationChoices=[...pendingChoices,...newChoices];
+          const verificationChoices=newChoices;
           const choice=verificationChoices.find(x=>String(x.receipt.case_id)===String(selected))||verificationChoices[0];
           const receipt=choice?.receipt;
+          const packageComplete=pending.length>0&&pending.length+(m.stamps||0)>=target;
+          const collected=Math.min(target,pending.length+(m.stamps||0));
           return <div className="pruvs-package-program" key={m.program_id}>
-            <div className="rewards-wallet-row pruvs-v7151-membership">
-              <div><strong>{m.title||p?.title||'Loyalty program'}</strong>
-                <small>{m.status==='published'?'Active loyalty program':m.status}</small>
-                <p>{m.stamps} / {target} verified purchases</p>
-                <progress max={target} value={m.stamps} aria-label="Loyalty stamp progress"/>
+            <div className="pruvs-rewards-membership-head pruvs-v7151-membership">
+              <div className="pruvs-rewards-membership-title"><span className="pruvs-rewards-kicker">{t('LOYALTY PROGRAM')}</span><strong>{m.title||p?.title||t('Loyalty program')}</strong>
+                <small>{offer?.merchant_name||offer?.store?.name||p?.store_name||''}{offer?.store?.name&&offer.store.name!==offer.merchant_name?' · '+offer.store.name:''}</small>
               </div>
+              <span className={'pruvs-rewards-status '+(m.status==='published'?'active':'paused')}>{packageComplete?t('Under review'):m.status==='published'?t('Active'):t('Paused')}</span>
               <button type="button" className="secondary" disabled={!!busy || claimsState==='unavailable'}
                 onClick={()=>{
                   const warning='Leave '+(m.title||'this program')+'?\n\n'+
@@ -297,13 +343,18 @@ function AccountRewards(){
                     perform('leave-'+m.program_id,()=>send('/loyalty/programs/'+m.program_id+'/leave',{confirm_forfeit:true}),()=> 'You left '+(m.title||'the program')+'. Its linked receipts cannot be reused.');
                 }}>Leave program</button>
             </div>
+            <div className="pruvs-rewards-progress-card">
+              <div className="pruvs-rewards-progress-label"><strong>{collected} <small>{t('of')}</small> {target}</strong><span>{t('receipts collected')}</span></div>
+              <progress max={target} value={collected} aria-label={t('Receipt collection progress')}/>
+              <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):rewardCount>0?t('Reward ready — redeem it before earning more receipts.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available rewards below.')}</p>
+            </div>
             <section className="pruvs-package-receipts" aria-label={'Receipts for '+(m.title||'loyalty program')}>
               <div className="pruvs-package-head"><strong>Receipts linked to this campaign</strong>
                 <small>{pending.length} awaiting package review · {remaining} receipt slot{remaining===1?'':'s'} remaining</small>
               </div>
               {!offer&&<p className="muted">This campaign is not currently accepting purchase verification.</p>}
-              {offer&&!status?.customer_codes_v12_enabled&&<p className="muted">Campaign purchase verification is not enabled for this account in the current environment.</p>}
-              {claimsState==='unavailable'&&<p role="status">Receipt status could not be loaded. QR creation is unavailable until verification is restored.</p>}
+              {offer&&!status?.receipt_v06_enabled&&<p className="muted">Campaign purchase verification is not enabled for this account in the current environment.</p>}
+              {claimsState==='unavailable'&&<p role="status">Receipt status could not be loaded. Receipt submission is unavailable until verification is restored.</p>}
               {claimsState==='ready'&&<>
                 {linked.length>0?<ol className="pruvs-package-list">
                   {linked.map((c,i)=>{
@@ -312,15 +363,16 @@ function AccountRewards(){
                       <div><strong>Receipt {i+1}</strong>
                         <small>{original?.merchant_name||'Previously linked receipt'} · {money(c.amount_minor/100,p?.currency||'RON')}</small>
                         <small className={'pruvs-package-status '+c.status}>{c.status==='pending'?'Awaiting package review':c.status==='approved'?'Merchant verified':c.status==='cancelled'?'Forfeited on leaving':c.status==='rejected'?'Rejected':c.status}</small>
+                        {c.status==='rejected'&&c.rejection_reason&&<small role="status">{c.rejection_reason}</small>}
                         {original&&<Link to={'/receipt/'+original.case_id}>View saved receipt</Link>}
                       </div>
                     </li>;
                   })}
                 </ol>:<p className="muted">No receipts linked yet. Add one saved receipt per required purchase.</p>}
-                {verificationChoices.length>0&&offer&&status?.customer_codes_v12_enabled&&
+                {verificationChoices.length>0&&offer&&status?.receipt_v06_enabled&&
                   <div className="pruvs-package-add">
-                    <strong>Campaign purchase verification</strong>
-                    <small>{choice?.claim?'Reopen the campaign verification code for this pending purchase.':'Choose a saved purchase for this campaign. The merchant confirms it before progress is added.'}</small>
+                    <strong>Add a receipt to this campaign</strong>
+                    <small>Choose a saved receipt. The merchant reviews all required receipts together before issuing your voucher.</small>
                     <label>Purchase receipt
                       <select value={receipt?.case_id||''} onChange={e=>setSelectedReceiptByProgram(v=>({...v,[m.program_id]:e.target.value}))}>
                         {verificationChoices.map(({receipt:r,claim})=><option key={(claim?'pending-':'new-')+r.case_id} value={r.case_id}>{claim?'Awaiting verification':'New purchase'} · {r.merchant_name||'Receipt'} · {money(r.receipt_total,r.currency||'RON')} · #{r.case_id}</option>)}
@@ -331,7 +383,7 @@ function AccountRewards(){
                   </div>}
                 {!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">Scan a receipt to continue this campaign</Link>}
                 {rewardCount>0&&<p className="pruvs-package-ready">You have an unused reward. Redeem it before beginning another package of receipts.</p>}
-                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">All required receipts are linked. The merchant must unlock and review each QR before approving the entire package.</p>}
+                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">All required receipts are linked. Your package is under review. Your voucher QR will appear after merchant approval.</p>}
                 {m.status!=='published'&&<p className="muted">Program paused. Existing receipt records remain linked; new QR submissions require an active program.</p>}
               </>}
             </section>
@@ -339,17 +391,36 @@ function AccountRewards(){
         }):<p>No programs joined yet. Start in Discover.</p>}
       </Panel>
       <Panel title="Available rewards">
-        {wallet.rewards?.length?wallet.rewards.map(r=><div className="rewards-wallet-row" key={r.id}><div><strong>{byProgram.get(r.program_id)?.program?.title||'Merchant reward'}</strong><p>Status: {r.status}</p>{r.code && <p>Checkout code: <strong className="rewards-code">{r.code}</strong></p>}</div>{r.status==='available'&&<button type="button" disabled={!!busy} onClick={()=>perform(r.id,()=>send('/loyalty/rewards/'+r.id+'/reserve'),data=>{setActiveVoucher({...data,program_id:r.program_id});return 'Voucher ready. Present the QR code to the merchant before checkout.';})}>Generate checkout QR</button>}
-             {r.status==='reserved'&&r.code&&<button type="button" className="secondary" onClick={()=>setActiveVoucher({reward_id:r.id,code:r.code,expires_at:r.reserved_until,program_id:r.program_id})}>Show checkout QR</button>}</div>):<p>No rewards yet. Merchant-approved purchases count toward rewards.</p>}
+        {wallet.rewards?.length?<div className="pruvs-rewards-cards">{wallet.rewards.map(r=>{
+          const program=byProgram.get(r.program_id)?.program;
+          const reservedUntil=Date.parse(r.reserved_until||'');
+          const voucherExpired=r.status==='reserved'&&(!Number.isFinite(reservedUntil)||reservedUntil<=Date.now());
+          const state=voucherExpired?'Voucher expired':r.status==='available'?'Ready to use':r.status==='reserved'?'Voucher active':r.status==='redeemed'?'Redeemed':r.status==='forfeited'?'Forfeited':r.status;
+          return <article className="pruvs-reward-card" key={r.id}>
+            <span className={'pruvs-reward-card-icon '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'ready':'')}><TicketCheck size={21}/></span>
+            <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{t('MERCHANT REWARD')}</span>
+              <h3>{program?.title||t('Your loyalty reward')}</h3>
+              <strong className="pruvs-reward-value">{program?money((program.reward_minor||0)/100,program.currency||'RON')+' '+t('discount'):t('Reward unlocked')}</strong>
+              <span className={'pruvs-rewards-status '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'active':'muted')}><CircleCheck size={13}/>{t(state)}</span>
+              <p>{voucherExpired?t('This voucher expired. Generate a fresh checkout QR before paying.'):r.status==='available'?t('Show the checkout QR to the merchant before you pay.'):r.status==='reserved'?t('Present this voucher before it expires; the merchant confirms it after the sale.'):r.status==='redeemed'?t('This reward has been used.'):t('This reward is no longer available.')}</p>
+              {r.code&&!voucherExpired&&<small className="pruvs-rewards-code-hint">{t('Voucher code')}: <strong>{r.code}</strong></small>}
+            </div>
+            {(r.status==='available'||voucherExpired)&&<button type="button" className="primary" disabled={!!busy} onClick={()=>perform(r.id,()=>send('/loyalty/rewards/'+r.id+'/reserve'),data=>{setActiveVoucher({...data,program_id:r.program_id});return 'Voucher ready. Present the QR code to the merchant before checkout.';})}>{busy===r.id?t('Preparing…'):voucherExpired?t('Generate new checkout QR'):t('Show checkout QR')}</button>}
+            {r.status==='reserved'&&!voucherExpired&&r.code&&<button type="button" className="secondary" onClick={()=>setActiveVoucher({reward_id:r.id,code:r.code,expires_at:r.reserved_until,program_id:r.program_id})}>{t('Open voucher')}</button>}
+          </article>;
+        })}</div>:<div className="pruvs-rewards-empty"><span><Gift size={24}/></span><div><strong>{t('No rewards unlocked yet')}</strong><p>{t('Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.')}</p><button type="button" className="secondary" onClick={()=>selectView('offers')}>{t('Explore loyalty programs')} <ChevronRight size={15}/></button></div></div>}
       </Panel>
       <Panel title="Discount reconciliation">
-        <p className="muted">Only merchant-confirmed redemptions appear here. These records are not bank or POS settlement confirmation.</p>
+        <p className="muted">{t('Sale totals are reported by the merchant and are not independently verified by a POS or bank system.')}</p>
         {redemptionsState==='unavailable'?<p role="status">Discount history is temporarily unavailable while the Business reconciliation service is being updated.</p>:
          redemptions.length?redemptions.map(item=><div className="rewards-wallet-row" key={item.id}>
-         <div><strong>{new Date(item.created_at).toLocaleDateString()} · Discount {money(item.discount_minor/100,item.currency)}</strong>
-          <small>Merchant sale: {item.sale_reference} · Linked receipt: {item.source_receipt_ref?.slice(0,12)||'Not linked'}</small>
-          <small>Evidence: {item.verification_source==='merchant_attested'?'Merchant confirmed':'Pending reconciliation'}</small></div>
-        </div>):<p>No redeemed discounts yet.</p>}
+         <div><strong>{new Date(item.created_at).toLocaleDateString()} · {t('Discount reconciliation')}</strong>
+          <small>{t('Sale before discount')}: {money((item.sale_amount_minor||0)/100,item.currency)}</small>
+          <small>{t('Voucher discount')}: −{money((item.discount_minor||0)/100,item.currency)}</small>
+          <small>{t('Customer paid')}: {money(Math.max(0,(item.sale_amount_minor||0)-(item.discount_minor||0))/100,item.currency)}</small>
+          <small>{t('Merchant sale')}: {item.sale_reference} · {t('Linked receipt')}: {item.source_receipt_ref?.slice(0,12)||t('Not linked')}</small>
+          <small>{t('Evidence')}: {item.verification_source==='merchant_attested'?t('Merchant confirmed'):t('Pending reconciliation')}</small></div>
+        </div>):<p>{t('No redeemed discounts yet.')}</p>}
        </Panel>
        {activeVoucher&&<div className="pruvs-v7151-voucher-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setActiveVoucher(null)}}>
          <section className="pruvs-v7151-voucher" role="dialog" aria-modal="true" aria-label="Merchant checkout voucher">
@@ -369,6 +440,8 @@ function AccountRewards(){
       </div>)}
       {!receipts.length&&<Link to="/upload">Scan your first receipt</Link>}
     </Panel>}
+    </section>
+    </div>
     {cityOpen&&<div className="pruvs-v7150-city-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCityOpen(false)}}>
       <section role="dialog" aria-modal="true" aria-label="Find Pruvs merchants by city" className="pruvs-v7150-city-dialog">
         <header><div><small>PRUVS · LOCAL REWARDS</small><h2>Explore another city</h2></div><button type="button" aria-label="Close city search" onClick={()=>setCityOpen(false)}><X size={20}/></button></header>
@@ -394,6 +467,6 @@ function PilotReceiptClaim({caseId,programs,onSuccess}){
     <label>Program<select value={chosen} onChange={e=>setProgram(e.target.value)}>{programs.map(o=><option key={o.program.id} value={o.program.id}>{o.program.title}</option>)}</select></label>
     <label>Purchase code from merchant<input value={code} pattern="[A-Fa-f0-9]{24}" minLength={24} maxLength={24} required onChange={e=>setCode(e.target.value)} placeholder="24-character code"/></label>
     <button disabled={busy||code.trim().length!==24} type="submit">{busy?'Submitting…':'Request merchant verification'}</button>
-    {error&&<p role="alert" className="rewards-claim-error">{error}</p>}
+    {error&&<Message error={error}/>}
   </form>;
 }

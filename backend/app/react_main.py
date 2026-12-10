@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
 from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,HTTPException,Depends
-from fastapi.responses import FileResponse,JSONResponse,RedirectResponse
+from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from app.db.database import Base,engine,ensure_compatibility_schema,SessionLocal
@@ -19,7 +19,6 @@ import app.models
 for module in pkgutil.iter_modules(app.models.__path__):importlib.import_module('app.models.'+module.name)
 from app.react_app.api import router,member,summary
 from app.react_app.phone_api import router as phone_router
-from app.react_app.google_auth import router as google_auth_router
 from app.react_app.loyalty_api import router as loyalty_router
 from app.react_app.admin_api import router as admin_router,legacy_router
 from app.react_app.auth import COOKIE,digest,origin_allowed,current,push_identity
@@ -35,6 +34,10 @@ from app.react_app.billing import router as billing_router, webhook_router as st
 from app.react_app.expenses import router as expense_router
 from app.react_app.history_manage import router as history_manage_router
 from app.react_app.receipt_groups_v7140 import router as receipt_groups_router
+from app.react_app.google_auth import router as google_auth_router
+from app.react_app.meta_privacy import router as meta_privacy_router
+from app.services.safe_access_log import install_access_filter
+install_access_filter()
 from app.react_app.bill_projects_v7141 import router as bill_projects_router
 from datetime import datetime
 from sqlalchemy import text as sql_text
@@ -51,7 +54,12 @@ _domain._PAGE_PATTERNS += (r"/bill/[^/]+",r"/join/[^/]+",r"/notifications/open/[
 @asynccontextmanager
 async def lifespan(app):
     require_postgres_if_enabled()
-    Base.metadata.create_all(bind=engine);ensure_compatibility_schema()
+    # The combined staging schema is provisioned by a dedicated migration
+    # operator. Its runtime role must not own tables or create indexes.
+    # Production/standalone services retain their original compatibility path.
+    if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() != "true":
+        Base.metadata.create_all(bind=engine)
+        ensure_compatibility_schema()
     if not (FRONTEND/'index.html').is_file():raise RuntimeError('React build missing. Run npm ci and npm run build in backend/frontend.')
     require_build_match_if_enabled(FRONTEND)
     # Retire legacy browser grants and expired sessions before serving React.
@@ -70,7 +78,7 @@ async def lifespan(app):
         except asyncio.TimeoutError:worker.cancel()
 
 app=FastAPI(title='Pruvs Core',version=RELEASE,lifespan=lifespan)
-app.include_router(google_auth_router);app.include_router(phone_router);app.include_router(inbox_router);app.include_router(router);app.include_router(receipt_groups_router);app.include_router(bill_projects_router);app.include_router(loyalty_router);app.include_router(expense_router);app.include_router(history_manage_router);app.include_router(admin_router);app.include_router(legacy_router)
+app.include_router(meta_privacy_router);app.include_router(phone_router);app.include_router(google_auth_router);app.include_router(inbox_router);app.include_router(router);app.include_router(receipt_groups_router);app.include_router(bill_projects_router);app.include_router(loyalty_router);app.include_router(expense_router);app.include_router(history_manage_router);app.include_router(admin_router);app.include_router(legacy_router)
 app.include_router(commerce_router);app.include_router(billing_router);app.include_router(stripe_webhook_router)
 app.include_router(push_router);app.dependency_overrides[push_authenticate]=push_identity
 app.include_router(users_router,prefix='/users',tags=['Admin - Users'])
@@ -85,7 +93,7 @@ async def headers(request,call_next):
     redirect=canonical_browser_redirect(request)
     if redirect:return redirect
     path=request.url.path
-    if request.method not in ('GET','HEAD','OPTIONS') and path != '/api/v1/stripe/webhook' and (path.startswith('/api/v1/') or path.startswith('/notifications-api/')):
+    if request.method not in ('GET','HEAD','OPTIONS') and path not in ('/api/v1/stripe/webhook','/api/v1/auth/social/facebook/deauthorize') and (path.startswith('/api/v1/') or path.startswith('/notifications-api/')):
         if request.headers.get('X-Pruvs-Client')!='react':return JSONResponse({'detail':'Use the authenticated Pruvs client.'},403)
         origin=request.headers.get('origin')
         if origin and not origin_allowed(origin):return JSONResponse({'detail':'Origin is not allowed.'},403)
@@ -169,7 +177,13 @@ def release_info():
 
 
 @app.get('/service-worker.js',include_in_schema=False)
-def worker():return FileResponse(STATIC/'react-service-worker.js',media_type='application/javascript',headers={'Cache-Control':'no-cache','Service-Worker-Allowed':'/'})
+def worker():
+    source = (STATIC / 'react-service-worker.js').read_text(encoding='utf-8')
+    return Response(
+        'const CORE_RELEASE = ' + json.dumps(RELEASE) + ';\n' + source,
+        media_type='application/javascript',
+        headers={'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/'},
+    )
 
 @app.get('/favicon.ico',include_in_schema=False)
 def favicon():

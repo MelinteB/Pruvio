@@ -1,9 +1,9 @@
-import React,{useEffect,useId,useRef,useState} from 'react';
-import {QRCodeSVG} from 'qrcode.react';
-import {send} from './api';
+import React,{useEffect,useState} from 'react';
+import {send,request} from './api';
 import {getLocalReceipt} from './localReceipts';
-import {ShieldCheck, Copy, X, ReceiptText, CheckCircle2, LockKeyhole, Gift} from 'lucide-react';
+import {ShieldCheck,X,ReceiptText} from 'lucide-react';
 import './customer-code-v12.css';
+import {t} from './i18n';
 
 const MAX_SECURE_PHOTO=6_000_000;
 const IMAGE_TYPES=['image/jpeg','image/png','image/webp'];
@@ -39,99 +39,51 @@ export async function savedReceiptPhoto(userId,caseId,storageMode) {
   });
 }
 
-/** A customer-supplied code never credits a stamp by itself. Business must review. */
-export default function CustomerReceiptCode({
-  caseId,programs=[],existingClaim=null,onFinished,userId=null,storageMode=null,
-}) {
-  const dialogTitle=useId();
-  const initialFocus=useRef(null);
-  const [open,setOpen]=useState(false),[program,setProgram]=useState('');
-  const [consent,setConsent]=useState(false);
+/** Customer-consented submission. Reward QR appears only after package approval. */
+export default function CustomerReceiptCode({caseId,programs=[],existingClaim=null,onFinished,userId=null,storageMode=null}){
+  const [open,setOpen]=useState(false),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [eligibility,setEligibility]=useState(null),[program,setProgram]=useState('');
   const [latitude,setLatitude]=useState(''),[longitude,setLongitude]=useState('');
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(null);
-  const chosen=programs.some(p=>p.program.id===program)?program:programs[0]?.program?.id||'';
-  const pending=existingClaim?.status==='pending';
-
-  useEffect(()=>{if(open&&!result)initialFocus.current?.focus();},[open,result]);
-  function close(){
-    const wasCreated=!!result;
-    setOpen(false);setResult(null);setError('');setConsent(false);
-    if(wasCreated)onFinished?.();
-  }
-  if(existingClaim?.status==='approved')return <small role="status">Receipt approved · loyalty stamp credited.</small>;
-  if(existingClaim?.status==='rejected')return <small role="status">Receipt rejected by merchant{existingClaim.rejection_reason?' · '+existingClaim.rejection_reason:''}. Contact the merchant for further review.</small>;
+  const chosen=programs.some(item=>item.program.id===program)?program:programs[0]?.program?.id||'';
+  useEffect(()=>{
+    if(!open||!chosen)return;
+    let active=true;setEligibility(null);
+    request(`/loyalty/receipts/${encodeURIComponent(caseId)}/customer-code-v12/eligibility?program_id=${encodeURIComponent(chosen)}`,{method:'GET'})
+      .then(data=>{if(active)setEligibility(data)}).catch(e=>{if(active){setEligibility({eligible:false});setError(e.message)}});
+    return()=>{active=false};
+  },[open,chosen,caseId]);
+  if(existingClaim?.status==='pending')return <small role="status">{t("Receipt submitted · awaiting complete package review.")}</small>;
+  if(existingClaim?.status==='approved')return <small role="status">{t("Receipt approved · included in your reward.")}</small>;
+  if(existingClaim?.status==='rejected')return <small role="status">Receipt rejected{existingClaim.rejection_reason?' · '+existingClaim.rejection_reason:''}. Choose another saved receipt.</small>;
   if(!programs.length)return null;
-
-  async function create(event) {
-    event.preventDefault();setError('');setBusy(true);
-    try {
-      if(!consent)throw new Error('Please confirm consent before sharing your receipt.');
-      if(!chosen)throw new Error('Select a joined loyalty program.');
-      // The same receipt was already saved in IndexedDB by Scan. When paid
-      // cloud storage is available and no local image exists, the server loads
-      // the stored original instead. No second user-selected photo is needed.
+  async function submit(event){
+    event.preventDefault();if(!consent||busy||eligibility?.eligible!==true)return;
+    setBusy(true);setError('');
+    try{
       const photo_base64=await savedReceiptPhoto(userId,caseId,storageMode);
-      const data=await send('/loyalty/receipts/'+encodeURIComponent(caseId)+'/customer-code-v12',{
+      await send('/loyalty/receipts/'+encodeURIComponent(caseId)+'/submit-to-campaign',{
         program_id:chosen,share_consent:true,photo_base64,
         ...(LOCATION_TEST_MODE?{latitude:Number(latitude),longitude:Number(longitude)}:{})
       });
-      setResult(data);
-    }catch(ex){setError(ex.message||'Could not create the receipt verification code.');}
-    finally{setBusy(false);}
+      setOpen(false);setConsent(false);onFinished?.();
+    }catch(e){setError(e.message||'Receipt submission failed.')}finally{setBusy(false)}
   }
-
   return <>
-    {pending&&<small role="status">Receipt awaiting merchant verification. Creating a new QR invalidates the previous code.</small>}
-    <button className="primary pruvs-v12-open" type="button" onClick={()=>{setResult(null);setError('');setOpen(true)}}>
-      <Gift size={17}/>{pending?'Create new verification QR':'Earn a stamp'}
-    </button>
-    {open&&<div className="pruvs-v12-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}>
-      <section className="pruvs-v12-dialog" role="dialog" aria-modal="true" aria-labelledby={dialogTitle}
-        onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.stopPropagation();close();}}}>
-        <header className="pruvs-v12-header">
-          <div className="pruvs-v12-title-icon"><ShieldCheck size={21}/></div>
-          <div className="pruvs-v12-heading"><small>PRUVS · LOYALTY VERIFICATION</small>
-            <h2 id={dialogTitle}>Verify your purchase</h2></div>
-          <button type="button" className="pruvs-v12-close" aria-label="Close verification" disabled={busy} onClick={close}><X size={19}/></button>
-        </header>
-        {result ? <div className="pruvs-v12-code" role="status">
-          <div className="pruvs-v12-success"><CheckCircle2 size={19}/> QR ready for merchant review</div>
-          <p>Show this QR or code to the merchant. They must inspect and confirm your receipt before a stamp is added.</p>
-          <div className="pruvs-v7151-claim-qr"><QRCodeSVG value={result.display_code} size={196} title="Single-use receipt verification code" level="M"/></div>
-          <strong className="pruvs-v12-code-text">{result.display_code}</strong>
-          <button type="button" className="secondary" onClick={()=>navigator.clipboard?.writeText(result.display_code)}><Copy size={16}/> Copy code</button>
-          <small>Expires {new Date(result.expires_at).toLocaleString()}</small>
-          <button type="button" className="primary pruvs-v12-submit" onClick={close}>Done</button>
-        </div> :
-        <form onSubmit={create} className="pruvs-v12-form">
-          <p className="pruvs-v12-intro">{pending
-            ? 'A new one-time code will replace the previous code. Merchant review is still required.'
-            : 'Your receipt was already scanned and saved. Choose the merchant program, consent to sharing the stored receipt, and show the QR to the merchant.'}</p>
-          <label className="pruvs-v12-field">Joined loyalty program
-            <select ref={initialFocus} required value={chosen} onChange={e=>setProgram(e.target.value)}>
-              {programs.map(o=><option key={o.program.id} value={o.program.id}>{o.program.title}{o.promotionHeadline?' · '+o.promotionHeadline:''} · {o.store?.name||o.merchant_name}</option>)}
-            </select>
-          </label>
-          <div className="pruvs-v12-scanned"><ReceiptText size={20}/><div>
-            <strong>Receipt photo ready</strong>
-            <p>We'll securely use the original image from your scan. No additional upload is needed.</p>
-          </div><CheckCircle2 size={19} aria-hidden="true"/></div>
-          {LOCATION_TEST_MODE&&<div className="pruvs-v12-location-test"><strong>Staging location check</strong><p>Enter the coordinates where this receipt is being verified.</p><label>Latitude<input type="number" min="-90" max="90" step="any" required value={latitude} onChange={e=>setLatitude(e.target.value)}/></label><label>Longitude<input type="number" min="-180" max="180" step="any" required value={longitude} onChange={e=>setLongitude(e.target.value)}/></label></div>}
-          <label className="pruvs-v12-consent">
-            <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-            <span><strong>I agree to share this receipt with the selected merchant.</strong>
-              <small>Only a reduced-size receipt image, merchant name, date and amount are shared for reward verification. I have reviewed it for personal details.</small></span>
-          </label>
-          <p className="pruvs-v12-notice"><LockKeyhole size={16}/> A stamp is credited only after the merchant verifies the purchase. This is not payment confirmation.</p>
-          {error&&<p role="alert" className="pruvs-v12-error">{error}</p>}
-          <div className="pruvs-v12-actions">
-            <button type="button" className="secondary" disabled={busy} onClick={close}>Cancel</button>
-            <button className="primary pruvs-v12-submit" type="submit" disabled={busy||!consent||!chosen||(LOCATION_TEST_MODE&&(latitude===''||longitude===''))}>
-              <ShieldCheck size={17}/>{busy?'Preparing verification…':'Create verification QR'}
-            </button>
-          </div>
-        </form>}
-      </section>
-    </div>}
+    <button className="primary pruvs-v12-open" type="button" onClick={()=>{setError('');setConsent(false);setOpen(true)}}><ReceiptText size={17}/> {t("Add receipt to campaign")}</button>
+    {open&&<div className="pruvs-v12-overlay" role="presentation"><section className="pruvs-v12-dialog" role="dialog" aria-modal="true" aria-label={t("Submit receipt to campaign")} onKeyDown={event=>{if(event.key==='Escape'&&!busy)setOpen(false)}}>
+      <header className="pruvs-v12-header"><div className="pruvs-v12-heading"><h2>{t("Submit receipt to campaign")}</h2></div><button type="button" className="pruvs-v12-close" aria-label={t("Close submission")} disabled={busy} onClick={()=>setOpen(false)}><X size={19}/></button></header>
+      <form className="pruvs-v12-form" onSubmit={submit}>
+        <p>{t("Your saved receipt will be sent securely to the merchant. When all required receipts are collected, the complete package enters review.")}</p>
+        <label className="pruvs-v12-field">{t("Joined loyalty program")}<select value={chosen} onChange={event=>setProgram(event.target.value)}>{programs.map(item=><option key={item.program.id} value={item.program.id}>{item.program.title}</option>)}</select></label>
+        {!eligibility&&<p role="status">{t("Checking receipt eligibility…")}</p>}
+        {eligibility?.message&&<p role={eligibility.eligible?'status':'alert'}>{eligibility.message}</p>}
+        <div className="pruvs-v12-scanned"><ReceiptText size={20}/><div><strong>{t("Receipt photo ready")}</strong><p>{t("We use the original saved image. No additional upload is needed.")}</p></div></div>
+        {LOCATION_TEST_MODE&&<div className="pruvs-v12-location-test"><label>Latitude<input type="number" step="any" required value={latitude} onChange={event=>setLatitude(event.target.value)}/></label><label>Longitude<input type="number" step="any" required value={longitude} onChange={event=>setLongitude(event.target.value)}/></label></div>}
+        <label className="pruvs-v12-consent"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/><span><strong>{t("I agree to share this receipt with the selected merchant.")}</strong><small>{t("Only the receipt preview, merchant name, date and amount are shared for review.")}</small></span></label>
+        <p className="pruvs-v12-notice"><ShieldCheck size={16}/> {t("Your voucher QR is available only after the merchant approves the complete package.")}</p>
+        {error&&<p role="alert" className="pruvs-v12-error">{error}</p>}
+        <div className="pruvs-v12-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setOpen(false)}>{t("Cancel")}</button><button type="submit" className="primary" disabled={busy||!consent||eligibility?.eligible!==true||(LOCATION_TEST_MODE&&(latitude===''||longitude===''))}>{t(busy?'Submitting…':'Submit receipt')}</button></div>
+      </form>
+    </section></div>}
   </>;
 }

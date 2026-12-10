@@ -546,13 +546,10 @@ def add_project_items(project_id:int,body:dict,identity=Depends(current),db=Depe
             continue
         previous=seen_receipts.get(parent_case_id)
         if previous is not None and previous!=(source_kind,source_id):
+            if previous[0] == source_kind == 'split':
+                raise ValueError('Only one split session per receipt can be linked to a project.')
             raise ValueError('Choose the original receipt or one of its splits, never both in the same Project.')
         seen_receipts[parent_case_id]=(source_kind,source_id)
-    # One receipt may have multiple historical split sessions. Reject double-counting.
-    linked_splits=[db.get(SplitBillSession,sid) for kind,sid in existing|selected if kind=='split']
-    linked_case_ids=[split.case_id for split in linked_splits if split is not None]
-    if len(linked_case_ids)!=len(set(linked_case_ids)):
-        raise ValueError('Only one split session per receipt can be linked to a project.')
     for kind,sid in selected-existing:
         if kind=='split':
             matching=next((session for session in sessions if session.id==sid),None)
