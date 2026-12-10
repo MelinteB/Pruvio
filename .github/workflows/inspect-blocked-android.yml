@@ -1,0 +1,28 @@
+name: Inspect blocked Android release archive
+on:
+  push:
+    branches: [diagnostics/core-android-download-48504499078]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fetch and authenticate exact CI archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/MelinteB/Pruvio/actions/artifacts/16383811856/zip > kit.zip
+          echo '1b93f141e0eb7747ed24893a2ac7a5063889bc1fd48a31166ba815349da88b1b  kit.zip' | sha256sum --check
+          unzip -l kit.zip
+      - name: Install scanner and refresh signatures
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+      - name: Scan archive without running its contents
+        run: clamscan --scan-archive=yes --max-filesize=500M --max-scansize=2048M --max-files=100000 --alert-exceeds-max=yes kit.zip
