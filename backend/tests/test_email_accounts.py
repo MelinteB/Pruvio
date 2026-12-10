@@ -33,7 +33,7 @@ from app.usernames import username_key
 
 
 def add_receipt(db, case):
-    document = Document(case_id=case.id, stored_filename='test.pdf', path='test.pdf')
+    document = Document(case_id=case.id, stored_filename='test.pdf', path='local://test.pdf')
     db.add(document); db.commit()
     db.add(ReceiptItem(case_id=case.id, document_id=document.id, name='Meal', quantity=1, total_price=30, currency='RON'))
     db.commit()
@@ -256,16 +256,19 @@ def api_client(db):
     return TestClient(api)
 
 
-def test_admin_key_alone_cannot_delete_and_phone_channel_invalid(db, delivery, monkeypatch):
-    monkeypatch.setenv('PRUVIO_ADMIN_API_KEY', 'admin-test-key')
+def test_only_authorized_admin_can_delete_without_self_service_otp(db, monkeypatch):
+    from app.models.admin_audit import AdminAudit
+
+    monkeypatch.setenv('PRUVS_ADMIN_API_KEY', 'admin-test-key')
+    account_id = user(db).id
     with api_client(db) as api:
-        headers = {'x-pruvio-admin-key': 'admin-test-key'}
-        account_id = user(db).id
-        assert api.delete(f'/users/{account_id}', headers=headers).status_code == 422
-        assert api.request('DELETE', f'/users/{account_id}', headers=headers, json={'channel': 'phone', 'code': '123456'}).status_code == 422
-        result = api.post(f'/users/{account_id}/deletion-otp', headers=headers).json()
-        response = api.request('DELETE', f'/users/{account_id}', headers=headers, json={'channel': 'email', 'code': result['debug_otp'], 'challenge_id': result['challenge_id']})
+        assert api.delete(f'/users/{account_id}').status_code == 401
+        assert api.delete(f'/users/{account_id}', headers={'x-pruvs-admin-key': 'invalid'}).status_code == 401
+        assert db.get(User, account_id) is not None
+        response = api.delete(f'/users/{account_id}', headers={'x-pruvs-admin-key': 'admin-test-key'})
         assert response.status_code == 200 and response.json()['deleted']
+    assert db.get(User, account_id) is None
+    assert db.query(AdminAudit).filter_by(entity='users', record_id=account_id, action='delete').count() == 1
 
 
 def test_phone_verify_api_disabled_username_availability(db):

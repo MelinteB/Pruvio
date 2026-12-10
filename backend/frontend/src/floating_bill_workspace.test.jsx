@@ -29,9 +29,9 @@ describe('Pruvs v7.1.24 item completion and sticky overview', () => {
     expect(state.fullyAllocated).toBe(false);
     expect(state.selectedByMe).toBe(false);
   });
-  it('only shows Select items and People as primary views', () => {
+  it('shows Review alongside Select items and People', () => {
     render(<BillFlowNav active="items" onChange={vi.fn()}/>);
-    expect(screen.getAllByRole('tab')).toHaveLength(2);
-    expect(screen.queryByRole('tab',{name:/summary/i})).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getByRole('tab',{name:'Review'}).getAttribute('aria-selected')).toBe('false');
   });
 });

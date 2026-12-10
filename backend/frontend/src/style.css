@@ -41,3 +41,20 @@
 .currency-dialog h2{margin-top:0}.currency-dialog .expense-rate{padding:9px 0;border-bottom:1px solid var(--border)}
 .reference-share{display:block;font-weight:700;color:#0756df;margin:5px 0}
 @media print{.currency-dialog-backdrop{display:none}}
+
+
+/* Core action errors stay visible while the user remains on the current screen. */
+.message-viewport{
+ position:fixed;left:50%;right:auto;bottom:max(16px,env(safe-area-inset-bottom));
+ transform:translateX(-50%);z-index:1100;width:min(640px,calc(100vw - 32px));
+ margin:0;padding:14px 54px 14px 16px;box-shadow:0 12px 36px #152b2740;
+}
+.message-viewport .message-dismiss{
+ position:absolute;right:10px;top:50%;transform:translateY(-50%);
+ width:32px;height:32px;border-radius:8px;display:grid;place-items:center;
+ color:inherit;background:#fff;border:1px solid currentColor;cursor:pointer;
+}
+.message-viewport .message-dismiss:focus-visible{outline:3px solid #315ee8;outline-offset:2px}
+@media(max-width:600px){
+ .message-viewport{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px)}
+}

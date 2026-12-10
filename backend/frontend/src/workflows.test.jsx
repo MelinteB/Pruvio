@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Context } from './common';
@@ -13,6 +13,7 @@ vi.mock('./api', () => ({
   date: () => '9 Oct 2026',
   credential: vi.fn()
 }));
+beforeEach(() => request.mockResolvedValue({providers: []}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();

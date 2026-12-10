@@ -97,8 +97,8 @@ class PaymentStartApiTests(unittest.TestCase):
         get_participant,
         record_payment,
     ):
-        session = SimpleNamespace(id=7)
-        participant = SimpleNamespace(id=9, session_id=7)
+        session = SimpleNamespace(id=7, status='settled')
+        participant = SimpleNamespace(id=9, session_id=7, status='joined')
         get_session.return_value = session
         get_participant.return_value = participant
         db = MagicMock()

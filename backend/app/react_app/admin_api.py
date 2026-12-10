@@ -4,16 +4,19 @@ import json
 import secrets
 import os
 from datetime import datetime
+from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException,Query,Response,Header
 from fastapi.responses import FileResponse
 from pathlib import Path
 from pydantic import ValidationError
-from sqlalchemy import cast,String,or_,inspect,Column,Integer,DateTime,Text,Float,Boolean
+from sqlalchemy import inspect,Column,Integer,DateTime,String,Text
 from app.db.database import get_db,Base
 from app.models.user import User
+from app.models.social_identity import SocialAccount
 from app.models.document import Document
 from app.services import admin_dashboard_service as d
 from app.react_app.auth import admin,revoke_user
+from app.react_app.admin_reporting import activity_summary, filter_records, sort_records
 
 router=APIRouter(prefix='/api/v1/admin')
 legacy_router=APIRouter(prefix='/admin/user-controls',tags=['Admin - User Controls'])
@@ -37,6 +40,7 @@ d.SECURITY_FIELDS.update({
  'pruvs_react_rate_limits':{'count','reset_at'},
  'pruvs_push_grants':{'user_id','expires_at','active'},
  'pruvs_push_devices':{'id','user_id','label','active','confirmed_at','last_test_at','updated_at'},
+ 'pruvs_social_accounts': {'id','user_id','provider','display_name','connected_at','last_used_at'},
 })
 
 
@@ -61,33 +65,45 @@ def catalog(identity=Depends(admin),db=Depends(get_db)):
     return result
 
 
-def filtered(db,entity,q,field,value):
-    model,pk,cols=model_info(entity);query=db.query(model)
-    if q:
-        escaped=q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
-        searchable=[c for c in cols if isinstance(c.type,(String,Text,Integer,Float,Boolean,DateTime))]
-        if searchable:query=query.filter(or_(*[cast(c,String).ilike('%'+escaped+'%',escape='\\') for c in searchable]))
-    if field:
-        column=next((c for c in cols if c.name==field),None)
-        if column is None:raise ValueError('Invalid filter field.')
-        query=query.filter(cast(column,String)==value)
-    return query,pk,cols
+def filtered(db, entity, q, field, value, conditions='', include_deleted=False):
+    model, pk, cols = model_info(entity)
+    visible = {column.name: column for column in cols}
+    query = filter_records(db.query(model), visible, q, field, value, conditions, d.convert)
+    if entity == 'users' and not include_deleted:
+        query = query.filter(User.status != 'deleted')
+    return query, pk, cols
+
 
 @router.get('/records/{entity}')
-def records(entity:str,q:str='',offset:int=Query(0,ge=0),field:str='',value:str='',include_deleted:bool=False,identity=Depends(admin),db=Depends(get_db)):
-    query,pk,cols=filtered(db,entity,q,field,value)
-    if entity=='users' and not include_deleted:query=query.filter(User.status!='deleted')
-    return {'total':query.count(),'rows':[d.serialize(r) for r in query.order_by(pk.desc()).offset(offset).limit(25)]}
+def records(entity: str, q: str = '', offset: int = Query(0, ge=0),
+            field: str = '', value: str = '', include_deleted: bool = False,
+            conditions: str = Query('', max_length=4000), sort: str = '',
+            direction: Literal['asc', 'desc'] = 'desc', limit: int = Query(25, ge=1, le=100),
+            identity=Depends(admin), db=Depends(get_db)):
+    query, pk, cols = filtered(db, entity, q, field, value, conditions, include_deleted)
+    ordered = sort_records(query, {column.name: column for column in cols}, pk, sort, direction)
+    return {'total': query.count(), 'rows': [d.serialize(row) for row in ordered.offset(offset).limit(limit)]}
+
 
 @router.get('/records/{entity}/export')
-def export(entity:str,q:str='',field:str='',value:str='',identity=Depends(admin),db=Depends(get_db)):
-    query,pk,cols=filtered(db,entity,q,field,value)
-    if query.count()>10000:raise ValueError('Narrow the filter to 10,000 records or fewer.')
-    output=io.StringIO();writer=csv.DictWriter(output,fieldnames=[c.name for c in cols]);writer.writeheader()
-    for row in query.order_by(pk).yield_per(100):
-        writer.writerow({k:("'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v) for k,v in d.serialize(row).items()})
-    d.add_audit(db,identity[0].id,'react','export',entity,None);db.commit()
-    return Response(output.getvalue().encode('utf-8-sig'),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename="pruvs-{entity}.csv"'})
+def export(entity: str, q: str = '', field: str = '', value: str = '', include_deleted: bool = False,
+           conditions: str = Query('', max_length=4000), sort: str = '',
+           direction: Literal['asc', 'desc'] = 'desc', identity=Depends(admin), db=Depends(get_db)):
+    query, pk, cols = filtered(db, entity, q, field, value, conditions, include_deleted)
+    ordered = sort_records(query, {column.name: column for column in cols}, pk, sort, direction)
+    if query.count() > 10000:
+        raise ValueError('Narrow the filter to 10,000 records or fewer.')
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=[column.name for column in cols])
+    writer.writeheader()
+    for row in ordered.yield_per(100):
+        writer.writerow({k: ("'" + v if isinstance(v, str) and v.lstrip().startswith(('=', '+', '-', '@')) else v)
+                         for k, v in d.serialize(row).items()})
+    d.add_audit(db, identity[0].id, 'react', 'export', entity, None)
+    db.commit()
+    return Response(output.getvalue().encode('utf-8-sig'), media_type='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename="pruvs-{entity}.csv"'})
+
 
 @router.get('/records/{entity}/{record_id}')
 def record(entity:str,record_id:str,identity=Depends(admin),db=Depends(get_db)):
@@ -105,6 +121,44 @@ def update(entity:str,record_id:int,body:dict,identity=Depends(admin),db=Depends
         u=db.get(User,record_id)
         if u and u.status!='active':revoke_user(db,u.id);db.commit()
     return {'ok':True}
+
+@router.get('/users/{uid}/social')
+def user_social_accounts(uid:int,identity=Depends(admin),db=Depends(get_db)):
+    if not inspect(db.get_bind()).has_table(SocialAccount.__tablename__):
+        return {'accounts': [], 'not_migrated': True}
+    if not db.get(User,uid):
+        raise HTTPException(404,'User not found.')
+    rows=db.query(SocialAccount).filter_by(user_id=uid).order_by(SocialAccount.provider).all()
+    # Provider subjects are never exposed to the admin UI.
+    return {'accounts':[{'provider':r.provider,'display_name':r.display_name,
+       'connected_at':r.connected_at.isoformat(),
+       'last_used_at':r.last_used_at.isoformat() if r.last_used_at else None}
+       for r in rows]}
+
+@router.delete('/users/{uid}/social/{provider}')
+def revoke_user_social(uid:int,provider:str,body:dict,identity=Depends(admin),db=Depends(get_db)):
+    if str(body.get('confirm','')) != str(uid):
+        raise HTTPException(422,'Type the user ID to confirm.')
+    if not inspect(db.get_bind()).has_table(SocialAccount.__tablename__):
+        raise HTTPException(503,'Social identity schema is not ready')
+    target=db.query(User).filter_by(id=uid).with_for_update().first()
+    if not target:
+        raise HTTPException(404,'User not found.')
+    row=db.query(SocialAccount).filter_by(user_id=uid,provider=provider).with_for_update().first()
+    if not row:
+        raise HTTPException(404,'Social identity not connected.')
+    remaining=db.query(SocialAccount.id).filter(
+        SocialAccount.user_id==uid,SocialAccount.id!=row.id).count()
+    if target.status=='active' and not target.password_hash and remaining==0:
+        raise HTTPException(409,'Block account first or set an alternative login before removing its last sign-in method.')
+    db.delete(row)
+    revoke_user(db,uid)
+    d.add_audit(db,identity[0].id,'react','unlink_social','users',uid,['social:'+provider])
+    db.add(AdminUserAction(actor_id=identity[0].id,user_id=uid,action='unlink_social',
+      before_status=target.status,after_status=target.status,
+      reason=str(body.get('reason',''))[:500]))
+    db.commit()
+    return {'ok':True,'provider':provider,'sessions_revoked':True}
 
 @router.get('/users/{uid}/bills')
 def user_bills(uid:int,offset:int=Query(0,ge=0),identity=Depends(admin),db=Depends(get_db)):
@@ -132,6 +186,10 @@ def change_user(db,uid,action,actor_id=None,reason=''):
     previous=target.status
     target.status={'block':'blocked','unblock':'active','delete':'deleted'}[action]
     if action=='delete':
+        # Erase external provider subject identifiers when anonymizing the user.
+        # This lets the social account register again without retaining deleted identity links.
+        if inspect(db.get_bind()).has_table(SocialAccount.__tablename__):
+            db.query(SocialAccount).filter_by(user_id=uid).delete(synchronize_session=False)
         target.name='Deleted user';target.email=f'deleted-{uid}@pruvs.invalid';target.username=f'deleted-{uid}'
         target.username_key=f'deleted-{uid}';target.phone_number=f'deleted-{uid}';target.password_hash=None
         target.is_email_verified=False;target.is_phone_verified=False
@@ -200,3 +258,13 @@ def operational_overview(identity=Depends(admin),db=Depends(get_db)):
       'registered_users':db.query(User).filter(User.status!='deleted').count(),
       'receipts':db.query(Case).count(),
       'note':'OCR completions are processed receipt cases; attempts are external-provider log records. Notification events are not delivery confirmation.'}
+
+
+@router.get('/management-overview')
+def management_overview(days: Literal['7', '30', '90'] = '30', identity=Depends(admin), db=Depends(get_db)):
+    from app.models.case import Case
+    from app.models.expense import ExpenseReport
+    from app.models.push_notification import PushEvent
+    from app.models.split_bill_session import SplitBillSession
+
+    return activity_summary(db, (User, Case, SplitBillSession, ExpenseReport, PushEvent), int(days))

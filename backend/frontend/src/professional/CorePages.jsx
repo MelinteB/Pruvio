@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Camera, Check, CheckCircle2, CircleHelp, ClipboardList, CreditCard, FileCheck2, FileText, ImagePlus, Link2, LockKeyhole, ReceiptText, ScanLine, ShieldCheck, Sparkles, Users, Wallet, X } from 'lucide-react';
 import { money } from '../api';
+import {Message} from '../common';
 
 const STEPS = [
   { icon: ScanLine, title: 'Scan a receipt', description: 'Capture a photo or choose a PDF, then review the AI extraction.' },
@@ -53,7 +54,7 @@ export function JoinByLink() {
     setError('');
     navigate('/join/'+encodeURIComponent(token));
   };
-  return <div className="core-join-page"><div className="core-join-icon"><Users size={30}/></div><span className="core-overline">{t("YOUR SEAT IS READY")}</span><h1>{t("Join a shared bill")}</h1><p>{t("Paste the link you received from the bill owner. You’ll see the bill before choosing your share.")}</p><form onSubmit={submit}><label htmlFor="core-invite-url">{t("Invitation link")}</label><div className="core-join-input"><Link2 size={20}/><input id="core-invite-url" value={value} onChange={e=>{setValue(e.target.value);setError('')}} placeholder="https://pruvs.io/join/…" required autoComplete="off"/></div>{error&&<p role="alert" className="core-input-error">{error}</p>}<button className="primary full" type="submit">{t("Continue to bill")} <ArrowRight size={17}/></button></form><Link to="/" className="core-small-link">{t("Back to Home")}</Link></div>;
+  return <div className="core-join-page"><div className="core-join-icon"><Users size={30}/></div><span className="core-overline">{t("YOUR SEAT IS READY")}</span><h1>{t("Join a shared bill")}</h1><p>{t("Paste the link you received from the bill owner. You’ll see the bill before choosing your share.")}</p><form onSubmit={submit}><label htmlFor="core-invite-url">{t("Invitation link")}</label><div className="core-join-input"><Link2 size={20}/><input id="core-invite-url" value={value} onChange={e=>{setValue(e.target.value);setError('')}} placeholder="https://pruvs.io/join/…" required autoComplete="off"/></div>{error&&<Message error={error}/>}<button className="primary full" type="submit">{t("Continue to bill")} <ArrowRight size={17}/></button></form><Link to="/" className="core-small-link">{t("Back to Home")}</Link></div>;
 }
 
 export function CaptureGuide() {
@@ -68,9 +69,32 @@ export function BillSummaryStrip({data,mine,currency}) {
   const count=Number(data.expected_participants_count||0);
   const joined=Number(data.joined_participants_count||0);
   const progress=count>0?Math.min(100,100*joined/count):0;
-  return <section className="core-bill-hero" aria-label={t("Bill overview" )}>
-    <div className="core-bill-summary"><span className="core-overline">{t("SHARED BILL OVERVIEW")}</span><div className="core-bill-amounts"><div><small>{t("Bill total with tip")}</small><strong>{money(data.grand_total,currency)}</strong></div><div><small>{t("Your share")}</small><strong>{money(mine?.total,currency)}</strong></div><div><small>{t("Still to split")}</small><strong>{money(data.remaining_total,currency)}</strong></div></div><div className="core-bill-progress"><div className="core-progress-label"><span><Users size={15}/> {joined} {t("of")} {count} {t("participants joined")}</span><span>{data.status==='open'?'Open':'Closed'}</span></div><div className="core-progress-track"><div style={{width:progress+'%'}}/></div></div></div>
-    <div className="core-bill-people" aria-label={t("People in this bill" )}>{(data.participants||[]).slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(data.participants || []), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
+  const isOpen=data.status==='open';
+  const people=(data.participants||[]);
+  return <section className="core-bill-hero" aria-label={t("Bill overview")}>
+    <div className="core-bill-summary">
+      <div className="core-bill-summary-heading">
+        <div><span className="core-overline">{t("SHARED BILL OVERVIEW")}</span><strong className="core-bill-status-chip" data-status={isOpen?'open':'closed'}>{isOpen?<ClipboardList size={14}/>:<CheckCircle2 size={14}/>}<span>{isOpen?t('Open'):t('Closed')}</span></strong></div>
+        <span className="core-bill-summary-subtitle">{isOpen?t('Follow the split as everyone joins and selects their items.'):t('This bill split is complete.')}</span>
+      </div>
+      <div className="core-bill-amounts">
+        <div><small>{t("Bill total with tip")}</small><strong>{money(data.grand_total,currency)}</strong></div>
+        <div><small>{t("Your share")}</small><strong>{money(mine?.total,currency)}</strong></div>
+        <div><small>{t("Still to split")}</small><strong>{money(data.remaining_total,currency)}</strong></div>
+      </div>
+      <div className="core-bill-progress">
+        <div className="core-progress-label"><span><Users size={15} aria-hidden="true"/> {joined} {t("of")} {count} {t("participants joined")}</span><span>{Math.round(progress)}%</span></div>
+        <div className="core-progress-track" role="progressbar" aria-label={t("Participants joined")} aria-valuemin="0" aria-valuemax={count||1} aria-valuenow={joined}><div style={{width:progress+'%'}}/></div>
+      </div>
+    </div>
+    <div className="core-bill-split-art" role="img" aria-label={t("A receipt split between the people sharing the bill")}>
+      <span className="core-bill-art-glow" aria-hidden="true"/>
+      <span className="core-bill-art-receipt" aria-hidden="true"><ReceiptText size={23}/><i/><i/><i/></span>
+      <span className="core-bill-art-branch" aria-hidden="true"><ArrowRight size={17}/></span>
+      <span className="core-bill-art-people" aria-hidden="true"><span><Users size={19}/></span><span><Users size={19}/></span></span>
+      <span className="core-bill-art-caption">{t('One bill, shared fairly')}</span>
+    </div>
+    <div className="core-bill-people" aria-label={t("People in this bill")}>{people.slice(0,6).map(person => <div key={person.participant_id} className="core-bill-member" style={participantStyle(participantColors(people), person.participant_id)} title={person.display_name}><span>{String(person.display_name||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><small>{person.participant_id===data.my_participant_id?t('You'):person.display_name}</small>{['paid','received'].includes(person.payment_status)&&<Check size={12} aria-label={person.payment_status === 'received' ? 'Received by owner' : 'Payment reported'}/>}</div>)}{joined>6&&<span className="core-bill-overflow">+{joined-6}</span>}</div>
   </section>;
 }
 
@@ -93,8 +117,16 @@ export function itemAllocationState(item, myParticipantId) {
 
 /** Separate views keep the existing bill actions and data; URL query allows direct links. */
 export function BillFlowNav({active='items',onChange=()=>{}}) {
-  const sections=[['items','Select items',ClipboardList],['people','People',Users]];
-  return <nav className="core-bill-tabs v22-bill-tabs" aria-label={t("Bill sections" )} role="tablist">{sections.map(([id,label,Icon])=><button type="button" role="tab" aria-selected={active===id} key={id} className={active===id?'is-active':''} onClick={()=>onChange(id)}><Icon size={16}/>{t(label)}</button>)}</nav>;
+  const sections=[['items','Select items',ClipboardList],['people','People',Users],['summary','Review',ReceiptText]];
+  return <nav className="core-bill-tabs v22-bill-tabs" aria-label={t("Bill sections" )} role="tablist">
+    {sections.map(([id,label,Icon],index)=><button type="button" role="tab" aria-selected={active===id}
+      key={id} className={active===id?'is-active':sections.findIndex(([sectionId])=>sectionId===active)>index?'is-complete':''} onClick={()=>onChange(id)}
+      aria-label={t(label)}>
+      <span className="core-bill-tab-icon" aria-hidden="true"><Icon size={19}/></span>
+      <span className="core-bill-tab-copy"><small>{t('Step')} {index+1}</small><strong>{t(label)}</strong></span>
+      {active===id?<CheckCircle2 size={16} className="core-bill-tab-current" aria-hidden="true"/>:sections.findIndex(([sectionId])=>sectionId===active)>index?<Check size={16} className="core-bill-tab-complete" aria-hidden="true"/>:null}
+    </button>)}
+  </nav>;
 }
 
 export function ProfileHeader({ user }) {

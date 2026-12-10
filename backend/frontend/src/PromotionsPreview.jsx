@@ -42,16 +42,18 @@ export default function PromotionsPreview(){
     <button type="button" onClick={refresh}>Retry campaigns</button>
   </section>;
   if(state==='loading'||!items.length)return null;
-  return <section className="pruvs-promos">
+  return <section className="pruvs-promos" aria-label={t('Featured campaigns')}>
+    <div className="pruvs-promos-heading">
+      <Link className="pruvs-promos-more" to="/rewards">{t('Explore rewards')}</Link>
+    </div>
     <div className="pruvs-promos-grid"><CampaignCarousel campaigns={items} label={t('Merchant loyalty promotions')}
       renderCampaign={p=><article className="pruvs-promo">
       {hasCampaignCreative(p)?
         <CampaignCreative promotion={p}/>:
-        <><small className="pruvs-promo-tag">LOCAL REWARDS · {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
-      <div className="pruvs-promo-meta"><Gift size={16}/>{p.stamps_required} qualifying receipts → {(p.reward_minor/100).toFixed(2)} {p.currency} reward</div>
+        <><small className="pruvs-promo-tag">LOCAL REWARDS · {p.merchant_name}</small><h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p></>}
+      <div className="pruvs-promo-meta"><Gift size={16}/>{t('{count} qualifying receipts · Minimum {minimum} → {reward} reward').replace('{count}',p.stamps_required).replace('{minimum}',(p.min_purchase_minor/100).toFixed(2)+' '+p.currency).replace('{reward}',(p.reward_minor/100).toFixed(2)+' '+p.currency)}</div>
       <OfferLocation promotion={p} compact/>
       <Link to={'/rewards?program='+encodeURIComponent(p.program_id)}>See loyalty program</Link>
     </article>}/></div>
-    <Link className="pruvs-promos-more" to="/rewards">Explore rewards</Link>
   </section>;
 }

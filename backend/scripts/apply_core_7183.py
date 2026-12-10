@@ -1,0 +1,38 @@
+"""Install the two additive Core 7.1.83 migrations as the existing users table owner."""
+import argparse
+import os
+from pathlib import Path
+
+import psycopg
+
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+FILES = ("c1_social_accounts_20261124.sql", "c1_checkout_attempts_20261210.sql")
+
+
+def migrate(connection, expected_database):
+    with connection.transaction():
+        database, owner = connection.execute(
+            "SELECT current_database(), pg_get_userbyid(relowner) = current_user "
+            "FROM pg_class WHERE oid = to_regclass('public.users')"
+        ).fetchone() or (None, False)
+        if database != expected_database or not owner:
+            raise RuntimeError("Connect to the intended Core database as its users table owner.")
+        connection.execute("SET LOCAL search_path TO public, pg_catalog")
+        connection.execute("SET LOCAL lock_timeout TO '5s'")
+        connection.execute("SET LOCAL statement_timeout TO '30s'")
+        for filename in FILES:
+            connection.execute((MIGRATIONS / filename).read_text(encoding="utf-8"))
+        connection.execute("SELECT id, user_id, provider, subject, display_name, connected_at, last_used_at FROM pruvs_social_accounts LIMIT 0")
+        connection.execute("SELECT user_id, attempt_key, request_json, mode, session_id, created_at FROM pruvs_checkout_attempts LIMIT 0")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected-database", required=True)
+    args = parser.parse_args()
+    url = os.getenv("CORE_MIGRATION_DATABASE_URL") or os.environ["DATABASE_URL"]
+    # Render may supply a SQLAlchemy driver-qualified PostgreSQL URL.
+    url = url.replace("postgresql+psycopg://", "postgresql://", 1)
+    with psycopg.connect(url, autocommit=True) as conn:
+        migrate(conn, args.expected_database)
+    print("Both Core migrations committed.")

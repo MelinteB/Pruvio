@@ -17,6 +17,7 @@ from app.models.user import User
 from app.models.case import Case
 from app.models.document import Document
 from app.models.receipt_item import ReceiptItem
+from app.models.payment_profile import PaymentProfile
 from app.models.react_session import ReactSession
 from app.models.push_notification import PushGrant,PushDevice
 from app.services.password_service import hash_password
@@ -30,7 +31,9 @@ def database(monkeypatch):
     with SessionLocal() as db:
         for uid,name in [(1,'owner'),(2,'guest'),(3,'admin')]:
             db.add(User(id=uid,phone_number='+4070000000'+str(uid),name=name.title(),username=name,username_key=name,email=name+'@example.com',status='active',is_email_verified=True,password_hash=HASH,is_admin=uid==3,preferred_language='en'))
-        db.flush();db.add(Case(id=1,user_id=1,module='receipt',status='processed'));db.flush()
+        db.flush()
+        db.add(PaymentProfile(id=1,user_id=1,label='Test bank',recipient_name='Owner',iban='RO49AAAA1B31007593840000'))
+        db.add(Case(id=1,user_id=1,module='receipt',status='processed'));db.flush()
         db.add(Document(id=1,case_id=1,stored_filename='test.jpg',path='/not-a-real-receipt.jpg',mime_type='image/jpeg'));db.flush()
         db.add_all([ReceiptItem(id=1,case_id=1,document_id=1,name='Coffee',translated_name='Coffee',source_language='en',quantity=2,unit_price=10,total_price=20,currency='RON'),ReceiptItem(id=2,case_id=1,document_id=1,name='Meal',translated_name='Meal',source_language='en',quantity=1,unit_price=40,total_price=40,currency='RON')]);db.commit()
     from app.services import onboarding_otp_service as otp
@@ -82,7 +85,7 @@ def test_logout_detaches_device():
 
 def test_full_bill_join_select_settle_payment_reopen():
     owner=client('owner');guest=client('guest');url=split(owner)
-    assert guest.get(url).status_code==403
+    assert guest.get(url).status_code==404
     assert guest.get(url+'/invite').json()['joined'] is False
     assert guest.post(url+'/join',json={}).status_code==200
     assert guest.post(url+'/action/settle',json={}).status_code==403
@@ -91,7 +94,7 @@ def test_full_bill_join_select_settle_payment_reopen():
     assert guest.put(url+'/selection',json={'quantities':{'1':2}}).status_code==400
     assert guest.put(url+'/selection',json={'quantities':{'1':1}}).status_code==200
     r=owner.post(url+'/action/tip',json={'mode':'percent','value':10});assert r.status_code==200,r.text
-    r=owner.post(url+'/action/settle',json={});assert r.status_code==200,r.text
+    r=owner.post(url+'/action/settle',json={'payment_profile_id':1});assert r.status_code==200,r.text
     assert r.json()['status']=='settled'
     assert guest.put(url+'/selection',json={'quantities':{}}).status_code==400
     r=guest.post(url+'/action/payment',json={'method':'bank_transfer','paid':True});assert r.status_code==200,r.text
@@ -203,27 +206,26 @@ def settled_bill():
     assert guest.post(url+'/join',json={}).status_code==200
     assert owner.put(url+'/selection',json={'quantities':{'1':1,'2':1}}).status_code==200
     assert guest.put(url+'/selection',json={'quantities':{'1':1}}).status_code==200
-    assert owner.post(url+'/action/settle',json={}).status_code==200
+    assert owner.post(url+'/action/settle',json={'payment_profile_id':1}).status_code==200
     return owner,guest,url
 
 def test_incoming_inbox_settle_and_reopen_once_excludes_actor():
     owner,guest,url=settled_bill()
-    assert owner.get('/api/v1/inbox').json()['total']==0
-    data=guest.get('/api/v1/inbox').json();assert data['total']==1
-    assert data['rows'][0]['kind']=='split_settled'
+    assert [row['kind'] for row in owner.get('/api/v1/inbox').json()['rows']]==['participant_joined']
+    assert [row['kind'] for row in guest.get('/api/v1/inbox').json()['rows']]==['split_settled','participant_joined']
     assert owner.post(url+'/action/reopen',json={}).status_code==200
-    data=guest.get('/api/v1/inbox').json();assert data['total']==2
-    assert data['rows'][0]['kind']=='split_reopened'
-    assert owner.get('/api/v1/inbox').json()['total']==0
+    assert [row['kind'] for row in guest.get('/api/v1/inbox').json()['rows']]==['split_reopened','split_settled','participant_joined']
+    assert [row['kind'] for row in owner.get('/api/v1/inbox').json()['rows']]==['participant_joined']
 
 def test_inbox_read_unread_and_recipient_deeplink():
-    owner,guest,url=settled_bill();eid=guest.get('/api/v1/inbox').json()['rows'][0]['id']
+    owner,guest,url=settled_bill()
+    eid=next(row['id'] for row in guest.get('/api/v1/inbox').json()['rows'] if row['kind']=='split_settled')
     assert owner.post('/api/v1/inbox/'+eid+'/read',json={}).status_code==404
     assert owner.get('/api/v1/notifications/'+eid+'/target').status_code==404
     assert guest.get('/api/v1/notifications/'+eid+'/target').json()['url']=='/bill/'+url.split('/')[-1]
-    assert guest.get('/api/v1/inbox?unread=true').json()['total']==0
+    assert all(row['id']!=eid for row in guest.get('/api/v1/inbox?unread=true').json()['rows'])
     assert guest.post('/api/v1/inbox/'+eid+'/read',json={'read':False}).status_code==200
-    assert guest.get('/api/v1/inbox?unread=true').json()['total']==1
+    assert any(row['id']==eid for row in guest.get('/api/v1/inbox?unread=true').json()['rows'])
     assert guest.post('/api/v1/inbox/read-all',json={}).status_code==200
     assert guest.get('/api/v1/inbox?unread=true').json()['total']==0
 
@@ -237,9 +239,10 @@ def test_inbox_preserves_legacy_reads_and_excludes_test_receipts_self():
         db.add(PruvsInboxRead(user_id=2,event_id=event.id,read_at=datetime.utcnow()))
         enqueue(db,2,'test','Test','Do not include');enqueue(db,2,'receipt_ready','Receipt','Do not include')
         enqueue(db,1,'bill_settled','Old self notice','Do not include',f'/split-bill/sessions/{token}/join');db.commit()
-    data=guest.get('/api/v1/inbox').json();assert data['total']==2
+    data=guest.get('/api/v1/inbox').json()
+    assert sorted(row['kind'] for row in data['rows'])==['participant_joined','split_reopened','split_settled']
     assert next(e for e in data['rows'] if e['title']=='Older message')['read'] is True
-    assert owner.get('/api/v1/inbox').json()['total']==0
+    assert [row['kind'] for row in owner.get('/api/v1/inbox').json()['rows']]==['participant_joined']
 
 def test_inbox_missing_membership_stays_in_inbox():
     from app.models.split_bill_participant import SplitBillParticipant
@@ -268,12 +271,15 @@ def test_explicit_device_enable_opts_in_and_confirmation(monkeypatch):
 
 def test_notification_worker_preserves_specific_preview_and_private_mode(monkeypatch):
     from app.react_app import push_worker as worker
-    from app.services.push_service import enqueue
+    from app.services.push_service import enqueue, preferences
     from datetime import datetime
     c=client('owner');payloads=[]
     monkeypatch.setattr(worker,'enabled',lambda:True)
     monkeypatch.setattr(worker,'send_push',lambda d,p:payloads.append(p) or 201)
+    monkeypatch.setattr(worker,'send_email',lambda user,event:True)
     with SessionLocal() as db:
+        db.get(User,1).notifications_opt_in=True
+        preferences(db,1).push_enabled=True
         g=db.query(PushGrant).filter_by(user_id=1,active=True).first()
         db.add(PushDevice(id='device',user_id=1,grant_hash=g.token_hash,endpoint_hash='worker-test',subscription='{}',label='Test',active=True,confirmed_at=datetime.utcnow()));db.commit()
         e=enqueue(db,1,'reminder','Payment reminder','Please pay your share.');db.commit();worker.deliver(db,e)

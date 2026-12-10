@@ -164,17 +164,19 @@ def test_api_auth_and_cross_account_disable(env):
         assert client.get('/notifications-api/state',headers={'Authorization':'Bearer '+token}).status_code==401
 
 
-def test_receipt_results_create_durable_events(env,monkeypatch):
+def test_ready_receipt_creates_durable_event_and_failed_scan_is_cleaned_up(env,monkeypatch):
     from types import SimpleNamespace
+    from app.models.case import Case
     from app.services import standalone_app_service as receipts
     monkeypatch.setattr(receipts,'save_document_bytes',lambda **kw:SimpleNamespace(id=123))
-    monkeypatch.setattr(receipts,'process_document_with_azure_receipt_direct',lambda **kw:{'is_valid':True})
+    monkeypatch.setattr(receipts,'process_document_with_azure_receipt_direct',lambda **kw:{'is_valid':True,'items_count':1,'receipt_total':12.0,'currency':'RON'})
     with env() as db:
         result=receipts.create_standalone_receipt_case(db,file_bytes=b'test',original_filename='test.jpg',mime_type='image/jpeg',user_id=1)
         assert db.query(PushEvent).filter_by(user_id=1,kind='receipt_ready').count()==1
         monkeypatch.setattr(receipts,'process_document_with_azure_receipt_direct',Mock(side_effect=ValueError('mock OCR failure')))
         with pytest.raises(ValueError):receipts.create_standalone_receipt_case(db,file_bytes=b'test',original_filename='test.jpg',mime_type='image/jpeg',user_id=1)
-        assert db.query(PushEvent).filter_by(user_id=1,kind='receipt_failed').count()==1
+        assert db.query(Case).filter_by(user_id=1).count()==1
+        assert db.query(PushEvent).filter_by(user_id=1,kind='receipt_ready').count()==1
 
 
 def test_settle_reopen_reminder_integration(env,monkeypatch):
@@ -182,7 +184,7 @@ def test_settle_reopen_reminder_integration(env,monkeypatch):
     from app.models.split_bill_session import SplitBillSession
     from app.models.split_bill_participant import SplitBillParticipant
     from app.services import split_bill_session_service as bills
-    monkeypatch.setattr(bills,'get_split_bill_session_summary',lambda *a,**k:{'can_close':True})
+    monkeypatch.setattr(bills,'get_split_bill_session_summary',lambda *a,**k:{'can_close':True,'participants':[{'user_id':1,'total':8.0},{'user_id':2,'total':4.0}]})
     with env() as db:
         case=Case(user_id=1,module='split_bill',status='open');db.add(case);db.flush()
         session=SplitBillSession(case_id=case.id,owner_user_id=1,token='testbill',status='open');db.add(session);db.flush()
