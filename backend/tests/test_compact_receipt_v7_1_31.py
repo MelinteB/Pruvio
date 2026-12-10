@@ -8,9 +8,9 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class CompactReceiptTests(unittest.TestCase):
     def test_version_and_build_alignment(self):
-        self.assertEqual(RELEASE,'7.1.38')
-        self.assertIn("version:'7.1.38'", (ROOT/'frontend/scripts/stamp-build.mjs').read_text())
-        self.assertIn('pruvs-shell-v7.1.38', (ROOT/'app/static/react-service-worker.js').read_text())
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
+        self.assertIn('version:readCoreRelease()', (ROOT/'frontend/scripts/stamp-build.mjs').read_text())
+        self.assertIn("'pruvs-shell-v' + CORE_RELEASE", (ROOT/'app/static/react-service-worker.js').read_text())
 
     def test_receipt_uses_paper_component_and_keeps_split_unchanged(self):
         src=(ROOT/'frontend/src/Receipts.jsx').read_text()

@@ -7,9 +7,9 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class BlueAllocationInviteTests(unittest.TestCase):
     def test_release_alignment(self):
-        self.assertEqual(RELEASE,'7.1.38')
-        self.assertIn("version:'7.1.38'",(ROOT/'frontend/scripts/stamp-build.mjs').read_text())
-        self.assertIn('pruvs-shell-v7.1.38',(ROOT/'app/static/react-service-worker.js').read_text())
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
+        self.assertIn('version:readCoreRelease()',(ROOT/'frontend/scripts/stamp-build.mjs').read_text())
+        self.assertIn("'pruvs-shell-v' + CORE_RELEASE",(ROOT/'app/static/react-service-worker.js').read_text())
     def test_blue_gradient_for_selected_and_fully_allocated(self):
         css=(ROOT/'frontend/src/floating-bill-workspace.css').read_text()
         self.assertIn('.item.is-selected-by-me',css)

@@ -49,7 +49,7 @@ def test_studio_exposes_editable_predefined_text_before_generation():
 
 def test_merchant_copy_validation_without_publishing_automatically():
     src=(ROOT/'business_frontend/src/PromotionConsole.jsx').read_text(encoding='utf-8')
-    assert 'headline.trim().length<5' in src
-    assert 'message.trim().length<10' in src
+    assert 'headline.trim().length>=5' in src
+    assert 'message.trim().length>=10' in src
     assert 'Publishing remains a separate merchant approval action' in src
     assert 'await call(\'/v1/merchant/promotions\',token,payload)' in src

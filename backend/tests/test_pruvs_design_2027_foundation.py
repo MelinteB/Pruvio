@@ -58,7 +58,7 @@ def test_studio_draft_is_not_approved_and_media_failure_remains_blocking():
     assert 'setMediaPreviewError(true)' in studio
     assert "displayedMediaUrl===mediaUrl" in studio
     assert 'source_image_used' in studio
-    assert "media_key:imageOrigin==='upload'?artworkKey:null" in studio
+    assert "media_key:imageOrigin==='upload'?artworkKey||null:null" in studio
     assert 'creative_instructions:creativeInstructions.trim()' in studio
     assert 'AI generation is billed' not in studio or 'may incur provider charges' in studio
 
@@ -77,11 +77,15 @@ def test_navigation_and_login_do_not_ship_a_dummy_merchant_identity():
 def test_pruvs_video_responds_to_reduced_motion_preference():
     customer=read('frontend/src/CampaignCreative.jsx')
     merchant=read('business_frontend/src/CorePromotionPreview.jsx')
+    shared=read('shared_ui/CampaignMediaCarousel.jsx')
     for source in (customer,merchant):
-        assert "prefers-reduced-motion: reduce" in source
-        assert 'autoPlay={!reduceMotion}' in source
-        assert 'controls={reduceMotion}' in source
-        assert "addEventListener?.('change',update)" in source
+        assert '<CampaignGallery' in source
+    for path in ('frontend/src/CampaignGallery.jsx','business_frontend/src/CampaignGallery.jsx'):
+        assert 'CampaignMediaCarousel' in read(path)
+    assert 'prefers-reduced-motion: reduce' in shared
+    assert 'autoPlay={!paused}' in shared
+    assert 'controls={blocked||(reduceMotion&&!playing)}' in shared
+    assert "addEventListener?.('change',update)" in shared
 
 
 def test_design_foundation_is_responsive_and_no_new_payment_side_effects():

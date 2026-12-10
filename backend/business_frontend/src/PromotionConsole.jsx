@@ -83,9 +83,10 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     aiProgressTimer.current=null;setAiProgress(current=>current?{...current,percent:100}:null);
     window.setTimeout(()=>setAiProgress(null),1400);
   }
+  const hasValidCopy=headline.trim().length>=5&&headline.trim().length<=100&&message.trim().length>=10&&message.trim().length<=500;
   function advanceStudio(){
     if(studioStep===1&&!programId){setError('Choose a published loyalty program before continuing.');return;}
-    if(studioStep===3&&(!draftPreview||headline.trim().length<5||message.trim().length<10)){setError('Generate and review the campaign text before opening the final preview.');return;}
+    if(studioStep===3&&!hasValidCopy){setError('Review the campaign headline and message before opening the final preview.');return;}
     setError('');setStudioStep(current=>Math.min(4,current+1));
     requestAnimationFrame(()=>document.getElementById('pruvs-business-campaign-workspace')?.scrollIntoView?.({behavior:'smooth',block:'start'}));
   }
@@ -456,7 +457,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
           {[
             {number:1,title:t('Campaign details'),summary:t('Offer and audience')},
             {number:2,title:t('Photos'),summary:t(gallery.length?'{count} of 5 added':'Optional',{count:gallery.length})},
-            {number:3,title:t('AI copy'),summary:t(draftPreview?'Ready to review':'Generate and edit')},
+            {number:3,title:t('AI copy'),summary:t(hasValidCopy?'Ready to review':'Generate and edit')},
             {number:4,title:t('Test and save'),summary:t('Preview before saving')},
           ].map(step=><button type="button" key={step.number} className={`${studioStep===step.number?'is-current ':''}${studioStep>step.number?'is-done':''}`} disabled={step.number>studioStep||aiBusy||assetBusy} aria-current={studioStep===step.number?'step':undefined} onClick={()=>{setStudioStep(step.number);setError('');}}><span>0{step.number}</span><b>{step.title}</b><small>{step.summary}</small></button>)}
         </div>
@@ -584,7 +585,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       {studioStep===4&&<form className="promo-form" onSubmit={e=>{
         e.preventDefault();
         if(mediaCannotSave){setError('The selected picture is not stored or its public preview failed. Remove it to save text only, or upload again.');return;}
-        if(!programId||headline.trim().length<5||headline.trim().length>100||message.trim().length<10||message.trim().length>500||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>90){
+        if(!programId||!hasValidCopy||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>90){
           setError('Choose a program, a headline (5–100 characters), a message (10–500 characters) and display days (1–90).');
           return;
         }
@@ -627,7 +628,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       <div className="pruvs-studio-step-nav">
         <button type="button" className="btn outline" disabled={studioStep===1||aiBusy||assetBusy} onClick={()=>{setError('');setStudioStep(current=>Math.max(1,current-1));}}>{t('Back')}</button>
         <span>{t('Step {step} of 4',{step:studioStep})}</span>
-        {studioStep<4&&<button type="button" className="btn primary" disabled={aiBusy||assetBusy||(studioStep===3&&(!draftPreview||headline.trim().length<5||message.trim().length<10))} onClick={advanceStudio}>{t('Continue')}</button>}
+        {studioStep<4&&<button type="button" className="btn primary" disabled={aiBusy||assetBusy||(studioStep===3&&!hasValidCopy)} onClick={advanceStudio}>{t('Continue')}</button>}
       </div>
       {!published.length&&<p className="helper">{t('Publish a loyalty program first to create a promotion.')}</p>}
       </>}

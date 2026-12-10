@@ -29,10 +29,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NotificationReliabilityTests(unittest.TestCase):
     def test_release_and_source_alignment(self):
-        self.assertEqual(RELEASE, '7.1.38')
-        self.assertIn("version:'7.1.38'", (ROOT / 'frontend/scripts/stamp-build.mjs').read_text())
-        self.assertIn('pruvs-shell-v7.1.38', (ROOT / 'app/static/react-service-worker.js').read_text())
-        self.assertIn("CLIENT_RELEASE = '7.1.38'", (ROOT / 'frontend/src/professional/ReleaseUpdateBanner.jsx').read_text())
+        self.assertRegex(RELEASE, r'^\d+\.\d+\.\d+$')
+        self.assertIn('version:readCoreRelease()', (ROOT / 'frontend/scripts/stamp-build.mjs').read_text())
+        self.assertIn("'pruvs-shell-v' + CORE_RELEASE", (ROOT / 'app/static/react-service-worker.js').read_text())
+        self.assertIn('CLIENT_RELEASE = __PRUVS_CORE_RELEASE__', (ROOT / 'frontend/src/professional/ReleaseUpdateBanner.jsx').read_text())
 
     def test_transient_and_permanent_provider_failures(self):
         for code in (0, 408, 429, 500, 502, 503):

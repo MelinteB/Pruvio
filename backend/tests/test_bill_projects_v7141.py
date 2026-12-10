@@ -94,13 +94,17 @@ def test_currency_totals_are_separate_and_receipt_not_counted_twice(data):
     pid=create(data)
     case1,s1,other1=receipts[0]
     case2,s2,other2=receipts[1]
+    with pytest.raises(ValueError,match='original receipt or one of its splits'):
+        projects.add_project_items(pid,{'items':[{'kind':'split','source_id':s1.id},
+            {'kind':'receipt','source_id':case1.id}]},(owner,None),db)
+    assert projects.project_detail(pid,(owner,None),db)['items']==[]
     projects.add_project_items(pid,{'items':[{'kind':'split','source_id':s1.id},
-        {'kind':'split','source_id':s2.id},{'kind':'receipt','source_id':case1.id}]},(owner,None),db)
+        {'kind':'split','source_id':s2.id}]},(owner,None),db)
     summary=projects.project_detail(pid,(owner,None),db)
     assert summary['currencies']['RON']['bill_total']==10.01
     assert summary['currencies']['EUR']['bill_total']==30.0
     assert summary['currencies']['RON']['unassigned']==0.0
-    assert len(summary['items'])==3
+    assert len(summary['items'])==2
     people=[p for p in summary['participants'] if p['user_id']==other.id]
     assert len(people)==1
     assert people[0]['bill_count']==2
@@ -147,9 +151,10 @@ def test_delete_project_keeps_original_data(data):
     db,owner,other,outsider,receipts,foreign,_=data
     pid=create(data)
     case,s,_=receipts[0]
-    projects.add_project_items(pid,{'items':[{'kind':'receipt','source_id':case.id},{'kind':'split','source_id':s.id}]},(owner,None),db)
+    projects.add_project_items(pid,{'items':[{'kind':'receipt','source_id':receipts[1][0].id},{'kind':'split','source_id':s.id}]},(owner,None),db)
     assert projects.delete_project(pid,(owner,None),db)['original_receipts_and_splits_preserved']
-    assert db.get(Case,case.id) and db.get(SplitBillSession,s.id)
+    assert db.get(Case,case.id) and db.get(Case,receipts[1][0].id)
+    assert db.get(SplitBillSession,s.id)
     assert db.query(BillProjectItem).filter_by(project_id=pid).count()==0
 
 def test_feature_disabled_by_default(data,monkeypatch):

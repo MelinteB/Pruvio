@@ -20,7 +20,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
 
-EXPECTED_RELEASE = '7.1.38'
 START_RELEASE = (7, 1, 22)
 ASSET_LIMIT = 3_000_000
 RELEASE_DIR_RE = re.compile(r'^pruvs_v(7_1_\d+)(?:_|$)')
@@ -83,7 +82,7 @@ def backend_report(root: Path, *, strict_hashes=True) -> dict:
         from app.reliability import frontend_build_report
     finally:
         sys.path.remove(str(root / 'backend'))
-    return frontend_build_report(root / 'backend/frontend/dist', verify_hashes=strict_hashes)
+    return frontend_build_report(root / 'backend/frontend/dist', expected=version(root), verify_hashes=strict_hashes)
 
 
 def checksum(path: Path, *, normalize=False) -> str | None:
@@ -120,10 +119,11 @@ def source_integrity(root: Path) -> list[str]:
     return sorted(set(failures))
 
 
-def preflight(root: Path, expected: str = EXPECTED_RELEASE) -> list[tuple[str, str]]:
+def preflight(root: Path, expected: str | None = None) -> list[tuple[str, str]]:
     findings = []
     current = version(root)
-    if current != expected:
+    expected = expected or current
+    if not current or current != expected:
         findings.append(('BLOCK', f'Backend version {current or "unknown"}; expected {expected}'))
     else:
         findings.append(('OK', f'Backend version {current}'))
@@ -358,7 +358,7 @@ def main(argv=None) -> int:
         p = sub.add_parser(name)
         p.add_argument('--project', default='.', help='Pruvs Git checkout root')
         if name in ('preflight', 'stage'):
-            p.add_argument('--expected', default=EXPECTED_RELEASE)
+            p.add_argument('--expected', help='Defaults to the release declared by this checkout')
         if name == 'stage':
             p.add_argument('--since', default='7.1.22', help='Oldest release whose manifest must be staged')
             p.add_argument('--apply', action='store_true', help='Actually stage allow-listed files; default is preview')
@@ -376,7 +376,7 @@ def main(argv=None) -> int:
         if args.command == 'doctor': return doctor(root)
         if args.command == 'preflight': return show_findings(preflight(root, args.expected))
         if args.command == 'test': return test_and_build(root)
-        if args.command == 'stage': return stage(root, args.since, args.expected, args.apply)
+        if args.command == 'stage': return stage(root, args.since, args.expected or version(root), args.apply)
         if args.command == 'verify-live': return live(root, args.url)
         if args.command == 'pilot-smoke':
             command = [sys.executable, str(root / 'backend/scripts/pilot_smoke.py'), '--url', args.url]

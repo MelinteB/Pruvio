@@ -118,11 +118,14 @@ it('keeps the movie format, its link and all source photos when reopening and sa
   render(<PromotionConsole token="test" programs={[{id:'program',status:'published',title:'Coffee loyalty',reward_minor:500,min_purchase_minor:100,stamps_required:3}]} initialView="library"/>);
   fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
   expect(screen.getByLabelText('Creative format').value).toBe('mp4');
+  for(let step=1;step<4;step++)fireEvent.click(screen.getByRole('button',{name:'Continue'}));
   expect(screen.getByRole('link',{name:'Open movie'}).getAttribute('href')).toBe(movie.media_url);
   fireEvent.click(screen.getByRole('button',{name:'Update promotion draft'}));
   await screen.findByRole('heading',{name:'My campaigns'});
   const saved=fetchMock.mock.calls.find(([,options])=>options?.method==='PATCH');
   const body=JSON.parse(saved[1].body);
+  expect(body.headline).toBe(promotion.headline);
+  expect(body.message).toBe(promotion.message);
   expect(body.media_url).toBe(movie.media_url);
   expect(body.media_type).toBe('video/mp4');
   expect(body.gallery_keys).toEqual(photos.map(p=>p.media_key));

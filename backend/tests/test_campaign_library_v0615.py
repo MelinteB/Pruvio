@@ -1,5 +1,6 @@
 """Manage unpublished campaigns without leaking them into public Core offers."""
 from datetime import timedelta
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -204,7 +205,8 @@ def test_new_release_versions_are_synchronized():
     script=(ROOT/'frontend/scripts/stamp-build.mjs').read_text()
     worker=(ROOT/'app/static/react-service-worker.js').read_text()
     business=(ROOT/'business/main.py').read_text()
-    assert 'RELEASE = "7.1.75"' in reliability
+    assert re.search(r'RELEASE = "7\.1\.\d+"', reliability)
     assert 'readCoreRelease()' in script
-    assert 'pruvs-shell-v7.1.75' in worker
-    assert "version='0.6.29'" in business
+    assert "'pruvs-shell-v' + CORE_RELEASE" in worker
+    version=re.search(r"version='(0\.6\.\d+)'", business).group(1)
+    assert f'Pruvs Business · v{version}' in (ROOT/'business_frontend/src/main.jsx').read_text()

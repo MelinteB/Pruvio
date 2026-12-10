@@ -100,6 +100,9 @@ def test_invalid_image_response_fails_cleanly(monkeypatch):
 def test_ai_artwork_requires_explicit_flag_and_never_publishes(monkeypatch):
     mid='a'*36;pid='b'*36;sid='c'*36
     class DB:
+        def scalar(self, query):
+            assert query.column_descriptions[0]["entity"] is Merchant
+            return None
         def get(self,kind,key):
             if kind is Program:return SimpleNamespace(
                 id=pid,merchant_id=mid,store_id=sid,status='published',
@@ -184,6 +187,9 @@ def test_ai_copy_generates_structured_draft_without_publishing(monkeypatch):
         return Reply()
     monkeypatch.setattr(ai_copy,'urlopen',open_mock)
     class FakeDB:
+        def scalar(self, query):
+            assert query.column_descriptions[0]["entity"] is Merchant
+            return None
         def get(self,kind,key):
             if kind is Program:
                 return SimpleNamespace(id=program_id,merchant_id=merchant_id,

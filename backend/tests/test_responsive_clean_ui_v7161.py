@@ -3,6 +3,7 @@
 CI also runs real Core React component tests/build and Business production bundle.
 Actual touch-device and visual viewport QA remain manual release gates.
 """
+import re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -25,12 +26,12 @@ def test_core_brand_is_unique_and_marketing_banners_removed():
     assert "request('/loyalty/promotions')" in promos
     assert '<CampaignCarousel campaigns={items}' in promos
 
-def test_home_has_actions_first_and_optional_offers_after():
+def test_home_has_optional_offers_and_welcome_actions():
     main=read('frontend/src/main.jsx')
     history=read('frontend/src/Receipts.jsx')
     assert '<History home>{PRUVS_REWARDS_UI_ENABLED&&<PromotionsPreview/>}</History>' in main
     assert 'export function History({home=false,billsOnly=false,children=null})' in history
-    assert history.index('{home&&<HomeWelcome user={user}/>}')<history.index('{home&&children}')
+    assert history.index('{home&&children}')<history.index('{home&&<HomeWelcome user={user}/>}')
     assert '{!home&&<Title eyebrow="YOUR BILL LIBRARY"' in history
     assert '!home&&<small className="muted">' in history
 
@@ -85,7 +86,7 @@ def test_location_aware_loyalty_release_guards_and_navigation():
     assert 'PRUVS_RECEIPT_LOCATION_CHECK_ENABLED' in business
     assert 'PRUVS_RECEIPT_LOCATION_RADIUS_METERS' in business
     assert "@app.put('/v1/merchant/stores/{store_id}')" in api
-    assert 'Pause or archive active loyalty programs' in api
+    assert 'if not payload.active:management.require_retirable(db,store)' in api
     assert "['Loyalty operations'" in merchant
     assert "method:'PUT'" in location
     assert 'Search area on map' in rewards
@@ -96,9 +97,9 @@ def test_location_aware_loyalty_release_guards_and_navigation():
     assert 'display:none' not in badge
 
 def test_release_metadata_matches_across_bundles():
-    assert 'RELEASE = "7.1.66"' in read('app/reliability.py')
-    assert "version:'7.1.66'" in read('frontend/scripts/stamp-build.mjs')
-    assert "pruvs-shell-v7.1.66" in read('app/static/react-service-worker.js')
-    assert "CLIENT_RELEASE = '7.1.66'" in read('frontend/src/professional/ReleaseUpdateBanner.jsx')
-    assert "version='0.6.22'" in read('business/main.py')
-    assert 'Pruvs Business · v0.6.22' in read('business_frontend/src/main.jsx')
+    assert re.search(r'RELEASE = "7\.1\.\d+"', read('app/reliability.py'))
+    assert 'version:readCoreRelease()' in read('frontend/scripts/stamp-build.mjs')
+    assert "'pruvs-shell-v' + CORE_RELEASE" in read('app/static/react-service-worker.js')
+    assert 'CLIENT_RELEASE = __PRUVS_CORE_RELEASE__' in read('frontend/src/professional/ReleaseUpdateBanner.jsx')
+    business_version=re.search(r"version='(0\.6\.\d+)'", read('business/main.py')).group(1)
+    assert f'Pruvs Business · v{business_version}' in read('business_frontend/src/main.jsx')

@@ -4,6 +4,7 @@ The Android layout had a nowrap approval badge in the same flex row as its
 description, reducing the paragraph to one-word lines. These checks guard the
 responsive source contract; real device screenshots remain a manual QA gate.
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,9 +44,9 @@ def test_business_release_is_independent_of_core():
     api = (ROOT / 'business/main.py').read_text(encoding='utf-8')
     ui = (UI / 'main.jsx').read_text(encoding='utf-8')
     core = (ROOT / 'app/reliability.py').read_text(encoding='utf-8')
-    assert "version='0.6.29'" in api
-    assert 'Pruvs Business · v0.6.29' in ui
-    assert 'RELEASE = "7.1.75"' in core
+    version=re.search(r"version='(0\.6\.\d+)'", api).group(1)
+    assert f'Pruvs Business · v{version}' in ui
+    assert f'RELEASE = "{version}"' not in core
 
 
 def test_campaign_library_is_contained_on_phone_widths():

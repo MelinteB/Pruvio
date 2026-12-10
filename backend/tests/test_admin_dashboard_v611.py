@@ -86,7 +86,7 @@ def test_edits_audit_and_concurrent_conflict(db):
     assert db.get(User,2).name=='Updated'
 
 def test_all_tables_browse_without_secrets(db):
-    assert len(svc.catalog(db,1))==18
+    assert {entry['key'] for entry in svc.catalog(db,1)} == set(svc.models())
     for entity in svc.models():
         svc.list_records(db,1,entity)
     user,_=svc.get_record(db,1,'users',1)

@@ -5,7 +5,7 @@ import io
 import json
 import math
 from datetime import datetime
-from sqlalchemy import String, Text, Boolean, Integer, Float, DateTime, or_, cast
+from sqlalchemy import String, Text, Boolean, Integer, Float, DateTime, or_, cast, inspect
 from sqlalchemy.exc import IntegrityError
 from app.db.database import Base, SessionLocal
 from app.models.user import User
@@ -111,11 +111,14 @@ def list_records(db, actor_id, entity, search="", offset=0, limit=25, filter_fie
         if filter_field not in columns:
             raise ValueError("Unknown filter field.")
         query = query.filter(cast(columns[filter_field], String) == str(filter_value))
-    if sort not in columns:
+    primary_key = inspect(model).primary_key
+    sort_column = columns.get(sort)
+    if sort_column is None and sort != "id":
         raise ValueError("Unknown sort field.")
-    order = columns[sort].desc() if descending else columns[sort].asc()
+    sort_column = sort_column if sort_column is not None else primary_key[0]
+    order = sort_column.desc() if descending else sort_column.asc()
     total = query.count()
-    rows = query.order_by(order, model.id).offset(max(0, int(offset))).limit(min(max(1, int(limit)), 500)).all()
+    rows = query.order_by(order, *primary_key).offset(max(0, int(offset))).limit(min(max(1, int(limit)), 500)).all()
     return total, [serialize(row) for row in rows]
 
 
