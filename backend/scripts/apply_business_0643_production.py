@@ -26,11 +26,23 @@ DIR = Path(__file__).resolve().parents[1] / "business_migrations" / "versions"
 ALTER = "ALTER TABLE merchant_campaign_widget_usage_v0727 ALTER COLUMN promotion_id DROP NOT NULL"
 
 def parsed_url(raw, database):
-    url = make_url(raw)
-    if (url.drivername not in ("postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2")
-            or url.database != database or not url.host or not url.username):
-        raise RuntimeError("Unexpected database configuration; refusing Business migration")
-    return url.set(drivername="postgresql")
+    # Normalize surrounding whitespace and URL-encoded database names, but
+    # never silently change the target database or credentials.
+    from urllib.parse import unquote
+    try:
+        url = make_url(raw.strip())
+    except Exception:
+        raise RuntimeError(f"Database URL for expected {database} could not be parsed; check Render configuration") from None
+    if url.drivername not in ("postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2"):
+        raise RuntimeError(f"Unsupported PostgreSQL driver for expected {database}")
+    if not url.host or not url.username:
+        raise RuntimeError(f"Database URL for expected {database} is missing host or username")
+    actual = unquote(url.database or "").strip()
+    if actual != database:
+        # Never log connection strings, user names, hosts, passwords or query parameters.
+        safe_name = actual if re.fullmatch(r"[a-zA-Z0-9_]{1,63}", actual) else "<missing or invalid>"
+        raise RuntimeError(f"Expected logical database {database}, configured logical database {safe_name}; refusing migration. Correct the Render database URL.")
+    return url.set(drivername="postgresql", database=database)
 
 def location(url):
     return (url.host.lower(), url.port or 5432, url.database)
