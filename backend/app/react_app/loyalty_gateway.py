@@ -29,10 +29,15 @@ def config():
     secret = os.getenv('PRUVS_BRIDGE_SECRET', '')
     if len(secret) < 32:
         raise HTTPException(503, 'Pruvs Rewards bridge is not configured.')
-    combined = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() == 'true'
+    staging = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').strip().lower() == 'true'
+    production = os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').strip().lower() == 'true'
+    app_env = os.getenv('APP_ENV', 'production').strip().lower()
+    if (staging and production) or (production and app_env != 'production'):
+        raise HTTPException(503, 'Conflicting Business platform configuration.')
+    combined = staging or production
     if combined:
         # Fixed loopback address + Render-provided port. No user-supplied URLs.
-        port = os.getenv('PORT', '').strip()
+        port = os.getenv('PORT', '10000' if production else '').strip()
         if not port.isdigit() or not (1 <= int(port) <= 65535):
             raise HTTPException(503, 'Local Business route is not configured.')
         raw = 'http://127.0.0.1:' + port + '/business'
