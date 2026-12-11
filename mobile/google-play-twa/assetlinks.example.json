@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.pruvs.core",
+      "sha256_cert_fingerprints": [
+        "REPLACE_WITH_VERIFIED_PUBLIC_SHA256_APP_SIGNING_CERTIFICATE"
+      ]
+    }
+  }
+]
