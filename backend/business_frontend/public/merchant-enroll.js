@@ -8,6 +8,7 @@ const API_HOST_BY_UI_HOST = Object.freeze({
 });
 const apiBase = location.pathname.startsWith('/business/') ? '/business' : (API_HOST_BY_UI_HOST[location.hostname] || null);
 const pendingKey = 'pruvs-business-enrollment-pending'; // v0.6.1 compatibility
+const previousKey = 'pruvs-business-enrollment-previous';
 const draftKey = 'pruvs-business-enrollment-draft-v062';
 const draftMaxAgeMs = 24 * 60 * 60 * 1000;
 let currentStep = 1;
@@ -51,6 +52,7 @@ function go(step) {
   currentStep = step;
   all('[data-step]').forEach(n => { n.hidden = Number(n.dataset.step) !== step; });
   enrollmentForm.hidden = step > 3;
+  $('#previousApplication').hidden = step !== 1 || !loadPrevious();
   $('#completed').hidden = step !== 5;
   all('[data-step-indicator]').forEach(node => {
     const number = Number(node.dataset.stepIndicator);
@@ -183,6 +185,10 @@ function savePending(next) {
   sessionStorage.setItem(pendingKey, JSON.stringify(next));
   clearDraft();
 }
+function loadPrevious() {
+  try {const value=JSON.parse(sessionStorage.getItem(previousKey)||'null');return value?.signup_id && value?.session_token ? value : null;}
+  catch {return null;}
+}
 function loadPending() {
   try {
     const result = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
@@ -196,6 +202,8 @@ function updateTimer() {
 }
 function enterCompleted() {
   $('#merchantId').textContent = pending?.merchant_id || 'Pending';
+  $('#completed h2').textContent = pending?.status === 'approved' ? 'Business approved' :
+    pending?.status === 'rejected' ? 'Review closed' : 'Email verified';
   go(5);
 }
 function enterVerify() {
@@ -283,15 +291,35 @@ $('#startOver').addEventListener('click', async () => {
   go(1);
 });
 setInterval(updateTimer, 1000);
+$('#newMerchant').addEventListener('click', () => {
+  if (!window.confirm('Start a different merchant registration? Your current application remains on file. This does not create a platform administrator.')) return;
+  try {
+    sessionStorage.setItem(previousKey, JSON.stringify(pending));
+    sessionStorage.removeItem(pendingKey);
+  } catch {notice('Browser storage is unavailable. Open this page in a new tab to start a separate registration.');return;}
+  pending = null;
+  enrollmentForm.reset();
+  clearDraft();
+  go(1);
+});
+$('#resumePrevious').addEventListener('click', () => {
+  const previous = loadPrevious();
+  if (!previous) {go(1);return;}
+  savePending(previous);
+  enterCompleted();
+});
 $('#checkStatus').addEventListener('click', async () => {
   try {
     const result = await post('/status', pending);
+    savePending({...pending, status:result.status});
+    enterCompleted();
     if (result.status === 'approved') notice('Your merchant account is approved. You can sign in.', true);
+    else if (result.status === 'rejected') notice('This application was not approved. Contact Pruvs Business support for details.');
     else notice('Your enrollment is still awaiting business review.', true);
-  } catch (error) { notice(error.message); }
+  } catch (error) {notice(error.message);}
 });
 pending = loadPending();
-if (pending?.status === 'pending_review') enterCompleted();
+if (pending && ['pending_review','approved','rejected'].includes(pending.status)) enterCompleted();
 else if (pending) enterVerify();
 else if (!restoreDraft()) go(1);
 if (!apiBase) notice('Registration is unavailable: unknown deployment hostname.');
