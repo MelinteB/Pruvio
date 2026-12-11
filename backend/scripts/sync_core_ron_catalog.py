@@ -1,10 +1,13 @@
 """Bind the approved Core RON offers after verifying live Stripe and legacy rows."""
 import json
 import os
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import psycopg
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.react_app.plan_catalog import DEFAULTS, FEATURES, PLAN_NAMES, RO_DESCRIPTIONS, RO_FEATURES
 from app.react_app.staging_stripe_catalog import verify_price
 
