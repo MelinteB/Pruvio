@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pruvs Platform Admin</title><link rel="stylesheet" href="/business-admin/assets/admin.css">
+<script src="/business-admin/assets/admin.js" defer></script></head><body>
+<header><strong>Pruvs</strong><span>Platform administration</span><button id="logout" hidden>Sign out</button></header>
+<main><p id="status" role="status" aria-live="polite"></p>
+<section id="login"><h1>Administrator sign-in</h1><p>Use your verified Business account. A one-time email code is required.</p>
+<form id="credentials"><label>Email<input type="email" name="email" autocomplete="username" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label><button>Continue</button></form>
+<form id="verification" hidden><label>Verification code<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required></label><button>Verify</button></form></section>
+<section id="dashboard" hidden><h1>Platform management</h1><nav aria-label="Administration sections">
+<button data-view="users">Users</button><button data-view="reviews">Merchant approvals</button><button data-view="ai-scripts">AI scripts</button><button data-view="billing">Subscriptions</button><button data-view="audit">Audit</button>
+</nav><div id="workspace"></div></section></main></body></html>

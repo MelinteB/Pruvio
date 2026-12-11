@@ -96,9 +96,14 @@ def owner(staff=Depends(merchant_actor)):
         raise HTTPException(403, 'Only the merchant owner can manage subscription billing.')
     return staff
 
-def operator(staff=Depends(merchant_actor)):
-    if staff.role != 'platform_admin':
-        raise HTTPException(403, 'Platform administrator access required.')
+from .platform_admin_authorization import platform_staff, enabled as admin_v2_enabled
+
+
+def operator(request: Request, staff=Depends(platform_staff)):
+    if admin_v2_enabled() and request.method not in ('GET','HEAD','OPTIONS'):
+        # The new portal has the isolated Stripe test-mode write gate.
+        # Old platform billing mutations cannot bypass it.
+        raise HTTPException(403,'Use the administrator portal for catalog changes')
     return staff
 
 def billing_schema_ready(db):

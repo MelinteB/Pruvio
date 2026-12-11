@@ -88,10 +88,14 @@ class ProfileUpdate(BaseModel):
     script: str = Field(max_length=4000)
 
 
-def effective_script(db: Session, staff_id: str) -> str:
+def effective_script(db: Session, staff_id: str, language: str = 'en') -> str:
     profile = db.get(CampaignAIProfile, staff_id)
-    return (profile.script.strip() if profile and profile.script.strip()
-            else DEFAULT_CAMPAIGN_SCRIPT)
+    custom = profile.script if profile else None
+    import os
+    if os.getenv('PRUVS_BUSINESS_ADMIN_V2_ENABLED', '').lower() == 'true':
+        from .platform_admin_store import resolve_script
+        return resolve_script(db, language, custom, DEFAULT_CAMPAIGN_SCRIPT)
+    return custom.strip() if custom and custom.strip() else DEFAULT_CAMPAIGN_SCRIPT
 
 
 def recent_copy_edits(db: Session, staff_id: str, limit: int = 5) -> list[dict]:
