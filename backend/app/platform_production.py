@@ -47,15 +47,19 @@ async def lifespan(platform):
         if connection.scalar(text("SELECT current_database()")) != "pruvs_business":
             raise RuntimeError("Unexpected production Business database")
         inspector = inspect(connection)
+        missing = []
         for name, table in BusinessBase.metadata.tables.items():
             if not inspector.has_table(name, schema="public"):
-                raise RuntimeError("Production Business migration missing table: " + name)
+                missing.append(name + " (table)")
+                continue
             actual = {column["name"] for column in inspector.get_columns(name, schema="public")}
-            if not set(table.columns.keys()).issubset(actual):
-                raise RuntimeError("Production Business migration missing columns: " + name)
+            missing.extend(name + "." + column for column in sorted(set(table.columns.keys()) - actual))
+        if missing:
+            raise RuntimeError("Production Business migration missing schema: " + ", ".join(missing))
     async with core_app.router.lifespan_context(core_app):
         yield
 
 app = FastAPI(title="Pruvs Platform", lifespan=lifespan)
 app.mount("/business", business_app, name="pruvs-business")
 app.mount("/", core_app, name="pruvs-core")
+
