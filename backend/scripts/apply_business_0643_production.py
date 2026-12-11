@@ -68,6 +68,41 @@ def nullable(conn):
     row = conn.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_campaign_widget_usage_v0727' AND column_name='promotion_id'").fetchone()
     return row == ("YES",)
 
+def verify_existing_b13(conn, table):
+    """Repair the two independent b13 tables only when existing columns match."""
+    expected = {
+        "merchant_signup_rates": {
+            "bucket_hash": ("character varying", 64, "NO"),
+            "window_started_at": ("timestamp without time zone", None, "NO"),
+            "attempts": ("integer", None, "NO"),
+        },
+        "merchant_staff_actions_v1": {
+            "id": ("character varying", 36, "NO"),
+            "merchant_id": ("character varying", 36, "NO"),
+            "actor_id": ("character varying", 36, "NO"),
+            "target_id": ("character varying", 36, "NO"),
+            "action": ("character varying", 32, "NO"),
+            "before_role": ("character varying", 20, "YES"),
+            "after_role": ("character varying", 20, "YES"),
+            "before_active": ("boolean", None, "YES"),
+            "after_active": ("boolean", None, "YES"),
+            "created_at": ("timestamp with time zone", None, "NO"),
+        },
+    }[table]
+    columns = conn.execute(
+        "SELECT column_name, data_type, character_maximum_length, is_nullable "
+        "FROM information_schema.columns WHERE table_schema='public' AND table_name=%s",
+        (table,),
+    ).fetchall()
+    found = {name: (kind, length, nullable) for name, kind, length, nullable in columns}
+    primary = conn.execute(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conrelid=to_regclass(%s) AND contype='p'",
+        ("public." + table,),
+    ).fetchall()
+    if any(found.get(name) != definition for name, definition in expected.items()) or primary != [("PRIMARY KEY (" + ("bucket_hash" if table == "merchant_signup_rates" else "id") + ")",)]:
+        raise RuntimeError("Existing Business b13 table structure requires review: " + table)
+
 def identity(conn):
     return conn.execute("SELECT current_database(), current_user, inet_server_addr()::text, inet_server_port()").fetchone()
 
@@ -99,7 +134,11 @@ def run():
                         raise RuntimeError("Business b21 marker exists but nullable column does not match")
                     continue
                 if any(present):
-                    raise RuntimeError("Partially installed migration requires review: " + filename)
+                    if filename != "b13a0623_merchant_accounts.sql":
+                        raise RuntimeError("Partially installed migration requires review: " + filename)
+                    for table, installed in zip(tables, present):
+                        if installed:
+                            verify_existing_b13(conn, table)
                 for statement in statements(DIR / filename):
                     conn.execute(statement)
                 if not all(exists(conn, table) for table in tables):
@@ -120,3 +159,4 @@ def run():
 
 if __name__ == "__main__":
     run()
+
