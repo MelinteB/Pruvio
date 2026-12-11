@@ -56,7 +56,8 @@ def run():
                             'features_json FROM pruvs_plan_catalog ORDER BY key FOR UPDATE').fetchall()
         if len(rows) != 3 or {row[0] for row in rows} != set(LEGACY):
             raise RuntimeError('Core catalog changed; review its current plans')
-        if all(row[2] == 'ron' and row[7] == offers.get(row[0], (None, None))[0] for row in rows):
+        if all(isinstance(json.loads(row[9] or '[]'), dict)
+               and json.loads(row[9] or '[]').get('ron_catalog_20261207') for row in rows):
             return
         for row in rows:
             plan, amount, currency, interval, count, scans, reports, price, product, features = row
