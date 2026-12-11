@@ -26,7 +26,8 @@ from .merchant_enrollment import MerchantSignup
 from .platform_admin_policy import PolicyDenied
 from .platform_admin_sessions import start_challenge, finish_challenge, read_session
 from .platform_admin_store import (authorize, grant_platform_role, revoke_platform_role,
-    create_script_revision, publish_script_revision)
+    create_script_revision, publish_script_revision, _lock, _audit, current_grant, _active_admin_ids)
+from .platform_admin_policy import require_admin_retained
 from .campaign_ai_profiles_v0727 import DEFAULT_CAMPAIGN_SCRIPT
 
 router = APIRouter(prefix='/business-admin', tags=['Platform administrator'])
@@ -46,7 +47,9 @@ def key():
 
 
 def bootstrap():
-    return dict(bootstrap_email=os.getenv('PRUVS_PROD_ADMIN_EMAIL', ''),
+    stage = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() == 'true'
+    email_var = 'PRUVS_STAGING_ADMIN_EMAIL' if stage else 'PRUVS_PROD_ADMIN_EMAIL'
+    return dict(bootstrap_email=os.getenv(email_var, ''),
                 bootstrap_enabled=os.getenv('PRUVS_ADMIN_V2_BOOTSTRAP_ENABLED', '').lower() == 'true')
 
 
@@ -69,8 +72,9 @@ def send_code(email, code, challenge):
         raise HTTPException(503, 'Administrator verification email unavailable') from None
 
 
-def current_admin(request: Request, db: Session = Depends(get_db)):
+def current_admin(request: Request, response: Response, db: Session = Depends(get_db)):
     enabled()
+    response.headers['Cache-Control'] = 'no-store'
     token = request.headers.get('authorization','')
     if not token.startswith('Bearer '):
         raise HTTPException(401, 'Administrator sign-in required')
@@ -194,6 +198,79 @@ def revoke(staff_id: str, body: RoleChange, actor=Depends(current_admin), db: Se
     return {'changed':policy_call(db,revoke_platform_role,actor,staff_id)}
 
 
+@router.post('/api/users/{staff_id}/suspend')
+def suspend(staff_id: str, body: RoleChange, actor=Depends(current_admin), db: Session=Depends(get_db)):
+    if body.confirm != staff_id:
+        raise HTTPException(422,'Confirm the account ID')
+    try:
+        _lock(db)
+        authorize(db,actor,privileged=True)
+        member=db.scalar(select(Staff).where(Staff.id==staff_id).with_for_update())
+        if member is None:
+            raise HTTPException(404,'Account not found')
+        if not member.active:
+            return {'changed':False}
+        if member.role=='platform_admin':
+            raise HTTPException(409,'Legacy platform admin transition requires review')
+        require_admin_retained(_active_admin_ids(db),staff_id)
+        if member.role=='owner':
+            owners=db.scalars(select(Staff).where(Staff.merchant_id==member.merchant_id,
+                        Staff.role=='owner',Staff.active.is_(True)).with_for_update()).all()
+            if len(owners)<=1:
+                raise HTTPException(409,'Cannot suspend the final active merchant owner')
+        # Preserve role and merchant records; invalidate all existing sessions.
+        from .security import hasher
+        member.active=False
+        member.password_hash=hasher.hash(secrets.token_urlsafe(48))
+        g=current_grant(db,staff_id)
+        if g and not g.revoked:
+            db.execute(text('UPDATE platform_admin_grants SET revoked_at=CURRENT_TIMESTAMP,'
+                            'auth_version=auth_version+1 WHERE staff_id=:id'),{'id':staff_id})
+        _audit(db,actor.staff_id,'account_suspended',staff_id)
+        db.commit()
+        return {'changed':True}
+    except PolicyDenied as exc:
+        db.rollback()
+        raise HTTPException(403,str(exc)) from None
+
+
+@router.post('/api/users/{staff_id}/reactivate')
+def reactivate(staff_id: str, body: RoleChange, actor=Depends(current_admin), db: Session=Depends(get_db)):
+    """Reactivation requires an email-delivered setup link; it never restores an admin grant."""
+    if body.confirm != staff_id:
+        raise HTTPException(422,'Confirm the account ID')
+    try:
+        _lock(db)
+        authorize(db,actor,privileged=True)
+        member=db.scalar(select(Staff).where(Staff.id==staff_id).with_for_update())
+        if member is None:
+            raise HTTPException(404,'Account not found')
+        if member.active:
+            return {'changed':False}
+        from .models import Merchant
+        merchant=db.get(Merchant,member.merchant_id)
+        if member.role not in ('owner','manager','staff') or not merchant or merchant.status!='active':
+            raise HTTPException(409,'Account requires merchant approval or legacy review')
+        # Only accounts suspended via this portal qualify. Do not reactivate
+        # rejected applications or never-accepted merchant invitations.
+        last=db.execute(text("SELECT action FROM platform_admin_audit WHERE target_id=:id "
+                        "AND action IN ('account_suspended','account_reactivation_sent') "
+                        "ORDER BY created_at DESC LIMIT 1"),{'id':staff_id}).scalar_one_or_none()
+        if last not in ('account_suspended','account_reactivation_sent'):
+            raise HTTPException(409,'Use the original merchant enrollment or team invitation flow')
+        from .password_recovery import _enabled, _send_reset
+        from .merchant_enrollment import enforce_limit
+        _enabled(db)
+        enforce_limit(db,'admin-reactivate:'+staff_id,max_attempts=3)
+        _send_reset(member,invite=True)
+        _audit(db,actor.staff_id,'account_reactivation_sent',staff_id)
+        db.commit()
+        return {'changed':True,'email_sent':True,'active':False}
+    except PolicyDenied as exc:
+        db.rollback()
+        raise HTTPException(403,str(exc)) from None
+
+
 @router.get('/api/ai-scripts')
 def scripts(actor=Depends(current_admin), db: Session=Depends(get_db)):
     rows=db.execute(text('SELECT v.id,v.language,v.script,v.created_at,'
@@ -227,6 +304,43 @@ def billing(actor=Depends(current_admin), db: Session=Depends(get_db)):
     return {'core': {'mode':'live' if live_mode() else 'test','plans':core_plans},
             'business':{'mode':'test' if sandbox() else 'unavailable','plans':catalog(db)},
             'read_only':True}
+
+
+@router.get('/api/billing/subscribers')
+def subscribers(actor=Depends(current_admin), db: Session=Depends(get_db)):
+    from app.db.database import SessionLocal
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from .billing_models import BusinessBillingAccount
+    from .billing import billing_schema_ready
+    with SessionLocal() as core:
+        rows=core.query(PruvsStripeAccount).filter(PruvsStripeAccount.subscription_id.is_not(None)).order_by(
+            PruvsStripeAccount.updated_at.desc()).limit(100).all()
+        core_rows=[{'user_id':x.user_id,'plan':x.plan,'status':x.status,
+                    'period_end':x.current_period_end,'cancel_at_period_end':x.cancel_at_period_end} for x in rows]
+    business_rows=[]
+    ready=billing_schema_ready(db)
+    if ready:
+        rows=db.scalars(select(BusinessBillingAccount).where(BusinessBillingAccount.subscription_id.is_not(None)).
+              order_by(BusinessBillingAccount.updated_at.desc()).limit(100)).all()
+        business_rows=[{'merchant_id':x.merchant_id,'plan':x.plan,'status':x.status,
+                         'period_end':x.paid_through,'cancel_at_period_end':x.cancel_at_period_end} for x in rows]
+    return {'core':core_rows,'business':business_rows,'business_schema_ready':ready,'limit_per_app':100}
+
+
+@router.get('/api/billing/events')
+def billing_events(actor=Depends(current_admin), db: Session=Depends(get_db)):
+    from app.db.database import SessionLocal
+    from app.models.pruvs_billing import PruvsStripeEvent
+    from .billing_models import BusinessBillingEvent
+    from .billing import billing_schema_ready
+    with SessionLocal() as core:
+        rows=core.query(PruvsStripeEvent).order_by(PruvsStripeEvent.processed_at.desc()).limit(100).all()
+        core_rows=[{'event_id':x.event_id,'type':x.event_type,'processed_at':x.processed_at} for x in rows]
+    business_rows=[]
+    if billing_schema_ready(db):
+        rows=db.scalars(select(BusinessBillingEvent).order_by(BusinessBillingEvent.processed_at.desc()).limit(100)).all()
+        business_rows=[{'event_id':x.event_id,'type':x.event_type,'processed_at':x.processed_at} for x in rows]
+    return {'core':core_rows,'business':business_rows,'limit_per_app':100}
 
 
 @router.get('/api/audit')

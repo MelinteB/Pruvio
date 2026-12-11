@@ -132,6 +132,13 @@ def update_staff(staff_id: str, data: StaffUpdate,
     _audit_ready(db)
     if data.confirm != staff_id:
         raise HTTPException(422, "Confirm the team member ID to continue")
+    import os
+    if os.getenv('PRUVS_BUSINESS_ADMIN_V2_ENABLED','').lower()=='true':
+        from .platform_admin_store import _lock, current_grant
+        _lock(db)
+        g=current_grant(db,staff_id)
+        if data.active is False and g and not g.revoked:
+            raise HTTPException(409,'Platform administrator access must be revoked in the platform portal before suspension')
     target = db.scalar(select(Staff).where(
         Staff.id == staff_id, Staff.merchant_id == actor.merchant_id).with_for_update())
     if not target:
