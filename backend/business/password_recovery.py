@@ -184,7 +184,11 @@ def confirm(payload: RecoveryConfirm, db: Session = Depends(get_db)):
             from .subscription_entitlements import require_capacity
             require_capacity(db,staff.merchant_id,'staff')
             staff.active = True
-    return {"ok": True, "message": "Password updated. Sign in again."}
+    merchant = db.get(Merchant, staff.merchant_id)
+    login_available = bool(staff.active and merchant and merchant.status == "active")
+    return {"ok": True, "login_available": login_available,
+            "message": "Password updated. Sign in again." if login_available
+                       else "Password updated. Your merchant account is awaiting approval."}
 
 
 @router.post("/change")
