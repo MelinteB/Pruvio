@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install 'SQLAlchemy>=2,<3' 'PyJWT>=2,<3' pytest
-      - run: PYTHONPATH=. python -m pytest -q tests/test_issue81_admin_foundation.py tests/test_issue81_admin_store.py tests/test_issue81_admin_sessions.py
+      - run: pip install -r business-requirements.txt
+      - run: PYTHONPATH=. python -m pytest -q tests/test_issue81_admin_foundation.py tests/test_issue81_admin_store.py tests/test_issue81_admin_sessions.py tests/test_issue81_admin_http.py tests/test_combined_platform_routes.py tests/test_production_business_admin_bootstrap.py
       - run: python -m py_compile business/platform_admin_portal.py business/platform_admin_sessions.py scripts/apply_issue81_admin.py app/platform_combined.py app/platform_production.py
       - run: node --check business/platform_admin_ui/admin.js

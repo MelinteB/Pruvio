@@ -161,11 +161,12 @@ def me(actor=Depends(current_admin)):
 @router.get('/api/users')
 def users(q: str = '', actor=Depends(current_admin), db: Session = Depends(get_db)):
     q = q.strip().lower()[:100]
+    find = 'instr' if db.get_bind().dialect.name == 'sqlite' else 'strpos'
     rows = db.execute(text('SELECT s.id,s.email,s.role,s.active,m.name AS merchant_name,'
                            'g.revoked_at,g.verified_email,g.staff_id AS grant_id '
                            'FROM merchant_staff s JOIN merchants m ON m.id=s.merchant_id '
                            'LEFT JOIN platform_admin_grants g ON g.staff_id=s.id '
-                           'WHERE :q=\'\' OR strpos(lower(s.email),:q)>0 OR strpos(lower(m.name),:q)>0 '
+                           f'WHERE :q=\'\' OR {find}(lower(s.email),:q)>0 OR {find}(lower(m.name),:q)>0 '
                            'ORDER BY lower(s.email),s.id LIMIT 200'), {'q':q}).mappings().all()
     return [{'id':r['id'],'email':r['email'],'merchant':r['merchant_name'],
              'merchant_role':r['role'],'active':bool(r['active']),
