@@ -38,8 +38,8 @@ export default function PromotionsPreview(){
     };
   },[]);
   if(state==='unavailable')return <section className="pruvs-promos" role="status">
-    <p>Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.</p>
-    <button type="button" onClick={refresh}>Retry campaigns</button>
+    <p>{t("Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.")}</p>
+    <button type="button" onClick={refresh}>{t("Retry campaigns")}</button>
   </section>;
   if(state==='loading'||!items.length)return null;
   return <section className="pruvs-promos" aria-label={t('Featured campaigns')}>
@@ -50,10 +50,10 @@ export default function PromotionsPreview(){
       renderCampaign={p=><article className="pruvs-promo">
       {hasCampaignCreative(p)?
         <CampaignCreative promotion={p}/>:
-        <><small className="pruvs-promo-tag">LOCAL REWARDS · {p.merchant_name}</small><h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p></>}
+        <><small className="pruvs-promo-tag">{t("LOCAL REWARDS ·")} {p.merchant_name}</small><h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p></>}
       <div className="pruvs-promo-meta"><Gift size={16}/>{t('{count} qualifying receipts · Minimum {minimum} → {reward} reward').replace('{count}',p.stamps_required).replace('{minimum}',(p.min_purchase_minor/100).toFixed(2)+' '+p.currency).replace('{reward}',(p.reward_minor/100).toFixed(2)+' '+p.currency)}</div>
       <OfferLocation promotion={p} compact/>
-      <Link to={'/rewards?program='+encodeURIComponent(p.program_id)}>See loyalty program</Link>
+      <Link to={'/rewards?program='+encodeURIComponent(p.program_id)}>{t("See loyalty program")}</Link>
     </article>}/></div>
   </section>;
 }

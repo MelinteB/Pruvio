@@ -77,6 +77,8 @@ def register(body:dict,request:Request,db=Depends(get_db)):
         phone_country=body.get('phone_country','RO'),
         accepted_terms=body.get('accepted_terms') is True,accepted_privacy=body.get('accepted_privacy') is True,
         marketing_opt_in=body.get('marketing_opt_in') is True)
+    if body.get('preferred_language') in ('ro', 'en'):
+        result['user'].preferred_language = body['preferred_language']
     result['user'].notifications_opt_in=notifications_opt_in
     db.commit()
     return {'challenge_id':result['challenge_id'],'delivery':result['email_delivery'],'email':result['user'].email}
@@ -135,6 +137,8 @@ def passkey_signup_start(body:dict,request:Request,response:Response,db=Depends(
         phone_country=body.get('phone_country','RO'),accepted_terms=body.get('accepted_terms') is True,
         accepted_privacy=body.get('accepted_privacy') is True,marketing_opt_in=body.get('marketing_opt_in') is True)
     if user.password_hash:raise HTTPException(409,'Finish your existing email registration first.')
+    if body.get('preferred_language') in ('ro', 'en'):
+        user.preferred_language = body['preferred_language']
     user.notifications_opt_in=body.get('notifications_opt_in') is True
     db.commit()
     binding=secrets.token_urlsafe(32)
@@ -242,7 +246,7 @@ def update_account(body:dict,identity=Depends(current),db=Depends(get_db)):
     if 'name' in body:accounts.update_profile_name(db,u,str(body['name'])[:255])
     if 'username' in body:update_username(db,u,str(body['username'])[:80])
     if 'preferred_language' in body:
-        accounts.update_preferences(db,u,preferred_language=body['preferred_language'],notifications_opt_in=body.get('notifications_opt_in') is True,marketing_opt_in=body.get('marketing_opt_in') is True)
+        accounts.update_preferences(db,u,preferred_language=body['preferred_language'],notifications_opt_in=body.get('notifications_opt_in', u.notifications_opt_in) is True,marketing_opt_in=body.get('marketing_opt_in', u.marketing_opt_in) is True)
     return profile(u)
 
 @router.put('/account/payment')

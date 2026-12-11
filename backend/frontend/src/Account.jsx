@@ -56,7 +56,7 @@ export default function Account() {
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false);
   const keys = useLoad(() => request('/account/passkeys'), []);
-  const googleProviders = useLoad(() => request('/auth/social/providers'), []);
+  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const linkedSocial = useLoad(() => request('/auth/social/accounts'), []);
   async function run(fn, msg = t("Saved."), scope = '') {
     setBusy(true);
@@ -163,13 +163,11 @@ export default function Account() {
             });
             await keys.reload();
           }, t("Passkey added."), 'security')}><Fingerprint size={17} /> {t("Add passkey")}</button></Panel>}
-  <Panel title="Google account sign-in">
-    {linkedSocial.data?.accounts?.some(account => account.provider === 'google')
-      ? <p className="muted">Your Google account is connected. You can sign in to Pruvs using Google.</p>
-      : googleProviders.data?.providers?.some(provider => provider.id === 'google' && provider.enabled === true)
-        ? <><p className="muted">Connect Google explicitly to your current Pruvs account. Matching email addresses alone never link accounts.</p>
-           <a className="secondary" href="/api/v1/auth/social/google/start?mode=link">Connect Google</a></>
-        : <p className="muted">Google sign-in is not configured yet. Email and passkey login remain available.</p>}
+  <Panel title={t('Connected social identities')} id="account-social">
+    {socialProviders.data?.providers?.filter(method => method.enabled && !linkedSocial.data?.accounts?.some(account => account.provider === method.id)).map(method =>
+      <a key={method.id} className="secondary" href={'/api/v1/auth/social/'+encodeURIComponent(method.id)+'/start?mode=link'}>
+        {t('Connect')} {({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok'})[method.id]}
+      </a>)}
   </Panel>
  </AccountSection>
 <AccountSection id="account-privacy" title={t("Privacy & account deletion")} description={t("Control your personal data")}><Panel title={t("Download your account activity")}>

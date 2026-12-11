@@ -54,7 +54,7 @@ export function Message({
   if(error&&dismissed)return null;
   return <div role={error ? 'alert' : 'status'} aria-live={error?'assertive':'polite'} className={'message ' + (error ? 'error message-viewport' : 'success')}>
     {error ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}<span>{children || (error?userFriendlyError(error):'')}</span>
-    {error&&<button type="button" className="message-dismiss" aria-label="Dismiss error" onClick={()=>setDismissed(true)}><X size={17}/></button>}
+    {error&&<button type="button" className="message-dismiss" aria-label={t("Dismiss error")} onClick={()=>setDismissed(true)}><X size={17}/></button>}
   </div>;
 }
 export function Spinner() {

@@ -190,3 +190,8 @@
 @media(prefers-reduced-motion:reduce){
   .core-v7161-menu-sheet,.core-v7161-menu-backdrop{animation:none!important;transition:none!important}
 }
+
+.topbar .core-language-switch{display:inline-flex;align-items:center;gap:0;flex-shrink:0;border:1px solid #b9c9c2;border-radius:20px;padding:2px}
+.topbar .core-language-switch button{min-width:28px;min-height:28px;padding:2px 4px;border:0;border-radius:16px;background:transparent;color:#36564b;font-family:inherit;font-size:11px;font-weight:600}
+.topbar .core-language-switch button[aria-pressed=true]{background:#e2efe9;color:#164e3c}
+.topbar .core-language-switch button:focus-visible{outline:2px solid #176348;outline-offset:1px}

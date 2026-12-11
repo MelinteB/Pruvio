@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React,{useState} from 'react';
 import {MapPin,Star,Navigation,ExternalLink,ChevronDown} from 'lucide-react';
 import {request} from './api';
@@ -36,24 +37,24 @@ export default function OfferLocation({promotion:p,compact=false}){
   return <div className={'pruvs-offer-location'+(compact?' compact':'')}>
     <div className="pruvs-offer-location-primary">
       <div><MapPin size={16}/><span>{p.store_name||p.merchant_name||'Merchant location'}</span></div>
-      <a href={links.google} target="_blank" rel="noopener noreferrer"><Navigation size={15}/> Directions <ExternalLink size={13}/></a>
+      <a href={links.google} target="_blank" rel="noopener noreferrer"><Navigation size={15}/> {t("Directions")} <ExternalLink size={13}/></a>
     </div>
     <div className="pruvs-offer-location-other">
-      <a href={links.apple} target="_blank" rel="noopener noreferrer">Apple Maps</a>
-      {links.waze&&<a href={links.waze} target="_blank" rel="noopener noreferrer">Waze</a>}
+      <a href={links.apple} target="_blank" rel="noopener noreferrer">{t("Apple Maps")}</a>
+      {links.waze&&<a href={links.waze} target="_blank" rel="noopener noreferrer">{t("Waze")}</a>}
       {p.google_place_id&&<button type="button" disabled={loading} aria-expanded={Boolean(details)} onClick={showReviews}><Star size={14}/>{details?'Hide Google reviews':loading?'Loading reviews…':'Google reviews'}<ChevronDown size={14}/></button>}
     </div>
     {error&&<small role="status" className="pruvs-offer-location-error">{error}</small>}
     {details&&<div className="pruvs-offer-location-reviews">
       <div className="pruvs-offer-location-rating"><Star size={17} fill="currentColor"/>
         <b>{details.rating!=null?Number(details.rating).toFixed(1):'Not rated'}</b>
-        <small>{details.user_rating_count||0} Google reviews</small>
-        <a href={links.google} target="_blank" rel="noopener noreferrer">Google Maps</a></div>
+        <small>{details.user_rating_count||0} {t("Google reviews")}</small>
+        <a href={links.google} target="_blank" rel="noopener noreferrer">{t("Google Maps")}</a></div>
       {details.reviews?.slice(0,2).map((review,i)=><blockquote key={i}>
         <span>{review.author_url?<a href={review.author_url} target="_blank" rel="noopener noreferrer">{review.author_name||'Google reviewer'}</a>:review.author_name||'Google reviewer'} · {review.rating} ★</span>
         <p>{review.text}</p>
       </blockquote>)}
-      <small>Google Maps reviews are displayed live with author attribution; no reviews are stored by Pruvs.</small>
+      <small>{t("Google Maps reviews are displayed live with author attribution; no reviews are stored by Pruvs.")}</small>
     </div>}
   </div>;
 }

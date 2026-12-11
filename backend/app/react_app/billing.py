@@ -29,6 +29,14 @@ router = APIRouter(prefix='/api/v1/commerce/billing', tags=['Stripe subscription
 webhook_router = APIRouter(prefix='/api/v1/stripe', tags=['Stripe webhooks'])
 
 
+def webhook_secret():
+    return os.getenv('CORE_STRIPE_WEBHOOK_SECRET') or os.getenv('STRIPE_WEBHOOK_SECRET', '')
+
+
+def live_mode():
+    return os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower() == 'live'
+
+
 def enabled():
     return os.getenv('PRUVS_STRIPE_ENABLED', 'false').lower() == 'true'
 
@@ -39,7 +47,7 @@ def stripe_sdk(require_enabled=True, timeout=None):
     except ImportError:
         raise HTTPException(503, 'Stripe SDK is unavailable. Install Python stripe dependency.')
     secret = os.getenv('STRIPE_SECRET_KEY', '')
-    if (require_enabled and not enabled()) or not secret or not os.getenv('STRIPE_WEBHOOK_SECRET','').startswith('whsec_'):
+    if (require_enabled and not enabled()) or not secret or not webhook_secret().startswith('whsec_'):
         raise HTTPException(503, 'Subscription payments are not configured.')
     mode = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower()
     if mode not in ('test', 'live'):
@@ -113,7 +121,7 @@ def billing_snapshot(db, uid):
     return {
         'current_price_id': row.price_id if row else None,
         'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade,
-        'payment_available': enabled() and stage_catalog_ready('core') and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(os.getenv('STRIPE_WEBHOOK_SECRET')),
+        'payment_available': enabled() and stage_catalog_ready('core') and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(webhook_secret()),
         'mode': os.getenv('PRUVS_STRIPE_MODE', 'test'),
         'status': row.status if row else 'none',
         'plan': row.plan if row else None,
@@ -176,8 +184,9 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
 
 @router.post('/change-plan')
 def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
-    # This release enables plan changes only on the isolated sandbox.
-    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()!='true' or not stage_catalog_ready('core'):
+    staging = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() == 'true'
+    production = os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').lower() == 'true'
+    if (staging, production, live_mode()) not in ((True, False, False), (False, True, True)) or not stage_catalog_ready('core'):
         raise HTTPException(503,'Subscription change setup is pending.')
     stripe=stripe_sdk()
     key=str(body.get('plan','')).strip().lower()
@@ -192,10 +201,10 @@ def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409,'This is already your current plan.')
     from app.react_app.staging_stripe_catalog import verify_price
     try:
-        product_id=verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],offer['interval'],offer['interval_count'],offer['currency'])
+        product_id=verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],offer['interval'],offer['interval_count'],offer['currency'],live=live_mode())
         sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
         items=read(read(sub,'items'),'data',[]) or []
-        if (identifier(read(sub,'customer'))!=row.customer_id or read(sub,'status')!='active'
+        if (read(sub,'livemode') is not live_mode() or identifier(read(sub,'customer'))!=row.customer_id or read(sub,'status')!='active'
             or read(sub,'cancel_at_period_end') or read(sub,'pending_update') or read(sub,'schedule')
             or len(items)!=1 or read(items[0],'quantity',1)!=1
             or identifier(read(items[0],'price'))!=row.price_id):
@@ -245,7 +254,7 @@ def cancel_scheduled_downgrade(identity=Depends(current),db=Depends(get_db)):
     row=subscribed(identity,db)
     try:
         sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
-        if identifier(read(sub,'customer'))!=row.customer_id or identifier(sub)!=row.subscription_id or read(sub,'livemode') is not False:
+        if identifier(read(sub,'customer'))!=row.customer_id or identifier(sub)!=row.subscription_id or read(sub,'livemode') is not live_mode():
             raise HTTPException(409,'Subscription ownership could not be verified.')
         return cancel_downgrade(stripe,sub,'core')
     except HTTPException:raise
@@ -297,7 +306,7 @@ def portal(body:dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'There is no billing customer on this account.')
     try:
         params = {'customer': row.customer_id, 'locale':'ro' if body.get('language')=='ro' else 'en', 'return_url': base_url()+'/account#membership'}
-        config = os.getenv('STRIPE_PORTAL_CONFIG_ID', '').strip()
+        config = (os.getenv('CORE_STRIPE_PORTAL_CONFIG_ID') or os.getenv('STRIPE_PORTAL_CONFIG_ID', '')).strip()
         if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
             config=core_portal_id() or resolve_core_portal(stripe)
         if config:
@@ -332,7 +341,7 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
     result = {
         'mode': mode, 'payments_enabled': enabled(),
         'api_key_present': bool(os.getenv('STRIPE_SECRET_KEY')),
-        'webhook_secret_present': os.getenv('STRIPE_WEBHOOK_SECRET', '').startswith('whsec_'),
+        'webhook_secret_present': webhook_secret().startswith('whsec_'),
         'api_connected': False, 'mode_verified': False,
         'email_sender_configured': bool(os.getenv('RESEND_API_KEY') and os.getenv('PRUVS_INVOICE_FROM_EMAIL')),
         'owner_copy_configured': bool(os.getenv('STRIPE_OWNER_EMAIL', '').strip()),
@@ -692,7 +701,7 @@ def _sync_paid(db, subscription, stripe, invoice=None):
             verified=stripe.v1.prices.retrieve(paid_price_id,{'expand':['product']})
             meta=read(read(verified,'product'),'metadata',{})
             plan=read(meta,'pruvs_plan')
-            if (read(verified,'livemode') is not False or read(meta,'pruvs_app')!='core'
+            if (read(verified,'livemode') is not live_mode() or read(meta,'pruvs_app')!='core'
                 or plan not in ('plus','business') or read(verified,'currency')!=read(invoice,'currency')):
                 return None
     row = previous or stripe_account(db,uid)
@@ -896,7 +905,7 @@ async def webhook(request: Request, db=Depends(get_db)):
     try:
         event = stripe.Webhook.construct_event(
             body, request.headers.get('stripe-signature',''),
-            os.environ['STRIPE_WEBHOOK_SECRET'])
+            webhook_secret())
     except (ValueError, stripe.error.SignatureVerificationError):
         raise HTTPException(400,'Invalid Stripe webhook signature.')
     expected_live = os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower() == 'live'

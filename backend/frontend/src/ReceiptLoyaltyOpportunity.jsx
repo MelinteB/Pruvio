@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React,{useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {CheckCircle2,Gift,ReceiptText,ShieldCheck} from 'lucide-react';
@@ -59,18 +60,18 @@ export default function ReceiptLoyaltyOpportunity({
   const matching=state.matching||[];
   const permitted=state.status?.customer_codes_v12_enabled===true && !state.claimReadFailed;
 
-  return <section className="pruvs-scan-loyalty" aria-label="Earn a stamp from this scanned receipt">
+  return <section className="pruvs-scan-loyalty" aria-label={t("Earn a stamp from this scanned receipt")}>
     <div className="pruvs-scan-loyalty-icon"><Gift size={21} aria-hidden="true"/></div>
     <div className="pruvs-scan-loyalty-main">
       <small className="pruvs-scan-loyalty-eyebrow">{afterScan?'SCAN COMPLETE · NEXT STEP':'LOYALTY REWARDS · OPTIONAL'}</small>
       <h2>{afterScan?'Receipt scanned — earn a stamp':'Earn a stamp from this receipt'}</h2>
-      {state.loading?<p role="status">Checking your joined merchant programs…</p>
+      {state.loading?<p role="status">{t("Checking your joined merchant programs…")}</p>
         :state.error?<p role="alert">{state.error}</p>
-        :state.disabled?<p>Loyalty verification isn't enabled yet. Your receipt remains saved.</p>
-        :!canStart?<p>Finish reviewing this receipt and confirm a valid RON total before requesting loyalty stamps.</p>
+        :state.disabled?<p>{t("Loyalty verification isn't enabled yet. Your receipt remains saved.")}</p>
+        :!canStart?<p>{t("Finish reviewing this receipt and confirm a valid RON total before requesting loyalty stamps.")}</p>
         :matching.length>0?<div className="pruvs-scan-loyalty-ready">
-          <p><CheckCircle2 size={17} aria-hidden="true"/> Suggested from the scanned merchant name: <strong>{matching[0].merchant_name}</strong></p>
-          <small>Demo suggestion only. Your saved scan is attached securely after consent, and the merchant must confirm the purchase before any stamp is credited.</small>
+          <p><CheckCircle2 size={17} aria-hidden="true"/> {t("Suggested from the scanned merchant name:")} <strong>{matching[0].merchant_name}</strong></p>
+          <small>{t("Demo suggestion only. Your saved scan is attached securely after consent, and the merchant must confirm the purchase before any stamp is credited.")}</small>
           {permitted?<CustomerReceiptCode
             caseId={caseId} userId={userId} storageMode={receipt.storage_mode}
             programs={matching} existingClaim={state.existingClaim}
@@ -81,10 +82,10 @@ export default function ReceiptLoyaltyOpportunity({
               :'Receipt verification is not active for this account or merchant yet.'}
           </p>}
         </div>
-        :<p>We couldn't match <strong>{receipt?.merchant_name||'this merchant'}</strong> to a joined and approved loyalty program. For this demo, the loyalty program must include the scanned merchant's name.</p>}
+        :<p>{t("We couldn't match")} <strong>{receipt?.merchant_name||'this merchant'}</strong> {t("to a joined and approved loyalty program. For this demo, the loyalty program must include the scanned merchant's name.")}</p>}
       <div className="pruvs-scan-loyalty-footer">
-        <Link to="/rewards?tab=offers">Discover loyalty programs</Link>
-        <span><ShieldCheck size={15} aria-hidden="true"/> Merchant verification required</span>
+        <Link to="/rewards?tab=offers">{t("Discover loyalty programs")}</Link>
+        <span><ShieldCheck size={15} aria-hidden="true"/> {t("Merchant verification required")}</span>
       </div>
     </div>
   </section>;
