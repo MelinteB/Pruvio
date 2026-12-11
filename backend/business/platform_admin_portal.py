@@ -304,7 +304,7 @@ def billing(actor=Depends(current_admin), db: Session=Depends(get_db)):
         core_plans=plan_catalog(core)
     return {'core': {'mode':'live' if live_mode() else 'test','plans':core_plans},
             'business':{'mode':'test' if sandbox() else 'unavailable','plans':catalog(db)},
-            'read_only':True,'test_edit_feature':os.getenv('PRUVS_ADMIN_V2_TEST_BILLING_WRITES','')=='true' and os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true' and not live_mode()}
+            'production_read_only':True,'test_edit_feature':os.getenv('PRUVS_ADMIN_V2_TEST_BILLING_WRITES','')=='true' and os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true' and not live_mode()}
 
 
 class CatalogAction(BaseModel):
@@ -346,8 +346,7 @@ def edit_catalog(application: str, plan: str, action: str, body: CatalogAction,
             require_test_write(
                 enabled=os.getenv('PRUVS_ADMIN_V2_TEST_BILLING_WRITES','')=='true',
                 stage=os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true',
-                production=os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()=='true'
-                            or os.getenv('APP_ENV','').lower()=='production',
+                production=os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()=='true',
                 mode=os.getenv('PRUVS_STRIPE_MODE','test').lower(),
                 key_is_test=os.getenv('STRIPE_SECRET_KEY','').startswith(('sk_test_','rk_test_')),
                 core_database=core.execute(text('SELECT current_database()')).scalar_one(),
@@ -367,10 +366,15 @@ def edit_catalog(application: str, plan: str, action: str, body: CatalogAction,
                 raise HTTPException(422,'RON pricing required')
             if 'version' not in config:
                 raise HTTPException(422,'Current plan version required')
-            # Persist an intent first; subsequent audit records record outcome.
-            # Cross-DB commits are intentionally not represented as atomic.
-            _audit(db,actor.staff_id,'test_billing_requested',application+':'+plan+':'+action)
-            db.commit()
+            # Keep the guard transaction open while the existing catalog
+            # service commits in its own session. Record intent and outcome in
+            # separate audit transactions; cross-database writes are not atomic.
+            from .db import SessionLocal as BusinessSession
+            def record(action_name):
+                with BusinessSession()() as log_db:
+                    _audit(log_db,actor.staff_id,action_name,application+':'+plan+':'+action)
+                    log_db.commit()
+            record('test_billing_requested')
             try:
                 if application=='core':
                     config['currency']='ron'
@@ -383,18 +387,17 @@ def edit_catalog(application: str, plan: str, action: str, body: CatalogAction,
                     else:
                         result=core_billing.attach_price(plan,config,identity=None,db=core)
                 else:
-                    if action=='save':
-                        result=business_billing.save_plan(plan,config,staff=None,db=db)
-                    elif action=='publish':
-                        result=business_billing.publish_plan(plan,config,staff=None,db=db)
-                    else:
-                        result=business_billing.attach_price(plan,config,staff=None,db=db)
+                    with BusinessSession()() as work:
+                        if action=='save':
+                            result=business_billing.save_plan(plan,config,staff=None,db=work)
+                        elif action=='publish':
+                            result=business_billing.publish_plan(plan,config,staff=None,db=work)
+                        else:
+                            result=business_billing.attach_price(plan,config,staff=None,db=work)
             except Exception:
-                db.rollback()
-                _audit(db,actor.staff_id,'test_billing_failed',application+':'+plan+':'+action)
-                db.commit()
+                record('test_billing_failed')
                 raise
-            _audit(db,actor.staff_id,'test_billing_completed',application+':'+plan+':'+action)
+            record('test_billing_completed')
             db.commit()
             return result
     except PolicyDenied as exc:
