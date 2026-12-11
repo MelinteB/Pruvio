@@ -1,6 +1,7 @@
 -- Additive foundation only. No account promotion, backfill, or price mutation.
 CREATE TABLE platform_admin_grants (
     staff_id VARCHAR(36) PRIMARY KEY REFERENCES merchant_staff(id),
+    verified_email VARCHAR(255) NOT NULL,
     email_verified_at TIMESTAMPTZ NOT NULL,
     granted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     granted_by_staff_id VARCHAR(36) REFERENCES merchant_staff(id),
