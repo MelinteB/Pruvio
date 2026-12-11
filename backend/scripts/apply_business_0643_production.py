@@ -152,6 +152,70 @@ def repair_b10_reward_claim_link(conn, app_role):
         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(
             sql.Identifier(audit), sql.Identifier(app_role)))
 
+def repair_legacy_business_schema(conn, app_role):
+    for column, length in (("media_url", 900), ("media_type", 40), ("media_alt", 160)):
+        present = conn.execute(
+            "SELECT data_type, character_maximum_length, is_nullable "
+            "FROM information_schema.columns WHERE table_schema='public' "
+            "AND table_name='loyalty_promotions' AND column_name=%s", (column,)
+        ).fetchone()
+        if present is None:
+            conn.execute(sql.SQL("ALTER TABLE public.loyalty_promotions ADD COLUMN {} VARCHAR({})").format(
+                sql.Identifier(column), sql.Literal(length)))
+        elif present != ("character varying", length, "YES"):
+            raise RuntimeError("Business promotion media column requires review: " + column)
+    ddl = {
+        "merchant_pilot_enrollment_v0612": """CREATE TABLE public.merchant_pilot_enrollment_v0612 (
+            merchant_id VARCHAR(36) PRIMARY KEY REFERENCES public.merchants(id),
+            status VARCHAR(24) NOT NULL CONSTRAINT ck_pilot_enrollment_status_v0612
+                CHECK (status IN ('requested','approved','denied','revoked')),
+            requested_by_staff_id VARCHAR(36) REFERENCES public.merchant_staff(id),
+            reviewed_by_staff_id VARCHAR(36) REFERENCES public.merchant_staff(id),
+            requested_at TIMESTAMPTZ NOT NULL,
+            reviewed_at TIMESTAMPTZ,
+            updated_at TIMESTAMPTZ NOT NULL
+        )""",
+        "merchant_pilot_audit_v0612": """CREATE TABLE public.merchant_pilot_audit_v0612 (
+            id VARCHAR(36) PRIMARY KEY,
+            merchant_id VARCHAR(36) NOT NULL REFERENCES public.merchants(id),
+            actor_staff_id VARCHAR(36) NOT NULL REFERENCES public.merchant_staff(id),
+            action VARCHAR(24) NOT NULL,
+            old_status VARCHAR(24) NOT NULL,
+            new_status VARCHAR(24) NOT NULL,
+            note TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL
+        )""",
+        "merchant_store_google_place_v0618": """CREATE TABLE public.merchant_store_google_place_v0618 (
+            store_id VARCHAR(36) PRIMARY KEY REFERENCES public.stores(id),
+            merchant_id VARCHAR(36) NOT NULL REFERENCES public.merchants(id),
+            place_id VARCHAR(255) NOT NULL,
+            linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""",
+        "loyalty_customer_claim_codes_v12": """CREATE TABLE public.loyalty_customer_claim_codes_v12 (
+            claim_id VARCHAR(36) PRIMARY KEY REFERENCES public.receipt_claims(id),
+            merchant_id VARCHAR(36) NOT NULL REFERENCES public.merchants(id),
+            code_hash VARCHAR(64) NOT NULL UNIQUE,
+            expires_at TIMESTAMPTZ NOT NULL,
+            unlocked_by_staff VARCHAR(36) REFERENCES public.merchant_staff(id),
+            unlocked_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL
+        )""",
+    }
+    for name, create in ddl.items():
+        if not exists(conn, name):
+            conn.execute(create)
+        conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(
+            sql.Identifier(name), sql.Identifier(app_role)))
+    indexes = (
+        ("ix_pilot_enrollment_status_v0612", "merchant_pilot_enrollment_v0612", "status"),
+        ("ix_pilot_audit_merchant_v0612", "merchant_pilot_audit_v0612", "merchant_id"),
+        ("ix_merchant_store_google_place_v0618_merchant", "merchant_store_google_place_v0618", "merchant_id"),
+        ("ix_loyalty_customer_claim_codes_v12_merchant_id", "loyalty_customer_claim_codes_v12", "merchant_id"),
+    )
+    for index, table, column in indexes:
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON public.{} ({})").format(
+            sql.Identifier(index), sql.Identifier(table), sql.Identifier(column)))
+
 def identity(conn):
     return conn.execute("SELECT current_database(), current_user, inet_server_addr()::text, inet_server_port()").fetchone()
 
@@ -198,6 +262,7 @@ def run():
                     for table in tables:
                         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(sql.Identifier(table), sql.Identifier(app_role)))
             repair_b10_reward_claim_link(conn, app_role)
+            repair_legacy_business_schema(conn, app_role)
             for _, tables in MIGRATIONS:
                 for table in tables:
                     for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
