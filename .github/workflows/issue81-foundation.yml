@@ -1,0 +1,27 @@
+name: Issue 81 admin foundation
+on:
+  pull_request:
+    paths:
+      - 'backend/business/**'
+      - 'backend/business_migrations/**'
+      - 'backend/tests/test_issue81_admin*'
+      - 'backend/app/platform_*.py'
+      - 'backend/scripts/apply_issue81_admin.py'
+      - '.github/workflows/issue81-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  focused-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'SQLAlchemy>=2,<3' 'PyJWT>=2,<3' pytest
+      - run: PYTHONPATH=. python -m pytest -q tests/test_issue81_admin_foundation.py tests/test_issue81_admin_store.py tests/test_issue81_admin_sessions.py
+      - run: python -m py_compile business/platform_admin_portal.py business/platform_admin_sessions.py scripts/apply_issue81_admin.py app/platform_combined.py app/platform_production.py
+      - run: node --check business/platform_admin_ui/admin.js
