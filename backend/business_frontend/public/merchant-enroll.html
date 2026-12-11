@@ -23,6 +23,7 @@
     <span data-step-indicator="4">4. Verify</span>
   </div>
   <div id="notice" class="notice" role="alert" aria-live="polite" hidden></div>
+  <p id="previousApplication" class="hint" hidden>You have an earlier merchant application on this browser. <button type="button" class="secondary" id="resumePrevious">View its status</button></p>
   <form id="enrollment" novalidate>
     <section data-step="1" class="panel">
       <div class="section-head"><h2>Business identity</h2><p>Enter your company's legal registration details.</p></div>
@@ -85,7 +86,9 @@
     <p>You will be able to configure programs, locations and offers after approval.</p>
     <p class="hint">Review reference: <code id="merchantId"></code></p>
     <button type="button" class="secondary" id="checkStatus">Check approval status</button>
+    <button type="button" class="secondary" id="newMerchant">Register a different business</button>
     <a class="primary link-button" href="./">Return to merchant login</a>
+    <p class="hint">Use a different email for another merchant. Platform administrator accounts are set up separately, not through this form.</p>
   </section>
   <footer><a href="./">Back to merchant login</a> · Merchant registration is for Romanian businesses. Test accounts must use synthetic business details in staging.</footer>
 </main>
