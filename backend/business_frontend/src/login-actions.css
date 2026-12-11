@@ -1,0 +1,6 @@
+.login-card .pruvs-login-recovery{display:block;text-align:right;font-size:.875rem;font-weight:600;color:#08765d;text-decoration:underline;text-underline-offset:3px;margin:0 0 8px}
+.login-card .pruvs-login-register{border-top:1px solid #dce8e4;margin-top:16px;padding-top:16px;text-align:center;display:grid;gap:8px}
+.login-card .pruvs-login-register p{margin:0;font-weight:600;color:#244b40}
+.login-card .pruvs-login-create{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.login-card .pruvs-login-register small{font-size:.75rem;line-height:1.5;color:#536d64}
+.login-card .pruvs-login-recovery:focus-visible,.login-card .pruvs-login-create:focus-visible{outline:3px solid #169e97;outline-offset:3px}

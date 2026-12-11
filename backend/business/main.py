@@ -103,6 +103,13 @@ def readiness():
     except Exception:
         return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.43'})
 
+@app.get('/v1/merchant/login-options', include_in_schema=False)
+def merchant_login_options(response: Response):
+    from .login_options import login_options
+    response.headers['Cache-Control'] = 'no-store'
+    return login_options()
+
+
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
     return authenticate_merchant(payload, request, db)
