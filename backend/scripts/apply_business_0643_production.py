@@ -103,11 +103,12 @@ def verify_existing_b13(conn, table):
     if any(found.get(name) != definition for name, definition in expected.items()) or primary != [("PRIMARY KEY (" + ("bucket_hash" if table == "merchant_signup_rates" else "id") + ")",)]:
         raise RuntimeError("Existing Business b13 table structure requires review: " + table)
 
-def repair_b10_reward_claim_link(conn):
-    """Complete the older b10 migration if its nullable reward link is absent."""
+def repair_b10_reward_claim_link(conn, app_role):
+    """Complete the additive b10 tables and reward link where absent."""
     table = "loyalty_rewards"
-    if not all(exists(conn, name) for name in (table, "receipt_claims", "loyalty_discount_reconciliation_v067")):
-        raise RuntimeError("Business b10 prerequisite tables require review")
+    missing = [name for name in (table, "receipt_claims", "merchants", "loyalty_programs", "merchant_staff") if not exists(conn, name)]
+    if missing:
+        raise RuntimeError("Business b10 prerequisite tables require review: " + ", ".join(missing))
     column = conn.execute(
         "SELECT data_type, character_maximum_length, is_nullable "
         "FROM information_schema.columns WHERE table_schema='public' "
@@ -124,6 +125,32 @@ def repair_b10_reward_claim_link(conn):
         "CREATE INDEX IF NOT EXISTS ix_loyalty_rewards_source_claim_id "
         "ON public.loyalty_rewards(source_claim_id)"
     )
+    audit = "loyalty_discount_reconciliation_v067"
+    if not exists(conn, audit):
+        conn.execute("""
+            CREATE TABLE public.loyalty_discount_reconciliation_v067 (
+                id VARCHAR(36) PRIMARY KEY,
+                reward_id VARCHAR(36) NOT NULL UNIQUE REFERENCES public.loyalty_rewards(id),
+                merchant_id VARCHAR(36) NOT NULL REFERENCES public.merchants(id),
+                program_id VARCHAR(36) NOT NULL REFERENCES public.loyalty_programs(id),
+                source_claim_id VARCHAR(36) REFERENCES public.receipt_claims(id),
+                consumer_id VARCHAR(100) NOT NULL,
+                staff_id VARCHAR(36) NOT NULL REFERENCES public.merchant_staff(id),
+                sale_reference VARCHAR(120) NOT NULL,
+                sale_amount_minor INTEGER NOT NULL,
+                discount_minor INTEGER NOT NULL,
+                currency VARCHAR(3) NOT NULL,
+                verification_source VARCHAR(32) NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL
+            )
+        """)
+    for suffix, column in (("merchant", "merchant_id"), ("customer", "consumer_id"), ("reward", "reward_id")):
+        conn.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON public.{} ({})").format(
+            sql.Identifier("ix_discount_reconciliation_v067_" + suffix),
+            sql.Identifier(audit), sql.Identifier(column)))
+    if not conn.execute("SELECT has_table_privilege(%s, %s, 'SELECT,INSERT,UPDATE,DELETE')", (app_role, "public." + audit)).fetchone()[0]:
+        conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(
+            sql.Identifier(audit), sql.Identifier(app_role)))
 
 def identity(conn):
     return conn.execute("SELECT current_database(), current_user, inet_server_addr()::text, inet_server_port()").fetchone()
@@ -170,7 +197,7 @@ def run():
                 if owner_id[1] != app_role:
                     for table in tables:
                         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(sql.Identifier(table), sql.Identifier(app_role)))
-            repair_b10_reward_claim_link(conn)
+            repair_b10_reward_claim_link(conn, app_role)
             for _, tables in MIGRATIONS:
                 for table in tables:
                     for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
