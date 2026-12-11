@@ -48,6 +48,29 @@ def provision(conn, email, password):
     return "created"
 
 
+def inspect_existing(conn, email):
+    """Log limited status for the configured bootstrap email; never expose identity or credentials."""
+    with conn.transaction():
+        conn.execute("SET TRANSACTION READ ONLY")
+        row = conn.execute(
+            "SELECT s.role, s.active, m.status, "
+            "EXISTS (SELECT 1 FROM public.merchant_signups g "
+            "WHERE g.merchant_id=s.merchant_id AND lower(g.owner_email)=lower(s.email) "
+            "AND g.email_verified_at IS NOT NULL), "
+            "COALESCE((SELECT l.review_status FROM public.merchant_legal_profiles l "
+            "WHERE l.merchant_id=s.merchant_id LIMIT 1), 'missing') "
+            "FROM public.merchant_staff s JOIN public.merchants m ON m.id=s.merchant_id "
+            "WHERE lower(s.email)=%s LIMIT 1", (email,)
+        ).fetchone()
+    if row is None:
+        return "no matching staff"
+    role = row[0] if row[0] in ("owner", "manager", "staff", "platform_admin") else "other"
+    merchant = row[2] if row[2] in ("active", "pending", "suspended", "archived") else "other"
+    review = row[4] if row[4] in ("approved", "pending_review", "rejected", "missing") else "other"
+    return (f"role={role}, staff_active={bool(row[1])}, merchant_status={merchant}, "
+            f"signup_email_verified={bool(row[3])}, legal_review={review}")
+
+
 def run():
     if os.getenv("PRUVS_PROD_ADMIN_BOOTSTRAP_ENABLED", "").strip().lower() != "true":
         print("Production Business admin bootstrap: disabled.", flush=True)
@@ -81,6 +104,13 @@ def run():
         print("Production Business admin bootstrap: failed safely; inspect database privileges and configuration.", flush=True)
         return
     print("Production Business admin bootstrap: " + messages[result] + ".", flush=True)
+    if result == "email_in_use":
+        try:
+            with open_connection(url) as conn:
+                status = inspect_existing(conn, email)
+            print("Production Business admin existing staff: " + status + ".", flush=True)
+        except Exception:
+            print("Production Business admin existing staff: status inspection unavailable.", flush=True)
 
 
 if __name__ == "__main__":
