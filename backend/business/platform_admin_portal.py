@@ -39,11 +39,7 @@ def enabled():
         raise HTTPException(404, 'Not found')
 
 
-def key():
-    import hashlib
-    import hmac
-    return hmac.new(get_settings().business_jwt_secret.encode(),
-                    b'pruvs-business-admin-v2', hashlib.sha256).hexdigest()
+from .platform_admin_authorization import key
 
 
 def bootstrap():

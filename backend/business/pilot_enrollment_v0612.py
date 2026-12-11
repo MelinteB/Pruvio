@@ -123,12 +123,11 @@ def add_program_audit(db, row, staff_id, action, old_status, new_status, note=''
         old_status=old_status, new_status=new_status, note=note))
 
 
-def require_platform_admin(staff: Staff = Depends(merchant_actor)):
-    # The platform role is granted offline by an authorized DB operator.
-    # Merchant registration, merchant owners and Core cannot grant it.
-    if staff.role != 'platform_admin' or not staff.active:
-        raise HTTPException(403, 'Platform administrator permission required.')
-    return staff
+from .platform_admin_authorization import platform_staff, require_verified_staff
+
+
+def require_platform_admin(staff: Staff = Depends(platform_staff)):
+    return require_verified_staff(staff)
 
 
 def merchant_is_eligible(db, merchant_id):
