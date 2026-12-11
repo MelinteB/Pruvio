@@ -110,7 +110,7 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
     from .pilot_v05 import campaign_schema_ready
     campaign_schema_ready(db)  # Do not bill AI if the campaign cannot be saved.
     from .campaign_ai_profiles_v0727 import effective_script, recent_copy_edits
-    user_script=effective_script(db,staff.id)
+    user_script=effective_script(db,staff.id,payload.language)
     user_edits=recent_copy_edits(db,staff.id)
     # Validate and load the merchant's uploaded photo before starting a billable AI call.
     # No arbitrary image URLs or cross-merchant R2 keys may be supplied.

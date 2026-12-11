@@ -60,6 +60,8 @@ async def lifespan(platform):
         yield
 
 app = FastAPI(title="Pruvs Platform", lifespan=lifespan)
+from business.platform_admin_portal import router as platform_admin_router
+app.include_router(platform_admin_router)
 app.mount("/business", business_app, name="pruvs-business")
 app.mount("/", core_app, name="pruvs-core")
 

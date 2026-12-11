@@ -52,5 +52,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Pruvs Platform (Staging Experiment)", lifespan=lifespan)
 # Order matters: /business must come before the Core root catch-all.
+from business.platform_admin_portal import router as platform_admin_router
+app.include_router(platform_admin_router)
 app.mount("/business", business_app, name="pruvs-business")
 app.mount("/", core_app, name="pruvs-core")
