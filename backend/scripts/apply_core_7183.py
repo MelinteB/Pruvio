@@ -39,3 +39,6 @@ if __name__ == "__main__":
     if args.expected_database == "pruvio" and os.getenv("APP_ENV", "").strip().lower() == "production":
         from apply_business_0643_production import run
         run()
+        from sync_core_ron_catalog import run as sync_core_ron_catalog
+        sync_core_ron_catalog()
+
