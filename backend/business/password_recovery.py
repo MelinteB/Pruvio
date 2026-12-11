@@ -25,13 +25,13 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .merchant_enrollment import MerchantSignupRate, enforce_limit
-from .models import Staff
+from .merchant_enrollment import MerchantSignup, MerchantSignupRate, MerchantLegalProfile, enforce_limit
+from .models import Staff, Merchant
 from .security import hasher, merchant_actor, verify_password, password_version
 
 logger = logging.getLogger("pruvs.business.password_reset")
 router = APIRouter(prefix="/v1/merchant/password", tags=["Merchant password recovery"])
-SUCCESS = {"message": "If an active account exists, a recovery link will be emailed."}
+SUCCESS = {"message": "If an eligible account exists, a recovery link will be emailed. Merchant approval is still required before signing in."}
 RESET_TTL = timedelta(minutes=20)
 
 
@@ -77,6 +77,33 @@ def _token(staff: Staff, *, invite: bool = False) -> str:
     )
 
 
+def _recovery_eligible(db: Session, staff: Staff | None) -> bool:
+    """Only active accounts or verified owner accounts awaiting merchant review.
+
+    Resetting a pending owner's password does not activate staff or merchant.
+    Disabled staff, suspended merchants and unverified signups remain ineligible.
+    """
+    if not staff:
+        return False
+    merchant = db.get(Merchant, staff.merchant_id)
+    if not merchant:
+        return False
+    if staff.active and merchant.status == "active":
+        return True
+    if staff.active or staff.role != "owner" or merchant.status != "pending":
+        return False
+    return db.scalar(
+        select(MerchantSignup.id)
+        .join(MerchantLegalProfile, MerchantLegalProfile.merchant_id == MerchantSignup.merchant_id)
+        .where(MerchantSignup.merchant_id == staff.merchant_id,
+               MerchantSignup.owner_email == staff.email,
+               MerchantSignup.email_verified_at.is_not(None),
+               MerchantSignup.status == "pending_review",
+               MerchantLegalProfile.review_status == "pending_review")
+        .limit(1)
+    ) is not None
+
+
 def _send_reset(staff: Staff, *, invite: bool = False) -> None:
     url = _reset_url(_token(staff, invite=invite))
     body = {
@@ -98,8 +125,11 @@ def _send_reset(staff: Staff, *, invite: bool = False) -> None:
         with urlopen(request, timeout=12) as response:
             if not 200 <= response.status < 300:
                 raise RuntimeError("Unexpected mail provider response")
-    except (HTTPError, URLError, RuntimeError, OSError):
-        logger.warning("Merchant recovery email provider failure (no recipient details)")
+    except HTTPError as exc:
+        logger.warning("Merchant recovery email provider HTTP failure: status=%s", exc.code)
+        raise HTTPException(503, "Merchant recovery email temporarily unavailable") from None
+    except (URLError, RuntimeError, OSError):
+        logger.warning("Merchant recovery email provider connection failure (no recipient details)")
         raise HTTPException(503, "Merchant recovery email temporarily unavailable") from None
 
 
@@ -114,12 +144,16 @@ def forgot(payload: RecoveryRequest, request: Request, db: Session = Depends(get
         enforce_limit(db, "password-recovery-ip:" + source, max_attempts=12)
         enforce_limit(db, "password-recovery-email:" + email, max_attempts=3)
         staff = db.scalar(select(Staff).where(Staff.email == email))
-        if staff and staff.active:
+        if _recovery_eligible(db, staff):
             try:
                 _send_reset(staff)
             except HTTPException:
                 # Never disclose account existence from delivery outcome.
-                logger.warning("A merchant password recovery request could not be delivered")
+                logger.warning("Merchant recovery outcome=provider_or_configuration_failure")
+            else:
+                logger.warning("Merchant recovery outcome=provider_accepted")
+        else:
+            logger.warning("Merchant recovery outcome=account_not_eligible")
     return SUCCESS
 
 
@@ -138,8 +172,9 @@ def confirm(payload: RecoveryConfirm, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid or expired reset link")
     with db.begin():
         staff = db.scalar(select(Staff).where(Staff.id == data["sub"]).with_for_update())
-        if (not staff or (not staff.active and data.get('typ') != 'merchant_staff_invite')
-            or (staff.active and data.get('typ') == 'merchant_staff_invite')
+        invite = data.get('typ') == 'merchant_staff_invite'
+        if (not staff or (invite and staff.active)
+            or (not invite and not _recovery_eligible(db, staff))
             or not secrets.compare_digest(str(data.get('pv', '')), password_version(staff.password_hash))):
             raise HTTPException(400, "Invalid or already-used reset link")
         if verify_password(payload.new_password, staff.password_hash):
