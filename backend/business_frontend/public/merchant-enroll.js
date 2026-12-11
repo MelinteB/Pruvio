@@ -203,7 +203,13 @@ function updateTimer() {
 function enterCompleted() {
   $('#merchantId').textContent = pending?.merchant_id || 'Pending';
   $('#completed h2').textContent = pending?.status === 'approved' ? 'Business approved' :
-    pending?.status === 'rejected' ? 'Review closed' : 'Email verified';
+    pending?.status === 'rejected' ? 'Application not approved' : 'Email verified';
+  $('#reviewSummary').textContent = pending?.status === 'approved'
+    ? 'Your business has been approved. You can now sign in to the merchant workspace.'
+    : pending?.status === 'rejected'
+      ? 'This application was not approved. Contact Pruvs Business support for details.'
+      : 'Your business profile was submitted for review. Merchant login stays inactive until your business is approved.';
+  $('#reviewNext').hidden = pending?.status === 'approved' || pending?.status === 'rejected';
   go(5);
 }
 function enterVerify() {
