@@ -41,4 +41,6 @@ if __name__ == "__main__":
         run()
         from sync_core_ron_catalog import run as sync_core_ron_catalog
         sync_core_ron_catalog()
+        from provision_production_business_admin import run as provision_production_business_admin
+        provision_production_business_admin()
 
