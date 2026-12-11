@@ -304,7 +304,102 @@ def billing(actor=Depends(current_admin), db: Session=Depends(get_db)):
         core_plans=plan_catalog(core)
     return {'core': {'mode':'live' if live_mode() else 'test','plans':core_plans},
             'business':{'mode':'test' if sandbox() else 'unavailable','plans':catalog(db)},
-            'read_only':True}
+            'read_only':True,'test_edit_feature':os.getenv('PRUVS_ADMIN_V2_TEST_BILLING_WRITES','')=='true' and os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true' and not live_mode()}
+
+
+class CatalogAction(BaseModel):
+    confirmation: str
+    config: dict = Field(default_factory=dict)
+
+
+@router.post('/api/billing/{application}/plans/{plan}/{action}')
+def edit_catalog(application: str, plan: str, action: str, body: CatalogAction,
+                 actor=Depends(current_admin), db: Session=Depends(get_db)):
+    """Sandbox only; use existing catalog services, not duplicate Stripe logic.
+
+    Existing fixed plan keys are supported. New plan creation/archive and
+    subscriber migration are deliberately not implemented by this endpoint.
+    """
+    from app.db.database import SessionLocal
+    from app.react_app import billing as core_billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from . import billing as business_billing
+    from .billing_models import BusinessBillingAccount
+    from .platform_admin_billing_gate import require_test_write, require_no_linked_subscribers
+    from sqlalchemy import func
+    if application not in ('core','business') or action not in ('save','publish','attach'):
+        raise HTTPException(404,'Unknown catalog action')
+    core_keys=('free','plus','business')
+    business_keys=('starter','growth','enterprise')
+    if plan not in (core_keys if application=='core' else business_keys):
+        raise HTTPException(404,'Unknown plan')
+    if plan=='free' and action!='save':
+        raise HTTPException(422,'Free plans cannot have Stripe prices')
+    try:
+        # Keep platform role lock through the write. Existing service functions
+        # commit their own transaction; use separate business work session.
+        _lock(db)
+        authorize(db,actor,privileged=True)
+        with SessionLocal() as core:
+            if core.get_bind().dialect.name!='postgresql' or db.get_bind().dialect.name!='postgresql':
+                raise PolicyDenied('PostgreSQL staging databases required')
+            require_test_write(
+                enabled=os.getenv('PRUVS_ADMIN_V2_TEST_BILLING_WRITES','')=='true',
+                stage=os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true',
+                production=os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()=='true'
+                            or os.getenv('APP_ENV','').lower()=='production',
+                mode=os.getenv('PRUVS_STRIPE_MODE','test').lower(),
+                key_is_test=os.getenv('STRIPE_SECRET_KEY','').startswith(('sk_test_','rk_test_')),
+                core_database=core.execute(text('SELECT current_database()')).scalar_one(),
+                business_database=db.execute(text('SELECT current_database()')).scalar_one(),
+                confirmation=body.confirmation,action=action)
+            if application=='core':
+                linked=core.query(PruvsStripeAccount).filter(PruvsStripeAccount.plan==plan,
+                    PruvsStripeAccount.subscription_id.is_not(None)).count()
+            else:
+                if not business_billing.billing_schema_ready(db):
+                    raise HTTPException(503,'Business billing schema not ready')
+                linked=db.scalar(select(func.count()).select_from(BusinessBillingAccount).where(
+                    BusinessBillingAccount.plan==plan,BusinessBillingAccount.subscription_id.is_not(None)))
+            require_no_linked_subscribers(linked)
+            config=dict(body.config)
+            if config.get('currency','ron')!='ron':
+                raise HTTPException(422,'RON pricing required')
+            if 'version' not in config:
+                raise HTTPException(422,'Current plan version required')
+            # Persist an intent first; subsequent audit records record outcome.
+            # Cross-DB commits are intentionally not represented as atomic.
+            _audit(db,actor.staff_id,'test_billing_requested',application+':'+plan+':'+action)
+            db.commit()
+            try:
+                if application=='core':
+                    config['currency']='ron'
+                    if action=='save':
+                        # Core admin IDs are integers; don't fabricate an ID
+                        # for this Business UUID. Audit the actual actor here.
+                        result=core_billing.update_plan(core,plan,config,None)
+                    elif action=='publish':
+                        result=core_billing.publish_plan(plan,config,identity=None,db=core)
+                    else:
+                        result=core_billing.attach_price(plan,config,identity=None,db=core)
+                else:
+                    if action=='save':
+                        result=business_billing.save_plan(plan,config,staff=None,db=db)
+                    elif action=='publish':
+                        result=business_billing.publish_plan(plan,config,staff=None,db=db)
+                    else:
+                        result=business_billing.attach_price(plan,config,staff=None,db=db)
+            except Exception:
+                db.rollback()
+                _audit(db,actor.staff_id,'test_billing_failed',application+':'+plan+':'+action)
+                db.commit()
+                raise
+            _audit(db,actor.staff_id,'test_billing_completed',application+':'+plan+':'+action)
+            db.commit()
+            return result
+    except PolicyDenied as exc:
+        db.rollback()
+        raise HTTPException(403,str(exc)) from None
 
 
 @router.get('/api/billing/subscribers')
