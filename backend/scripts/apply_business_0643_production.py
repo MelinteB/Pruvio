@@ -103,6 +103,28 @@ def verify_existing_b13(conn, table):
     if any(found.get(name) != definition for name, definition in expected.items()) or primary != [("PRIMARY KEY (" + ("bucket_hash" if table == "merchant_signup_rates" else "id") + ")",)]:
         raise RuntimeError("Existing Business b13 table structure requires review: " + table)
 
+def repair_b10_reward_claim_link(conn):
+    """Complete the older b10 migration if its nullable reward link is absent."""
+    table = "loyalty_rewards"
+    if not all(exists(conn, name) for name in (table, "receipt_claims", "loyalty_discount_reconciliation_v067")):
+        raise RuntimeError("Business b10 prerequisite tables require review")
+    column = conn.execute(
+        "SELECT data_type, character_maximum_length, is_nullable "
+        "FROM information_schema.columns WHERE table_schema='public' "
+        "AND table_name='loyalty_rewards' AND column_name='source_claim_id'"
+    ).fetchone()
+    if column is None:
+        conn.execute(
+            "ALTER TABLE public.loyalty_rewards ADD COLUMN source_claim_id "
+            "VARCHAR(36) REFERENCES public.receipt_claims(id)"
+        )
+    elif column != ("character varying", 36, "YES"):
+        raise RuntimeError("Business b10 reward claim column requires review")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_loyalty_rewards_source_claim_id "
+        "ON public.loyalty_rewards(source_claim_id)"
+    )
+
 def identity(conn):
     return conn.execute("SELECT current_database(), current_user, inet_server_addr()::text, inet_server_port()").fetchone()
 
@@ -148,6 +170,7 @@ def run():
                 if owner_id[1] != app_role:
                     for table in tables:
                         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{} TO {}").format(sql.Identifier(table), sql.Identifier(app_role)))
+            repair_b10_reward_claim_link(conn)
             for _, tables in MIGRATIONS:
                 for table in tables:
                     for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
