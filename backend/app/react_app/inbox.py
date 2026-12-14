@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import Column,Integer,String,DateTime,and_,or_,exists
@@ -15,12 +15,12 @@ class PruvsInboxRead(Base):
     read_at=Column(DateTime,nullable=False,default=datetime.utcnow)
 
 router=APIRouter(prefix='/api/v1/inbox')
-KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder')
+KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')
 
 def incoming(db,uid):
     # Includes historical v6.12 kind names. Current membership is checked on opening.
     own=exists().where(and_(SplitBillSession.owner_user_id==uid,or_(PushEvent.url=='/bill/'+SplitBillSession.token,PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/join',PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/widget-ui')))
-    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder')),~own))
+    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')),~own))
 
 def count_unread(db, uid):
     return (incoming(db, uid)
@@ -36,7 +36,7 @@ def mark(db,uid,e):
     e.read_at=datetime.utcnow()
 
 def destination(db,uid,url):
-    project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=settlement',url or '')
+    project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=(settlement|chat)',url or '')
     if project_match:
         from app.models.group_project_v7141 import BillProjectMember
         project_id=int(project_match.group(1))
@@ -44,7 +44,7 @@ def destination(db,uid,url):
             BillProjectMember.project_id==project_id,
             BillProjectMember.user_id==uid,
             BillProjectMember.status.in_(('owner','joined'))).first()
-        return f'/projects/{project_id}?view=settlement' if member else None
+        return f'/projects/{project_id}?view={project_match.group(2)}' if member else None
     match=re.fullmatch(r'/(?:bill/|split-bill/sessions/)([A-Za-z0-9_-]{4,128})(?:/join|/widget-ui)?',url or '')
     if not match:return None
     s=db.query(SplitBillSession).filter_by(token=match.group(1)).first()
@@ -53,8 +53,50 @@ def destination(db,uid,url):
     member=joined_member(db,s.id,uid)
     return '/bill/'+s.token if member else None
 
+def event_destination(db,uid,event):
+    """Resolve the current authorized destination; preserve canonical stored bill URLs."""
+    target=destination(db,uid,event.url)
+    if target and event.kind=='reminder' and target.startswith('/bill/'):
+        return target+'?view=people&payment=1'
+    return target
+
+
+@router.get('/chat-alerts')
+def chat_alerts(identity=Depends(current),db=Depends(get_db)):
+    return _live_alerts(db,identity[0].id,('project_chat',))
+
+
+@router.get('/live-alerts')
+def live_alerts(identity=Depends(current),db=Depends(get_db)):
+    return _live_alerts(db,identity[0].id,('project_chat','reminder','project_reminder'))
+
+
+def _live_alerts(db,uid,kinds):
+    """Unread recent notices scoped to the recipient and current membership."""
+    rows=(incoming(db,uid).filter(PushEvent.kind.in_(kinds),PushEvent.read_at.is_(None),
+             PushEvent.created_at>=datetime.utcnow()-timedelta(days=1))
+          .outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
+          .filter(PruvsInboxRead.event_id.is_(None))
+          .order_by(PushEvent.created_at.desc(),PushEvent.id.desc()).limit(50).all())
+    alerts=[]
+    for event in rows:
+        target=event_destination(db,uid,event)
+        if target and event.kind=='reminder':
+            # Do not keep prompting participants who have since reported or
+            # received payment. The original notification remains in Inbox.
+            token=target.split('?')[0].split('/')[-1]
+            session=db.query(SplitBillSession).filter_by(token=token).first()
+            participant=db.query(SplitBillParticipant).filter_by(session_id=session.id,user_id=uid,status='joined').first() if session else None
+            if not participant or participant.role=='owner' or participant.payment_status in ('paid','received'):
+                continue
+        if target:
+            alerts.append({'id':event.id,'kind':event.kind,'title':event.title,'body':event.body,'url':target})
+    return {'alerts':alerts}
+
 @router.get('')
 def messages(unread:bool=False,offset:int=Query(0,ge=0),identity=Depends(current),db=Depends(get_db)):
+    from app.services.push_service import is_romanian
+    ro=is_romanian(identity[0])
     uid=identity[0].id;q=incoming(db,uid)
     q=q.outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
     unread_filter=and_(PruvsInboxRead.event_id.is_(None),PushEvent.read_at.is_(None))
@@ -73,8 +115,8 @@ def messages(unread:bool=False,offset:int=Query(0,ge=0),identity=Depends(current
         has_access = bool(target)
         removed_notice = e.kind == 'participant_removed' and e.url == '/history'
         result.append({'id':e.id,
-                       'title':e.title if has_access or removed_notice else 'Previous bill activity',
-                       'body':e.body if has_access or removed_notice else 'This bill is no longer available to your account.',
+                       'title':e.title if has_access or removed_notice else ('Activitate anterioară a notei' if ro else 'Previous bill activity'),
+                       'body':e.body if has_access or removed_notice else ('Această notă nu mai este disponibilă în contul tău.' if ro else 'This bill is no longer available to your account.'),
                        'kind':e.kind,'created_at':e.created_at,
                        'read':bool(e.read_at or db.get(PruvsInboxRead,(uid,e.id))),
                        'can_open':has_access})

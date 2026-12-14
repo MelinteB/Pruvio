@@ -8,7 +8,7 @@ describe('v7.1.42 group invite reuses the Split Bill invitation dialog', () => {
     expect(invitationText('Dinner', 'https://pruvs.io/join/split')).toContain('Join our Pruvs bill');
   });
   it('shares a group link through the same private-link dialog', () => {
-    const url='https://pruvs.io/projects/join/secureinvitation';
+    const url=window.location.origin+'/projects/join/secureinvitation';
     const copied=vi.fn();
     const closed=vi.fn();
     const revoke=vi.fn();

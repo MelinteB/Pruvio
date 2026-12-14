@@ -19,7 +19,7 @@ const EVENT_LABELS = {
   reminder_reset: 'Owner requested a new payment confirmation',
 };
 
-export default function PaymentConfirmation({ data, isOwner, isBusy, onAction, history, historyError, onRefresh }) {
+export default function PaymentConfirmation({ data, isOwner, isBusy, onAction, history, historyError, onRefresh, historyOnly = false }) {
   const colors = participantColors(data?.participants || []);
   const people = (data?.participants || []).filter(p => p.role !== 'owner');
   const received = people.filter(p => p.payment_status === 'received').length;
@@ -27,7 +27,7 @@ export default function PaymentConfirmation({ data, isOwner, isBusy, onAction, h
   const awaiting = people.length - received - reported;
   const mine = people.find(p => p.participant_id === data.my_participant_id);
   return <section aria-label={t("Payment confirmation" )} className="pruvs-payment-tracker">
-    <div className="row between wrap"><h3>{t("Payment confirmation")}</h3><span className="pruvs-payment-counter">{received}/{people.length} {t("received")}</span></div>
+    {!historyOnly&&<><div className="row between wrap"><h3>{t("Payment confirmation")}</h3><span className="pruvs-payment-counter">{received}/{people.length} {t("received")}</span></div>
     <p className="muted">{t("Participants report sending money. The bill owner can acknowledge receipt. Neither action verifies a bank transfer or card transaction.")}</p>
     {data.status === 'open' ? <p className="muted">{t("Settle the bill to start tracking payment confirmations.")}</p> : <>
       <div className="pruvs-payment-totals" aria-label={t("Payment progress" )}><span>{received} {t("received")}</span><span>{reported} {t("reported")}</span><span>{awaiting} {t("awaiting")}</span></div>
@@ -44,6 +44,7 @@ export default function PaymentConfirmation({ data, isOwner, isBusy, onAction, h
       })}</div>
       {mine?.payment_status === 'paid' && <button type="button" disabled={isBusy} onClick={() => {if(window.confirm(t('Withdraw your payment report? The owner will be notified.'))) onAction('withdraw_payment');}}>{t("Withdraw my payment report")}</button>}
       {mine?.payment_status === 'received' && <p className="muted">{t("The owner acknowledged receipt. Contact the owner if you need this confirmation reversed.")}</p>}
+    </>}
     </>}
     <details className="pruvs-payment-history"><summary><ReceiptText size={16} aria-hidden="true"/> {t("Payment history")}</summary>
       <div className="row between wrap"><p className="muted">{t("User actions on this split, newest first. Amounts are snapshots at the time of the action.")}</p><button type="button" disabled={isBusy} onClick={onRefresh}>{t("Refresh history")}</button></div>

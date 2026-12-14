@@ -15,7 +15,7 @@ import httpx
 from sqlalchemy import or_, and_
 from app.db.database import SessionLocal
 from app.models.push_notification import PushEvent, PushDevice, PushDelivery, PushGrant
-from app.services.push_service import active_user, preferences, enabled, validate_subscription
+from app.services.push_service import active_user, preferences, enabled, validate_subscription, is_romanian
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +40,8 @@ def send_email(user, event):
     base = os.getenv('PUBLIC_BASE_URL', '').rstrip('/')
     if not base.startswith('https://'):
         return False
-    text = f'{event.title}\n\n{event.body}\n\nOpen Pruvs: {base}/notifications/open/{event.id}'
+    cta = 'Deschide Pruvs' if is_romanian(user) else 'Open Pruvs'
+    text = f'{event.title}\n\n{event.body}\n\n{cta}: {base}/notifications/open/{event.id}'
     if os.getenv('EMAIL_PROVIDER', 'smtp').lower() == 'resend':
         key, sender = os.getenv('RESEND_API_KEY'), os.getenv('EMAIL_FROM')
         if not key or not sender:
@@ -121,9 +122,9 @@ def deliver(db, event):
         # The browser user may disable previews at OS level as well.
         private_preview = os.getenv('PRUVS_PUSH_PREVIEW_MODE', 'details').strip().lower() == 'private'
         payload = {
-            'title': 'Pruvs' if private_preview else (event.title or 'Pruvs notification')[:120],
-            'body': ('You have a new notification. Open Pruvs to view.' if private_preview
-                     else (event.body or 'Open Pruvs to see the details.')[:240]),
+            'title': 'Pruvs' if private_preview else (event.title or ('Notificare Pruvs' if is_romanian(user) else 'Pruvs notification'))[:120],
+            'body': (('Ai o notificare nouă. Deschide Pruvs pentru detalii.' if is_romanian(user) else 'You have a new notification. Open Pruvs to view.') if private_preview
+                     else (event.body or ('Deschide Pruvs pentru detalii.' if is_romanian(user) else 'Open Pruvs to see the details.'))[:240]),
             'tag': event.id,
             'url': f'/notifications/open/{event.id}',
         }

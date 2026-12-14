@@ -14,15 +14,15 @@ describe('bill currency setup',()=>{
   vi.stubGlobal('WebSocket',FakeSocket);
   request.mockImplementation(path=>Promise.resolve(path==='/account/payment-profiles'?[]:path.startsWith('/fx/quote')?{rate:'4.9',provider:'bnr',date:'2026-10-13',manual:false}:bill));
   render(<MemoryRouter initialEntries={['/bill/test']}><Context.Provider value={{user:{id:1},config:{currencies:{EUR:'Euro',RON:'Leu',USD:'Dollar'}}}}><Routes><Route path="/bill/:token" element={<Bill/>}/></Routes></Context.Provider></MemoryRouter>);
-  // Step 1 contains only items; Summary & payment is a dedicated next view.
-  expect(await screen.findByRole('button',{name:/Next · Summary & payment/i})).toBeTruthy();
+  // Owner controls stay available when moving from items to People & Payment.
+  expect(await screen.findByRole('button',{name:/Next · People & Payment/i})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:/everyone's share/i})).toBeNull();
-  expect(screen.queryByRole('heading',{name:/owner controls/i})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:/Next · Summary & payment/i}));
+  expect(screen.getByRole('group',{name:/owner controls/i})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/Next · People & Payment/i}));
   expect(await screen.findByRole('heading', {name:/everyone's share/i})).toBeTruthy();
-  expect(await screen.findByRole('heading',{name:/owner controls/i})).toBeTruthy();
+  expect(await screen.findByRole('group',{name:/owner controls/i})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'Pick what you enjoyed'})).toBeNull();
-  fireEvent.click(await screen.findByRole('button',{name:'Set currency'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Currency'}));
   expect(screen.getByRole('dialog',{name:'Currency setup'})).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Reference currency'),{target:{value:'RON'}});
   fireEvent.click(screen.getByRole('button',{name:'Preview rate'}));
