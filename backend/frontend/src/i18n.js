@@ -1738,3 +1738,13 @@ Object.assign(ro, {
   "Unable to update project invitation.": "Invitația la proiect nu a putut fi actualizată.",
   "This invitation was declined. Ask for a new invitation.": "Această invitație a fost refuzată. Solicită o invitație nouă."
 });
+
+Object.assign(ro, {
+  "New project message": "Mesaj nou în proiect",
+  "Close notification": "Închide notificarea",
+  "Open project chat": "Deschide conversația proiectului",
+  "Payment profile": "Profil de plată",
+  "Choose a saved profile to share with accepted Project members.": "Alege un profil salvat pentru a-l partaja cu membrii acceptați ai proiectului.",
+  "No payment profile shared yet.": "Niciun profil de plată partajat momentan.",
+  "Copy failed. Select the value manually.": "Copierea a eșuat. Selectează valoarea manual."
+});

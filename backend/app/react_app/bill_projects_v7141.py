@@ -932,7 +932,7 @@ def project_chat(project_id:int,identity=Depends(current),db=Depends(get_db)):
 
 @router.post('/{project_id}/chat')
 def send_project_chat(project_id:int,body:dict,request:Request,identity=Depends(current),db=Depends(get_db)):
-    membership(db,identity[0].id,project_id)
+    project,_=membership(db,identity[0].id,project_id)
     limit(db,request,'project-chat',30)
     content=body.get('text')
     if not isinstance(content,str) or not 1<=len(content.strip())<=1200:
@@ -942,4 +942,16 @@ def send_project_chat(project_id:int,body:dict,request:Request,identity=Depends(
     if recent and (datetime.utcnow()-recent.created_at).total_seconds()<2:
         raise HTTPException(429,'Please slow down before posting again.')
     m=ProjectChatMessage(project_id=project_id,user_id=identity[0].id,body=content.strip())
-    db.add(m);db.commit();return {'id':m.id,'sent':True}
+    db.add(m);db.flush()
+    from app.services.push_service import enqueue, is_romanian
+    sender=identity[0].name or 'Pruvs'
+    recipients=db.query(User).join(BillProjectMember,BillProjectMember.user_id==User.id).filter(
+        BillProjectMember.project_id==project_id,BillProjectMember.status.in_(('owner','joined')),
+        User.id!=identity[0].id,User.status=='active').all()
+    for recipient in recipients:
+        ro=is_romanian(recipient)
+        title=('Mesaj nou · ' if ro else 'New message · ')+project.name
+        message=(f'{sender} a trimis un mesaj în proiect.' if ro else f'{sender} sent a message in the project.')
+        # Do not expose private chat content in push previews or email.
+        enqueue(db,recipient.id,'project_chat',title,message,f'/projects/{project_id}?view=chat')
+    db.commit();return {'id':m.id,'sent':True}

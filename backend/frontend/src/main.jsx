@@ -7,6 +7,7 @@ import { Context, Spinner, Message, useLoad, useApp, Title, Panel } from './comm
 import { request, send, setIdentity, safeNext } from './api';
 import { invitedBillDestination } from './join-return';
 import ProjectInvitationPrompt from './professional/ProjectInvitationPrompt';
+import ProjectChatAlerts from './professional/ProjectChatAlerts';
 // Large routes load on demand. Each exported view retains its original API behavior.
 const Auth = lazy(() => import('./Auth'));
 const Membership = lazy(() => import('./Membership'));
@@ -290,6 +291,6 @@ function App() {
        </div>
      </section>
    </div>}
- </>}{CORE_PROJECTS_ENABLED&&user&&<ProjectInvitationPrompt key={user.id} userId={user.id}/>}</div></Context.Provider>;
+ </>}{CORE_PROJECTS_ENABLED&&user&&<React.Fragment key={user.id}><ProjectInvitationPrompt userId={user.id}/><ProjectChatAlerts userId={user.id}/></React.Fragment>}</div></Context.Provider>;
 }
 createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);

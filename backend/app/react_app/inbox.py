@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import Column,Integer,String,DateTime,and_,or_,exists
@@ -15,12 +15,12 @@ class PruvsInboxRead(Base):
     read_at=Column(DateTime,nullable=False,default=datetime.utcnow)
 
 router=APIRouter(prefix='/api/v1/inbox')
-KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder')
+KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')
 
 def incoming(db,uid):
     # Includes historical v6.12 kind names. Current membership is checked on opening.
     own=exists().where(and_(SplitBillSession.owner_user_id==uid,or_(PushEvent.url=='/bill/'+SplitBillSession.token,PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/join',PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/widget-ui')))
-    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder')),~own))
+    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')),~own))
 
 def count_unread(db, uid):
     return (incoming(db, uid)
@@ -36,7 +36,7 @@ def mark(db,uid,e):
     e.read_at=datetime.utcnow()
 
 def destination(db,uid,url):
-    project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=settlement',url or '')
+    project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=(settlement|chat)',url or '')
     if project_match:
         from app.models.group_project_v7141 import BillProjectMember
         project_id=int(project_match.group(1))
@@ -44,7 +44,7 @@ def destination(db,uid,url):
             BillProjectMember.project_id==project_id,
             BillProjectMember.user_id==uid,
             BillProjectMember.status.in_(('owner','joined'))).first()
-        return f'/projects/{project_id}?view=settlement' if member else None
+        return f'/projects/{project_id}?view={project_match.group(2)}' if member else None
     match=re.fullmatch(r'/(?:bill/|split-bill/sessions/)([A-Za-z0-9_-]{4,128})(?:/join|/widget-ui)?',url or '')
     if not match:return None
     s=db.query(SplitBillSession).filter_by(token=match.group(1)).first()
@@ -52,6 +52,22 @@ def destination(db,uid,url):
     from app.react_app.security_rules import joined_member
     member=joined_member(db,s.id,uid)
     return '/bill/'+s.token if member else None
+
+@router.get('/chat-alerts')
+def chat_alerts(identity=Depends(current),db=Depends(get_db)):
+    """Recent unread chat notices for this account, rechecked against membership."""
+    uid=identity[0].id
+    rows=(incoming(db,uid).filter(PushEvent.kind=='project_chat',PushEvent.read_at.is_(None),
+             PushEvent.created_at>=datetime.utcnow()-timedelta(days=1))
+          .outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
+          .filter(PruvsInboxRead.event_id.is_(None))
+          .order_by(PushEvent.created_at.desc(),PushEvent.id.desc()).limit(50).all())
+    alerts=[]
+    for event in rows:
+        target=destination(db,uid,event.url)
+        if target:
+            alerts.append({'id':event.id,'title':event.title,'body':event.body,'url':target})
+    return {'alerts':alerts}
 
 @router.get('')
 def messages(unread:bool=False,offset:int=Query(0,ge=0),identity=Depends(current),db=Depends(get_db)):
