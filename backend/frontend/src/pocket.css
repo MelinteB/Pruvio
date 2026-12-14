@@ -156,3 +156,23 @@ html:has(.core-experience){scroll-padding-block:100px 110px}
 #main-content .party-size .field{max-width:100px;margin:0;text-align:center}
 #main-content .party-size input{text-align:center}
 #main-content .party-size button{width:48px;height:48px}
+#main-content .expense-print .page-title .row{flex-wrap:wrap;max-width:100%}
+#main-content .pruvs-rewards-empty{flex-wrap:wrap}
+#main-content .pruvs-rewards-empty>div{min-width:0;flex:1 1 200px;grid-template-columns:minmax(0,1fr)}
+#main-content .pruvs-rewards-empty .secondary{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#main-content .pruvs-v7151-voucher{margin:auto;border:0;color:var(--ink);max-height:90dvh;max-width:calc(100% - 32px);width:420px}
+#main-content .pruvs-v7151-voucher::backdrop{background:#102344bc}
+#main-content .pruvs-v7151-voucher>svg{flex:none;max-width:100%;height:auto}
+#main-content .pruvs-v7151-voucher>strong{overflow-wrap:anywhere}
+#main-content .pruvs-rewards-progress-card progress{accent-color:var(--action)}
+#main-content .pruvs-package-list small{color:var(--dim)}
+#main-content .pruvs-package-list .rejected{color:#a62339}
+#main-content .pruvs-rewards-progress-card .stamps [data-state=Missing]{background:white}
+#main-content .pruvs-rewards-progress-card .stamps [data-state=Submitted]{border-style:solid}
+#main-content .pruvs-rewards-progress-card .stamps [data-state=Missing] svg{opacity:.42}
+#main-content .pruvs-v7150-scan-head:has(.reading) .beam{animation-iteration-count:infinite}
+#main-content .loading::after{content:"";display:block;width:40%;height:10px;border-radius:10px;background:#d3dff8}
+@media(prefers-reduced-motion:no-preference){
+ #main-content .loading::after{animation:skeleton 1s ease-in-out alternate infinite}
+}
+@keyframes skeleton{to{opacity:.35;transform:scaleX(.85)}}

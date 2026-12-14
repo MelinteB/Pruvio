@@ -1581,3 +1581,12 @@ Object.assign(ro,{
  'Add a person':'Adaugă o persoană','Remove a person':'Elimină o persoană','Scan date unavailable':'Dată necunoscută',
  'Unassigned':'Nerepartizat','Show all items':'Toate articolele','Only unassigned':'Doar nerepartizate'
 });
+
+Object.assign(ro,{
+ 'Code copied':'Cod copiat','Select the code to copy it manually':'Selectează codul și copiază-l manual',
+ 'Phone number is required for sharing.':'Numărul de telefon este necesar pentru distribuire.',
+ 'Choose a supported country code.':'Alege un prefix disponibil.',
+ 'Use numbers and standard separators only.':'Folosește doar cifre și separatori standard.',
+ 'Phone prefix does not match the selected country.':'Prefixul nu corespunde țării alese.',
+ 'Phone number length is invalid for the selected country.':'Verifică numărul de cifre pentru țara aleasă.'
+});

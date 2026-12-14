@@ -6,12 +6,6 @@ import { ArrowRight, Camera, Check, CheckCircle2, CircleHelp, ClipboardList, Cre
 import { money } from '../api';
 import {Message} from '../common';
 
-const STEPS = [
-  { icon: ScanLine, title: 'Scan a receipt', description: 'Capture a photo or choose a PDF, then review the AI extraction.' },
-  { icon: Users, title: 'Split with friends', description: 'Invite people and let everyone choose their own items.' },
-  { icon: CheckCircle2, title: 'Settle fairly', description: 'See each share clearly and keep the bill in your history.' },
-];
-
 /** Public introduction; the original logo remains a server-hosted brand asset. */
 export function Welcome() {
   return <div className="core-public">

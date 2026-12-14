@@ -49,7 +49,17 @@ function AccountRewards(){
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [coordinates,setCoordinates]=useState(null);
+  const voucherRef=React.useRef(null);
   const [redemptions,setRedemptions]=useState([]),[activeVoucher,setActiveVoucher]=useState(null);
+  const [copyStatus,setCopyStatus]=useState('');
+  useEffect(()=>{
+    if(!activeVoucher)return;
+    setCopyStatus('');
+    const dialog=voucherRef.current;
+    if(!dialog)return;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[activeVoucher]);
   const [cityOpen,setCityOpen]=useState(false),[cityQuery,setCityQuery]=useState(''),[cityFilter,setCityFilter]=useState('');
   const [mapProgram,setMapProgram]=useState('');
   const mapKey=(import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY||'').trim();
@@ -306,7 +316,6 @@ function AccountRewards(){
         <button type="button" onClick={()=>refresh(null,'wallet')}><RefreshCcw size={16}/> {t("Retry Wallet")}</button>
       </Panel>}
     {!loading && status?.enabled && tab==='wallet' && walletState==='ready' && <>
-      <>
       <Panel title={t("Available rewards")}>
         {wallet.rewards?.length?<div className="pruvs-rewards-cards">{wallet.rewards.map(r=>{
           const program=byProgram.get(r.program_id)?.program;
@@ -327,7 +336,6 @@ function AccountRewards(){
           </article>;
         })}</div>:<div className="pruvs-rewards-empty"><span><Gift size={24}/></span><div><strong>{t('No rewards unlocked yet')}</strong><p>{t('Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.')}</p><button type="button" className="secondary" onClick={()=>selectView('offers')}>{t('Explore loyalty programs')} <ChevronRight size={15}/></button></div></div>}
       </Panel>
-      </>
       <Panel title={t("Loyalty progress")}>
         {wallet.memberships?.length ? wallet.memberships.map(m=>{
           const p=byProgram.get(m.program_id)?.program;
@@ -422,14 +430,18 @@ function AccountRewards(){
           <small>{t('Evidence')}: {item.verification_source==='merchant_attested'?t('Merchant confirmed'):t('Pending reconciliation')}</small></div>
         </div>):<p>{t('No redeemed discounts yet.')}</p>}
        </details>
-       {activeVoucher&&<div className="pruvs-v7151-voucher-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setActiveVoucher(null)}}>
-         <section className="pruvs-v7151-voucher" role="dialog" aria-modal="true" aria-label={t("Merchant checkout voucher")}>
+       {activeVoucher&&<dialog ref={voucherRef} className="pruvs-v7151-voucher"
+          aria-label={t("Merchant checkout voucher")} onCancel={()=>setActiveVoucher(null)}>
           <h2>{t("Your reward is ready")}</h2><p>{t("Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.")}</p>
           <QRCodeSVG size={220} value={activeVoucher.code} title={t("One-time voucher QR code")} />
           <strong>{activeVoucher.code}</strong><small>{t("Expires")} {new Date(activeVoucher.expires_at).toLocaleString()}</small>
-          <button type="button" onClick={()=>navigator.clipboard?.writeText(activeVoucher.code)}>{t("Copy code")}</button>
+          <button type="button" onClick={async()=>{
+            try{await navigator.clipboard.writeText(activeVoucher.code);setCopyStatus('Code copied')}
+            catch{setCopyStatus('Select the code to copy it manually')}
+          }}>{t("Copy code")}</button>
+          {copyStatus&&<span role="status">{t(copyStatus)}</span>}
           <button type="button" className="secondary" onClick={()=>{setActiveVoucher(null);refresh(null,'wallet')}}>{t("Close and refresh")}</button>
-         </section></div>}
+         </dialog>}
     </>}
     {!loading && status?.enabled && tab==='receipts' && <Panel title={t("Saved receipts")}>
       <p className="muted">{t("Review your scans here. Loyalty progress and purchase verification are managed from the joined campaign in My wallet.")}</p>
