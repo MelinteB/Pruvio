@@ -558,11 +558,18 @@ def set_bill_currency_reference(token:str,body:dict,identity=Depends(current),db
     db.commit()
     return summary(db,s,identity[0].id)
 
+def require_shareable_bill(db,s):
+    from app.react_app.bill_projects_v7141 import project_source_removed
+    if not s or not db.get(Case,s.case_id) or project_source_removed(db,s.owner_user_id,'split',s.id,s.case_id):
+        raise HTTPException(404,'This receipt or bill was removed. Restore it before sharing.')
+
+
 @router.get('/bills/{token}/invite')
 def invitation(token:str,identity=Depends(current),db=Depends(get_db)):
     from app.react_app.receipt_labels import receipt_label
     s=bills.get_split_bill_session_by_token(db,token)
     if not s:raise HTTPException(404,'Invitation not found.')
+    require_shareable_bill(db,s)
     mine=db.query(SplitBillParticipant).filter_by(session_id=s.id,user_id=identity[0].id,status='joined').first()
     # A revoked participant must not use the public invite preview to see bill metadata.
     revoked=db.query(SplitBillParticipant).filter(
@@ -575,7 +582,21 @@ def invitation(token:str,identity=Depends(current),db=Depends(get_db)):
         raise HTTPException(404,'Invitation not found.')
     owner=db.get(User,s.owner_user_id)
     return {'token':token,'owner':owner.name if owner else 'Pruvs user','source_name':receipt_label(db,s.case_id),
-            'status':s.status,'joined':bool(mine),'is_owner':s.owner_user_id==identity[0].id}
+            'status':s.status,'joined':bool(mine),'is_owner':s.owner_user_id==identity[0].id,
+            'invitation_current':invitation_is_current(s)}
+
+@router.post('/bills/{token}/invite/renew')
+def renew_bill_invitation(token:str,identity=Depends(current),db=Depends(get_db)):
+    # Explicit owner action only. Keep the existing bill token and membership;
+    # do not change allocations or reinstate removed participants.
+    s,_=member(db,token,identity[0].id,owner=True,lock=True)
+    require_shareable_bill(db,s)
+    if s.status!='open':raise HTTPException(409,'Only an open bill invitation can be renewed.')
+    from app.react_app.security_rules import invitation_is_current
+    if not invitation_is_current(s):
+        s.expires_at=datetime.utcnow()+timedelta(days=7)
+        db.commit()
+    return {'invitation_current':True}
 
 @router.post('/bills/{token}/join')
 def join(token:str,identity=Depends(current),db=Depends(get_db)):
@@ -583,6 +604,7 @@ def join(token:str,identity=Depends(current),db=Depends(get_db)):
     from app.react_app.security_rules import invitation_is_current
     if not invitation_is_current(s):
         raise HTTPException(404,'Invitation not found.')
+    require_shareable_bill(db,s)
     if s.owner_user_id==identity[0].id:raise ValueError('The owner is already part of this bill.')
     bills.join_split_bill_session_as_user(db,s,identity[0])
     from app.react_app.commerce import new_referral
@@ -724,12 +746,12 @@ def device_subscribe(body:dict,identity=Depends(current),db=Depends(get_db)):
 
 @router.get('/notifications/{event_id}/target')
 def notification_target(event_id:str,identity=Depends(current),db=Depends(get_db)):
-    from app.react_app.inbox import destination,mark,KINDS
+    from app.react_app.inbox import event_destination,mark,KINDS
     e=db.get(PushEvent,event_id);uid=identity[0].id
     if not e or e.user_id!=uid:raise HTTPException(404,'This notification is not available in your Inbox.')
     target='/inbox';message=None
     if e.kind in KINDS:
-        target=destination(db,uid,e.url) or '/inbox'
+        target=event_destination(db,uid,e) or '/inbox'
         mark(db,uid,e)
         if target=='/inbox':message='Message marked read. This bill is no longer available to your account.'
     elif e.url.startswith('/receipt/'):

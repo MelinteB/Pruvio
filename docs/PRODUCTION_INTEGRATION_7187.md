@@ -11,21 +11,21 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 ## Overlapping files awaiting reconciliation
 
 - [x] `backend/app/models/social_identity.py`
-- [ ] `backend/app/react_app/admin_reporting.py`
-- [ ] `backend/app/react_app/api.py`
+- [x] `backend/app/react_app/admin_reporting.py`
+- [x] `backend/app/react_app/api.py`
 - [x] `backend/app/react_app/bill_projects_v7141.py`
-- [ ] `backend/app/react_app/billing.py`
-- [ ] `backend/app/react_app/loyalty_v06.py`
+- [x] `backend/app/react_app/billing.py`
+- [x] `backend/app/react_app/loyalty_v06.py`
 - [x] `backend/app/react_app/social_auth.py`
-- [ ] `backend/app/react_app/staging_stripe_catalog.py`
-- [ ] `backend/app/react_app/subscription_schedule.py`
+- [x] `backend/app/react_app/staging_stripe_catalog.py`
+- [x] `backend/app/react_app/subscription_schedule.py`
 - [x] `backend/app/react_main.py`
 - [x] `backend/app/reliability.py`
 - [x] `backend/app/services/admin_dashboard_service.py`
 - [x] `backend/app/services/onboarding_otp_service.py`
-- [ ] `backend/business/billing.py`
+- [x] `backend/business/billing.py`
 - [x] `backend/business/customer_pilot_eligibility_v0614.py`
-- [ ] `backend/business/login_security.py`
+- [x] `backend/business/login_security.py`
 - [x] `backend/business/main.py`
 - [x] `backend/business/password_recovery.py`
 - [x] `backend/business/pilot_v05.py`
@@ -33,11 +33,11 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/business/pilot_v12.py`
 - [x] `backend/business_frontend/public/merchant-enroll.html`
 - [x] `backend/business_frontend/public/merchant-enroll.js`
-- [ ] `backend/business_frontend/public/merchant-reset.js`
-- [ ] `backend/business_frontend/src/AdminWorkspace.jsx`
-- [ ] `backend/business_frontend/src/BusinessBilling.jsx`
+- [x] `backend/business_frontend/public/merchant-reset.js`
+- [x] `backend/business_frontend/src/AdminWorkspace.jsx`
+- [x] `backend/business_frontend/src/BusinessBilling.jsx`
 - [x] `backend/business_frontend/src/i18n.jsx`
-- [ ] `backend/business_frontend/src/main.jsx`
+- [x] `backend/business_frontend/src/main.jsx`
 - [ ] `backend/frontend/src/Account.jsx`
 - [ ] `backend/frontend/src/Admin.jsx`
 - [ ] `backend/frontend/src/AdminDashboard.jsx`
@@ -66,7 +66,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/frontend/src/professional/InviteDialog.jsx`
 - [x] `backend/frontend/src/workflows.test.jsx`
 - [x] `backend/requirements.txt`
-- [ ] `backend/tests/test_admin_reporting.py`
+- [x] `backend/tests/test_admin_reporting.py`
 - [x] `backend/tests/test_bill_projects_v7141.py`
 - [ ] `backend/tests/test_business_studio_mobile_layout_v0617.py`
 - [x] `backend/tests/test_campaign_editable_brief_v0617.py`
