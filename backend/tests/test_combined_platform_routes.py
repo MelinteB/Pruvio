@@ -628,3 +628,49 @@ def test_invoice_reconciliation_distinguishes_credit_from_cash():
     stripe.v1.charges.retrieve.return_value={**charge,'customer':'cus_other'}
     with pytest.raises(ValueError):
         match_invoice(stripe,invoice(39945,24965,-14980,0),'ron')
+
+
+
+def test_expired_bill_invitation_renewal_is_owner_only_and_idempotent(monkeypatch):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from fastapi import HTTPException
+    import pytest
+    from app.react_app import api
+
+    session = SimpleNamespace(status='open', expires_at=datetime.utcnow()-timedelta(days=1))
+    db = Mock()
+    guard = Mock(return_value=(session, object()))
+    monkeypatch.setattr(api, 'member', guard)
+    identity = (SimpleNamespace(id=12),)
+    assert api.renew_bill_invitation('test-token', identity, db) == {'invitation_current': True}
+    guard.assert_called_once_with(db, 'test-token', 12, owner=True, lock=True)
+    assert session.expires_at > datetime.utcnow()+timedelta(days=6)
+    db.commit.assert_called_once()
+    expiry = session.expires_at
+    api.renew_bill_invitation('test-token', identity, db)
+    assert session.expires_at == expiry
+    db.commit.assert_called_once()
+    guard.side_effect = HTTPException(403, 'Owner required')
+    with pytest.raises(HTTPException) as exc:
+        api.renew_bill_invitation('test-token', identity, db)
+    assert exc.value.status_code == 403
+    db.commit.assert_called_once()
+    guard.side_effect = None
+    session.status = 'settled'
+    with pytest.raises(HTTPException) as exc:
+        api.renew_bill_invitation('test-token', identity, db)
+    assert exc.value.status_code == 409
+    db.commit.assert_called_once()
+
+
+def test_invitation_recovery_ui_keeps_access_checks():
+    source=(BACKEND/'frontend'/'src'/'Bill.jsx').read_text(encoding='utf-8')
+    assert 'Invitation unavailable' in source and 'Back to Pruvs' in source
+    assert 'invite/renew' in source and 'invite.is_owner' in source
+    assert 'Previously shared links' in source
+    api=(BACKEND/'app'/'react_app'/'api.py').read_text(encoding='utf-8')
+    assert 'if revoked and not mine' in api
+    assert 'if not mine and not invitation_is_current(s)' in api
+    ast.parse(api)
