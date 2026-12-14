@@ -148,11 +148,6 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'Manage or cancel your existing paid subscription first.')
     if not identity[0].email or not identity[0].is_email_verified:
         raise HTTPException(403, 'Verify your email address before subscribing.')
-    from datetime import timedelta
-    recent=db.query(PruvsStripeCheckout).filter(PruvsStripeCheckout.user_id==uid,
-        PruvsStripeCheckout.created_at >= datetime.utcnow()-timedelta(minutes=10)).first()
-    if recent:
-        raise HTTPException(409, 'A checkout session was created recently. Complete or cancel it before retrying.')
     kwargs = {
         'mode': 'subscription',
         'locale':'ro' if body.get('language')=='ro' else 'en',
@@ -172,18 +167,8 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         kwargs['customer'] = existing.customer_id
     else:
         kwargs['customer_email'] = identity[0].email
-    try:
-        session = stripe.v1.checkout.sessions.create(kwargs)
-    except Exception:
-        raise HTTPException(502, 'Could not start Stripe Checkout. Try again.')
-    session_id = identifier(session)
-    url = read(session, 'url')
-    if not session_id or not url or urlparse(url).scheme != 'https':
-        raise HTTPException(502, 'Stripe Checkout did not return a valid session.')
-    db.add(PruvsStripeCheckout(session_id=session_id, user_id=uid, plan=plan_key,
-                               price_id=plan['stripe_price_id'], customer_id=identifier(read(session,'customer'))))
-    db.commit()
-    return {'checkout_url': url, 'session_id': session_id, 'activation': 'after_verified_payment'}
+    from app.react_app.checkout_attempt import start_or_resume
+    return start_or_resume(db, stripe, uid, kwargs, os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower())
 
 
 @router.post('/change-plan')
@@ -662,6 +647,12 @@ def _sync_paid(db, subscription, stripe, invoice=None):
             if identifier(read(session,'customer'))!=customer_id or str(read(session,'client_reference_id'))!=str(uid):
                 continue
             candidate=db.get(PruvsStripeCheckout,identifier(session))
+            if candidate is None and read(read(session,'metadata'),'pruvs_attempt'):
+                from app.models.pruvs_billing import PruvsCheckoutAttempt
+                from app.react_app.checkout_attempt import bind_session
+                attempt = db.get(PruvsCheckoutAttempt, uid)
+                if attempt and attempt.attempt_key == read(read(session,'metadata'),'pruvs_attempt'):
+                    candidate = bind_session(db, attempt, session)
             if candidate and candidate.user_id==uid and candidate.plan==plan and candidate.customer_id in (None,customer_id):
                 checkout=candidate
                 break
