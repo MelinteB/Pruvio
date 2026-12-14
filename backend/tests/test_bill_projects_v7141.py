@@ -120,10 +120,11 @@ def test_currency_totals_are_separate_and_receipt_not_counted_twice(data):
     assert summary['currencies']['RON']['confirmed']>0
     assert summary['participants'][1]['currencies']['RON']['outstanding']==0.0
 
-def test_receipt_only_has_unallocated_not_participant_debt(data):
+def test_receipt_without_active_split_has_unallocated_not_participant_debt(data):
     db,owner,other,outsider,receipts,foreign,_=data
     pid=create(data)
-    case,*_=receipts[0]
+    case,session,_=receipts[0]
+    session.status='cancelled';db.commit()
     projects.add_project_items(pid,{'items':[{'kind':'receipt','source_id':case.id}]},(owner,None),db)
     summary=projects.project_detail(pid,(owner,None),db)
     assert summary['currencies']['RON']['bill_total']==10.01

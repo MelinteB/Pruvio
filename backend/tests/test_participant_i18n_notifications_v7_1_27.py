@@ -107,6 +107,18 @@ class NotificationReliabilityTests(unittest.TestCase):
         self.assertNotIn('endpoint',str(value))
         self.assertNotIn('Private message',str(value))
 
+    def test_recipient_locale_for_private_push_preview(self):
+        from app.services.push_service import is_romanian
+        user=self.db.get(User,11)
+        user.preferred_language='ro';self.db.commit()
+        self.assertTrue(is_romanian(user))
+        self.assertTrue(is_romanian(SimpleNamespace(preferred_language='ro-RO')))
+        self.assertFalse(is_romanian(SimpleNamespace(preferred_language='en')))
+        event=self.db.get(PushEvent,'event-11')
+        with patch.dict(os.environ,{'PRUVS_PUSH_PREVIEW_MODE':'private'}), patch.object(push_worker,'enabled',return_value=True), patch.object(push_worker,'preferences',return_value=self.pref()), patch.object(push_worker,'send_push',return_value=201) as send:
+            push_worker.deliver(self.db,event)
+            self.assertIn('Ai o notificare nouă',send.call_args.args[1]['body'])
+
     def test_worker_flag_is_not_mistaken_for_provider_receipt(self):
         with patch.object(push_notifications.service,'preferences',return_value=self.pref()),patch.object(push_notifications.service,'enabled',return_value=True),patch.dict(os.environ,{'PRUVS_PUSH_WORKER_ENABLED':'false'}):
             value=push_notifications.state(Response(), grant=SimpleNamespace(user_id=11,token_hash='a'*64),db=self.db)

@@ -19,6 +19,7 @@ afterEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
 });
+beforeEach(() => { request.mockResolvedValue({enabled:false,providers:[]}); });
 function Location() {
   const l = useLocation();
   return <output data-testid="location">{l.pathname}</output>;

@@ -127,6 +127,68 @@ def linked_rows(db, pid):
     return db.query(BillProjectItem).filter_by(project_id=pid).order_by(BillProjectItem.id).all()
 
 
+def project_source_removed(db, uid, kind, source_id, case_id):
+    keys=[('receipt',case_id)]
+    if kind=='split':keys.append(('bill',source_id))
+    return db.query(HistoryVisibility.id).filter(
+        HistoryVisibility.user_id==uid,HistoryVisibility.state=='removed',
+        tuple_(HistoryVisibility.kind,HistoryVisibility.source_id).in_(keys)).first() is not None
+
+
+def receipt_split_candidates(db, link, *, include_removed=False):
+    """Match only the same receipt and its verified contributor's split sessions."""
+    if link.kind != 'receipt':
+        return []
+    case = db.get(Case, link.source_id)
+    if not case or case.user_id != link.added_by_user_id:
+        return []
+    if db.query(ProjectExpenseShare.id).filter_by(
+        project_id=link.project_id, kind='receipt', source_id=link.source_id
+    ).first():
+        return []  # Never overwrite existing independent Project allocations.
+    return [session for session in db.query(SplitBillSession).filter(
+        SplitBillSession.case_id==case.id,
+        SplitBillSession.owner_user_id==case.user_id,
+        SplitBillSession.status.in_(('open','settled','closed'))
+    ).all() if (include_removed or active_for_project(db,case.user_id,'split',session.id,case.id))]
+
+
+def invite_joined_split_participant(db, session, user_id):
+    """Offer project access when a new registered participant joins an eligible bill.
+    No project membership is granted without explicit acceptance.
+    Caller commits in the same transaction as the bill join.
+    """
+    if os.getenv('PRUVS_CORE_V7141_PROJECTS_ENABLED','false').lower()!='true':
+        return
+    if not user_id or user_id==session.owner_user_id:
+        return
+    candidates=db.query(BillProjectItem).filter(
+        BillProjectItem.added_by_user_id==session.owner_user_id,
+        ((BillProjectItem.kind=='split') & (BillProjectItem.source_id==session.id)) |
+        ((BillProjectItem.kind=='receipt') & (BillProjectItem.source_id==session.case_id))
+    ).all()
+    project_ids=set()
+    for link in candidates:
+        if link.kind=='receipt':
+            matches=receipt_split_candidates(db,link)
+            if len(matches)!=1 or matches[0].id!=session.id:
+                continue
+        project_ids.add(link.project_id)
+    for project_id in sorted(project_ids):
+        project=db.query(BillProject).filter_by(id=project_id).with_for_update().first()
+        if not project:
+            continue
+        existing=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=user_id).first()
+        if existing:  # Includes declined invitations; do not re-prompt on sync.
+            continue
+        if db.query(BillProjectMember).filter_by(project_id=project_id).count()>=100:
+            continue
+        contributor=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=session.owner_user_id).first()
+        if not contributor or contributor.status not in ('owner','joined'):
+            continue
+        db.add(BillProjectMember(project_id=project_id,user_id=user_id,status='invited'))
+
+
 def _private_profile(db, member):
     """Share only the specific saved profile the user explicitly selected."""
     if member.payment_profile_id is None: return None
@@ -145,6 +207,7 @@ def _project_summary(db, project, caller_id):
     people = {}
     obligations = []
     items = []
+    unavailable_sources = []
     split_case_ids = set()
     source_case_ids = set()
     completed = []
@@ -152,10 +215,23 @@ def _project_summary(db, project, caller_id):
     label_ids={db.get(SplitBillSession,x.source_id).case_id for x in rows if x.kind=="split" and db.get(SplitBillSession,x.source_id)} | {x.source_id for x in rows if x.kind=="receipt"}
     labels=receipt_labels_safe(db,label_ids)
 
+    explicit_cases = {session.case_id for link in rows if link.kind=='split' and (session:=db.get(SplitBillSession,link.source_id)) is not None}
+    resolved_receipts = {}
+    ambiguous_receipts = set()
+    split_links = [(link,db.get(SplitBillSession,link.source_id)) for link in rows if link.kind=='split']
     for link in rows:
-        if link.kind != 'split': continue
-        session = db.get(SplitBillSession,link.source_id)
-        if not session or session.owner_user_id != link.added_by_user_id: continue
+        if link.kind!='receipt' or link.source_id in explicit_cases: continue
+        matches=receipt_split_candidates(db,link,include_removed=True)
+        if len(matches)==1:
+            resolved_receipts[link.source_id]=matches[0].id
+            split_links.append((link,matches[0]))
+        elif len(matches)>1:
+            ambiguous_receipts.add(link.source_id)
+    for link,session in split_links:
+        if not session or session.owner_user_id != link.added_by_user_id or not db.get(Case,session.case_id):
+            unavailable_sources.append({'kind':link.kind,'source_id':link.source_id,'added_by_user_id':link.added_by_user_id,'source_removed':True})
+            continue
+        removed=project_source_removed(db,session.owner_user_id,'split',session.id,session.case_id)
         summary = get_split_bill_session_summary(db, session, ensure_translations=False)
         curr = currency_code(summary['currency'])
         split_case_ids.add(session.case_id)
@@ -176,17 +252,21 @@ def _project_summary(db, project, caller_id):
                         'label':'FX reference only — original split remains payable in '+curr}
             except (ValueError,TypeError,ArithmeticError):pass
         split_display_state = split_state(summary['remaining_total'], summary['participants'], session.owner_user_id)
+        readable = not removed and (caller_id==session.owner_user_id or db.query(SplitBillParticipant.id).filter_by(session_id=session.id,user_id=caller_id,status='joined').first() is not None)
         items.append({'kind':'split','source_id':session.id,'case_id':session.case_id,
+          'linked_receipt_source_id':link.source_id if link.kind=='receipt' else None,
+          'project_link_kind':link.kind,'project_link_source_id':link.source_id,'source_removed':removed,
+          'receipt_total':summary['bill_total'],'tip_total':summary['tip_total'],
+          'expected_participants_count':summary['expected_participants_count'],
           'bill_state':split_display_state,'allocation_complete':split_display_state!='unallocated',
           'payment_confirmed':split_display_state=='confirmed',
           'merchant':labels.get(session.case_id,'Receipt #'+str(session.case_id)),
           'fx_reference':fx,
           'allocations':[{'user_id':p['user_id'],'name':p['display_name'],'amount':p['total'],'currency':curr,'payment_status':p['payment_status']} for p in summary['participants']],
           'paid_by_user_id':session.owner_user_id,'currency':curr,'total':summary['grand_total'],'status':session.status,
-          'participants_count':len(summary['participants']), 'token':session.token,
+          'participants_count':len(summary['participants']), 'token':session.token if readable else None,
           'unassigned':summary['remaining_total'],
-          'added_by_user_id':link.added_by_user_id,'readable_by_me':(caller_id==session.owner_user_id or
-          db.query(SplitBillParticipant.id).filter_by(session_id=session.id,user_id=caller_id,status='joined').first() is not None)})
+          'added_by_user_id':link.added_by_user_id,'readable_by_me':readable})
         for p in summary['participants']:
             uid = p['user_id']
             key = f'user:{uid}' if uid else f'guest:{session.id}:{p["participant_id"]}'
@@ -212,9 +292,12 @@ def _project_summary(db, project, caller_id):
                                     'currency':curr,'cents':remaining})
             person['bill_count']+=1
     for link in rows:
-        if link.kind!='receipt': continue
+        if link.kind!='receipt' or link.source_id in resolved_receipts: continue
         case=db.get(Case,link.source_id)
-        if not case or case.user_id != link.added_by_user_id: continue
+        if not case or case.user_id != link.added_by_user_id:
+            unavailable_sources.append({'kind':link.kind,'source_id':link.source_id,'added_by_user_id':link.added_by_user_id,'source_removed':True})
+            continue
+        removed=project_source_removed(db,case.user_id,'receipt',case.id,case.id)
         # Receipt already represented by a linked split must not count twice.
         included = case.id in split_case_ids
         all_items=db.query(ReceiptItem).filter_by(case_id=case.id).all()
@@ -253,8 +336,8 @@ def _project_summary(db, project, caller_id):
             'currency':next(iter(currencies), 'RON') if len(currencies)==1 else 'MULTI',
             'total':sum(currencies.values())/100 if len(currencies)==1 else None,
             'totals_by_currency':{key:value/100 for key,value in currencies.items()},
-            'also_linked_as_split':included,'status':case.status,
-            'added_by_user_id':link.added_by_user_id,'readable_by_me':caller_id==case.user_id})
+            'also_linked_as_split':included,'split_conflict':case.id in ambiguous_receipts,'status':case.status,
+            'added_by_user_id':link.added_by_user_id,'source_removed':removed,'readable_by_me':not removed and caller_id==case.user_id})
     for expense in db.query(ProjectManualBill).filter_by(project_id=project.id).order_by(ProjectManualBill.created_at,ProjectManualBill.id).all():
         c=currency_code(expense.currency)
         shares=db.query(ProjectExpenseShare).filter_by(project_id=project.id,kind='manual',source_id=expense.id).all()
@@ -354,7 +437,7 @@ def _project_summary(db, project, caller_id):
          'settlement_rule':'Group is settled only when every source Split Bill and project allocation is confirmed.','owner_user_id':project.owner_user_id,
          'is_owner':caller_id==project.owner_user_id,'members':member_rows,
          'participant_balances':participant_balances,
-         'items':items,'participants':people_rows,'currencies':buckets,
+         'items':items,'unavailable_sources':unavailable_sources,'participants':people_rows,'currencies':buckets,
          **netting, 'receipt_only_amounts_are_unassigned':True,
          'payment_notice':'Reported payments are not confirmed until the recipient confirms them on the individual bill.'}
 
@@ -364,7 +447,7 @@ def list_projects(identity=Depends(current), db=Depends(get_db)):
     enabled(); uid=identity[0].id
     rows=(db.query(BillProject,BillProjectMember)
           .join(BillProjectMember,BillProjectMember.project_id==BillProject.id)
-          .filter(BillProjectMember.user_id==uid)
+          .filter(BillProjectMember.user_id==uid,BillProjectMember.status.in_(('owner','joined','invited')))
           .order_by(BillProject.created_at.desc()).all())
     return {'projects':[{'id':p.id,'name':p.name,'owner_user_id':p.owner_user_id,
               'membership_status':m.status,'cover_key':cover_of(db,p.id),
@@ -558,7 +641,11 @@ def add_project_items(project_id:int,body:dict,identity=Depends(current),db=Depe
                 if any(a.payment_status=='confirmed' and a.user_id!=a.paid_by_user_id for a in old):
                     raise HTTPException(409,'Cannot replace a receipt with a Split Bill after Project payments were confirmed.')
                 if old:db.query(ProjectExpenseShare).filter_by(project_id=project_id,kind='receipt',source_id=matching.case_id).delete(synchronize_session=False)
-        db.add(BillProjectItem(project_id=project_id,added_by_user_id=uid,kind=kind,source_id=sid))
+        link=BillProjectItem(project_id=project_id,added_by_user_id=uid,kind=kind,source_id=sid)
+        db.add(link)
+        if kind=='receipt':
+            matches=receipt_split_candidates(db,link)
+            if len(matches)==1:sessions.append(matches[0])
     # Every registered joined participant is invited, but not silently opted in.
     linked_members={m.user_id for m in db.query(BillProjectMember).filter_by(project_id=project_id).all()}
     invited=set()
@@ -608,7 +695,11 @@ def invite_username(project_id:int,body:dict,request:Request,identity=Depends(cu
     if not target:raise HTTPException(404,'Active Pruvs account not found for that username.')
     if target.id==project.owner_user_id:raise ValueError('Project owner is already a member.')
     existing=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=target.id).first()
-    if existing:return {'invited':False,'membership_status':existing.status}
+    if existing:
+        if existing.status=='declined':
+            existing.status='invited';existing.invited_at=datetime.utcnow();db.commit()
+            return {'invited':True,'membership_status':'invited'}
+        return {'invited':False,'membership_status':existing.status}
     if db.query(BillProjectMember).filter_by(project_id=project_id).count()>=100:
         raise ValueError('Maximum 100 project members.')
     db.add(BillProjectMember(project_id=project_id,user_id=target.id,status='invited'))
@@ -639,7 +730,11 @@ def leave_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
 @router.post('/{project_id}/sync-participants')
 def sync_participants(project_id:int,identity=Depends(current),db=Depends(get_db)):
     project,_=membership(db,identity[0].id,project_id)
-    session_ids=[row.source_id for row in linked_rows(db,project_id) if row.kind=='split']
+    rows=linked_rows(db,project_id)
+    session_ids=[row.source_id for row in rows if row.kind=='split']
+    for row in rows:
+        matches=receipt_split_candidates(db,row)
+        if len(matches)==1:session_ids.append(matches[0].id)
     if not session_ids: return {'new_invitations':0}
     existing={m.user_id for m in db.query(BillProjectMember).filter_by(project_id=project_id).all()}
     joined={uid for (uid,) in db.query(SplitBillParticipant.user_id).filter(
@@ -654,6 +749,7 @@ def sync_participants(project_id:int,identity=Depends(current),db=Depends(get_db
 def accept_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
     enabled(); uid=identity[0].id
     project,member=membership(db,uid,project_id,joined_only=False)
+    if member.status=='declined':raise HTTPException(409,'This invitation was declined. Ask for a new invitation.')
     if member.status=='invited':
         member.status='joined';member.joined_at=datetime.utcnow();db.commit()
     return {'status':member.status,'id':project.id}
@@ -662,8 +758,9 @@ def accept_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
 def decline_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
     enabled();uid=identity[0].id
     _,member=membership(db,uid,project_id,joined_only=False)
-    if member.status=='owner':raise HTTPException(403,'Owner cannot decline their project.')
-    db.delete(member);db.commit();return {'declined':True}
+    if member.status=='declined':return {'declined':True}
+    if member.status!='invited':raise HTTPException(409,'Only a pending invitation can be declined.')
+    member.status='declined';db.commit();return {'declined':True}
 
 @router.put('/{project_id}/payment-profile')
 def share_payment_profile(project_id:int,body:dict,identity=Depends(current),db=Depends(get_db)):
@@ -753,12 +850,15 @@ def allocate_imported_receipt(project_id:int,case_id:int,body:dict,identity=Depe
     if link.added_by_user_id!=identity[0].id:raise HTTPException(403,'Only the receipt contributor can allocate it.')
     if db.query(ProjectExpenseShare.id).filter_by(project_id=project_id,kind='receipt',source_id=case_id).first():
         raise HTTPException(409,'Receipt is already allocated. Review its participant balances or payment status instead.')
+    if receipt_split_candidates(db,link,include_removed=True):
+        raise HTTPException(409,'This receipt has a Split Bill. Use its live allocations instead.')
     if db.query(BillProjectItem).filter_by(project_id=project_id,kind='split').join(
         SplitBillSession,SplitBillSession.id==BillProjectItem.source_id).filter(
         SplitBillSession.case_id==case_id).first():
         raise HTTPException(409,'Edit allocations on the existing Split Bill instead.')
     case=db.get(Case,case_id)
     if not case or case.user_id!=identity[0].id:raise HTTPException(404,'Receipt ownership not verified.')
+    if project_source_removed(db,case.user_id,'receipt',case.id,case.id):raise HTTPException(409,'Restore the removed receipt before allocating.')
     lines=db.query(ReceiptItem).filter_by(case_id=case_id).all()
     currencies={currency_code(line.currency) for line in lines}
     if len(currencies)!=1:raise ValueError('Choose a single receipt currency before allocating.')
@@ -800,7 +900,7 @@ def remind_project_participant(project_id:int,participant_id:int,identity=Depend
     The original split payment status is authoritative. No payment is marked complete here.
     """
     from app.models.push_notification import PushEvent
-    from app.services.push_service import enqueue
+    from app.services.push_service import enqueue, is_romanian
     project = owner(db, identity[0].id, project_id)
     if participant_id == identity[0].id:
         raise HTTPException(400,'You cannot remind yourself.')
@@ -825,7 +925,7 @@ def remind_project_participant(project_id:int,participant_id:int,identity=Depend
               .order_by(PushEvent.created_at.desc()).first())
     if recent: raise HTTPException(429,'A Project reminder was already sent to this participant recently.')
     amounts=', '.join(f'{value:.2f} {currency}' for currency,value in pending)
-    is_ro=person.preferred_language=='ro'
+    is_ro=is_romanian(person)
     title=(f'Memento plată · {project.name}' if is_ro else f'Project payment reminder · {project.name}')
     body=(f'Ai de achitat {amounts}. Deschide proiectul pentru detaliile de plată oferite de destinatar.' if is_ro else
           f'Your outstanding Project amount: {amounts}. Open the Project to see payment options shared by the recipient.')
@@ -848,7 +948,7 @@ def project_chat(project_id:int,identity=Depends(current),db=Depends(get_db)):
 
 @router.post('/{project_id}/chat')
 def send_project_chat(project_id:int,body:dict,request:Request,identity=Depends(current),db=Depends(get_db)):
-    membership(db,identity[0].id,project_id)
+    project,_=membership(db,identity[0].id,project_id)
     limit(db,request,'project-chat',30)
     content=body.get('text')
     if not isinstance(content,str) or not 1<=len(content.strip())<=1200:
@@ -858,4 +958,16 @@ def send_project_chat(project_id:int,body:dict,request:Request,identity=Depends(
     if recent and (datetime.utcnow()-recent.created_at).total_seconds()<2:
         raise HTTPException(429,'Please slow down before posting again.')
     m=ProjectChatMessage(project_id=project_id,user_id=identity[0].id,body=content.strip())
-    db.add(m);db.commit();return {'id':m.id,'sent':True}
+    db.add(m);db.flush()
+    from app.services.push_service import enqueue, is_romanian
+    sender=identity[0].name or 'Pruvs'
+    recipients=db.query(User).join(BillProjectMember,BillProjectMember.user_id==User.id).filter(
+        BillProjectMember.project_id==project_id,BillProjectMember.status.in_(('owner','joined')),
+        User.id!=identity[0].id,User.status=='active').all()
+    for recipient in recipients:
+        ro=is_romanian(recipient)
+        title=('Mesaj nou · ' if ro else 'New message · ')+project.name
+        message=(f'{sender} a trimis un mesaj în proiect.' if ro else f'{sender} sent a message in the project.')
+        # Do not expose private chat content in push previews or email.
+        enqueue(db,recipient.id,'project_chat',title,message,f'/projects/{project_id}?view=chat')
+    db.commit();return {'id':m.id,'sent':True}

@@ -13,7 +13,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/app/models/social_identity.py`
 - [ ] `backend/app/react_app/admin_reporting.py`
 - [ ] `backend/app/react_app/api.py`
-- [ ] `backend/app/react_app/bill_projects_v7141.py`
+- [x] `backend/app/react_app/bill_projects_v7141.py`
 - [ ] `backend/app/react_app/billing.py`
 - [ ] `backend/app/react_app/loyalty_v06.py`
 - [ ] `backend/app/react_app/social_auth.py`
@@ -21,7 +21,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/app/react_app/subscription_schedule.py`
 - [ ] `backend/app/react_main.py`
 - [x] `backend/app/reliability.py`
-- [ ] `backend/app/services/admin_dashboard_service.py`
+- [x] `backend/app/services/admin_dashboard_service.py`
 - [ ] `backend/app/services/onboarding_otp_service.py`
 - [ ] `backend/business/billing.py`
 - [ ] `backend/business/customer_pilot_eligibility_v0614.py`
@@ -31,8 +31,8 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/business/pilot_v05.py`
 - [ ] `backend/business/pilot_v06.py`
 - [ ] `backend/business/pilot_v12.py`
-- [ ] `backend/business_frontend/public/merchant-enroll.html`
-- [ ] `backend/business_frontend/public/merchant-enroll.js`
+- [x] `backend/business_frontend/public/merchant-enroll.html`
+- [x] `backend/business_frontend/public/merchant-enroll.js`
 - [ ] `backend/business_frontend/public/merchant-reset.js`
 - [ ] `backend/business_frontend/src/AdminWorkspace.jsx`
 - [ ] `backend/business_frontend/src/BusinessBilling.jsx`
@@ -64,15 +64,15 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/frontend/src/professional/BrandExperience.jsx`
 - [ ] `backend/frontend/src/professional/CorePages.jsx`
 - [x] `backend/frontend/src/professional/InviteDialog.jsx`
-- [ ] `backend/frontend/src/workflows.test.jsx`
+- [x] `backend/frontend/src/workflows.test.jsx`
 - [ ] `backend/requirements.txt`
 - [ ] `backend/tests/test_admin_reporting.py`
-- [ ] `backend/tests/test_bill_projects_v7141.py`
+- [x] `backend/tests/test_bill_projects_v7141.py`
 - [ ] `backend/tests/test_business_studio_mobile_layout_v0617.py`
-- [ ] `backend/tests/test_campaign_editable_brief_v0617.py`
-- [ ] `backend/tests/test_campaign_library_v0615.py`
+- [x] `backend/tests/test_campaign_editable_brief_v0617.py`
+- [x] `backend/tests/test_campaign_library_v0615.py`
 - [ ] `backend/tests/test_identity_provider_contract_v7167.py`
-- [ ] `backend/tests/test_participant_i18n_notifications_v7_1_27.py`
+- [x] `backend/tests/test_participant_i18n_notifications_v7_1_27.py`
 - [ ] `backend/tests/test_projects_v7143.py`
 - [ ] `backend/tests/test_pruvs_design_2027_foundation.py`
 - [ ] `backend/tests/test_responsive_clean_ui_v7161.py`
