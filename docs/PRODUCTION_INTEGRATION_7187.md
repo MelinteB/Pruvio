@@ -44,7 +44,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/frontend/src/Auth.jsx`
 - [ ] `backend/frontend/src/Bill.jsx`
 - [ ] `backend/frontend/src/BillProjects.jsx`
-- [ ] `backend/frontend/src/CampaignCarousel.jsx`
+- [x] `backend/frontend/src/CampaignCarousel.jsx`
 - [ ] `backend/frontend/src/CampaignCreative.jsx`
 - [ ] `backend/frontend/src/CustomerReceiptCode.jsx`
 - [ ] `backend/frontend/src/Expenses.jsx`
