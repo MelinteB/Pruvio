@@ -1768,3 +1768,21 @@ Object.assign(ro, {
   "Unavailable": "Indisponibil",
   "Join loyalty program": "Înscrie-te în programul de loialitate"
 });
+Object.assign(ro,{
+ 'Browse campaigns':'Caută oferte','Near me':'În apropiere','Locating…':'Se caută…','Map':'Hartă',
+ 'Location unavailable. Search by city instead.':'Locația nu este disponibilă. Caută după oraș.',
+ 'Merchant, campaign or city':'Comerciant, campanie sau oraș','No matching campaigns':'Nu am găsit campanii.',
+ 'Details & directions':'Detalii și traseu','Minimum':'Minim','See loyalty program':'Vezi programul',
+ 'Explore rewards':'Descoperă recompense','Featured campaigns':'Campanii recomandate',
+ 'Merchant loyalty promotions':'Oferte de fidelitate','Retry campaigns':'Reîncearcă',
+ 'Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.':'Campaniile sunt temporar indisponibile. Bonurile și recompensele tale sunt în siguranță.',
+ 'Hide Google reviews':'Ascunde recenziile Google','Not rated':'Fără evaluări',
+ 'Google reviewer':'Autor pe Google','Merchant location':'Locația comerciantului'
+});
+Object.assign(ro,{
+ 'All':'Toate','Invite people to your project':'Invită persoane în proiect',
+ 'Join our Pruvs project':'Alătură-te proiectului nostru Pruvs','Join our Pruvs bill':'Alătură-te notei noastre Pruvs',
+ 'Loading reviews…':'Se încarcă recenziile…','Google reviews':'Recenzii Google','Hide Google reviews':'Ascunde recenziile Google',
+ 'Merchant location':'Locația comerciantului','Google reviews could not be loaded.':'Recenziile Google nu au putut fi încărcate.',
+ 'Currency':'Monedă','Map':'Hartă','Split this expense':'Împarte cheltuiala','Equal':'Egal','Amount':'Sumă','Percent':'Procent','Shares':'Părți'
+});

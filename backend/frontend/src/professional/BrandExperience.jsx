@@ -1,3 +1,4 @@
+import './home-intro.css';
 import { ScanArt } from '../Pocket';
 import { t } from '../i18n';
 import React, { useEffect, useState } from 'react';
@@ -26,14 +27,20 @@ export function BrandPhrase({ route = '/' }) {
   return <span className="pruvs-brand-phrase" aria-label={t("Pruvs brand message")}>{MESSAGES[index]}</span>;
 }
 
-export function HomeWelcome({ user }) {
+export function HomeWelcome({ user, children }) {
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||'there';
-  return <section className="pocket-home" aria-label={t('Pruvs Home')}>
-    <h1>{t('Welcome back,')} <span>{firstName}.</span></h1>
-    <Link to="/upload" className="scan-pass"><span><Camera size={26}/>{t('Scan a receipt')} <ArrowRight size={20}/></span><ScanArt/></Link>
-    <div className="home-links">
-      <Link to="/join"><Users size={19}/>{t('Join a shared bill')}</Link>
-      <Link to="/history"><ReceiptText size={19}/>{t('Receipt library')}</Link>
+  return <section className="welcome-stage" aria-label={t('Pruvs Home')}>
+    <div className="intro-shell">
+      <div className="welcome-copy">
+        <h1>{t('Welcome back,')} <span>{firstName}.</span></h1>
+        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t('Scan a receipt')}<ArrowRight size={19}/></Link>
+        <div className="welcome-shortcuts">
+          <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
+          <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
+        </div>
+      </div>
+      <ScanArt/>
+      {children}
     </div>
   </section>;
 }

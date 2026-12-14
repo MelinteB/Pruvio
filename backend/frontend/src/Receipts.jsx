@@ -145,8 +145,7 @@ export function History({home=false,billsOnly=false,children=null}) {
   if(home){
     const active=(data?.bills||[]).filter(b=>b.status==='open'&&b.token).slice(0,3);
     return <>
-      {children}
-      <HomeWelcome user={user}/>
+      <HomeWelcome user={user}>{children}</HomeWelcome>
       {error&&<Message error={error}/>}
       {loading?<Spinner/>:<div className="activity">
         {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}

@@ -29,3 +29,21 @@
 .core-experience .core-bill-tabs.v22-bill-tabs.combined-bill-tabs,.core-bill-tabs.v22-bill-tabs.combined-bill-tabs{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:760px}.combined-bill-tabs .core-bill-tab-copy strong{white-space:normal;overflow-wrap:anywhere}.combined-share-section{margin:16px 0}.combined-share-section h3{margin:0 0 10px}.combined-people-payment .mobile-reference,.combined-people-payment .mobile-contact-details,.combined-people-payment .pruvs-payment-history{margin:12px 0}.combined-people-payment .pruvs-payment-tracker{padding:0;border:0;background:transparent}
 
 #participant-payment-options{scroll-margin-top:100px}#participant-payment-options:focus-visible{outline:2px solid #3159b5;outline-offset:3px}
+/* Seat positions stay in flow. Only the faces move while the rows settle. */
+.gather-table-scene{position:relative;isolation:isolate}
+.gather-table-scene:before{content:'';position:absolute;inset:15% 13%;border-radius:50%;border:1px solid #c9dafa;background:#e6effc;z-index:-1}
+.gather-table-scene .gather-table-position{animation:none}
+.gather-table-scene .gather-table-center{background:#123d96;color:#fff;box-shadow:0 6px 15px #19458e26}
+.gather-table-person .table-owner-label{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;color:#80520a}
+.gather-table-person .gather-table-face{flex-shrink:0}
+#main-content .combined-share-section{scroll-margin-top:16rem}
+#main-content .mobile-share-card.is-owner{border:1px solid #edc46f;background:#fff8e6}
+#main-content .mobile-share-card.is-owner .mobile-share-avatar{background:#18396d;color:#fff}
+#main-content .mobile-share-card .mobile-share-info strong{white-space:normal;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+ .gather-table-scene .gather-table-face{animation:gather-in .56s cubic-bezier(.15,.83,.3,1) var(--arrival-delay) both}
+ .gather-table-scene .gather-table-person>:not(.gather-table-face){animation:seat-name .34s ease-out calc(var(--arrival-delay) + .13s) both}
+ .combined-share-section .mobile-share-card{animation:review-arrival .36s var(--entry-delay) cubic-bezier(.2,.8,.2,1) both}
+}
+@keyframes seat-name{from{opacity:0;transform:translateY(4px)}}
+@keyframes review-arrival{from{opacity:0;transform:translateX(-9px) scale(.99)}}

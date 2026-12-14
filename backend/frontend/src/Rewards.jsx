@@ -70,7 +70,7 @@ function AccountRewards(){
     dialog.showModal();
     return ()=>dialog.close();
   },[activeVoucher]);
-  const [cityOpen,setCityOpen]=useState(false),[cityQuery,setCityQuery]=useState(''),[cityFilter,setCityFilter]=useState('');
+  const [cityOpen,setCityOpen]=useState(()=>location.state?.openMap===true),[cityQuery,setCityQuery]=useState(''),[cityFilter,setCityFilter]=useState('');
   const [mapProgram,setMapProgram]=useState('');
   const mapKey=(import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY||'').trim();
 

@@ -12,8 +12,8 @@ export function normalizeInvitePhone(value) {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
 }
 export function invitationText(billName, shareUrl, kind = 'bill') {
-  const label = kind === 'group' ? 'project' : 'bill';
-  return `Join our Pruvs ${label} (${String(billName || 'Shared bill').trim()}): ${shareUrl}`;
+  const label = t(kind === 'group' ? 'Join our Pruvs project' : 'Join our Pruvs bill');
+  return `${label} (${String(billName || 'Shared bill').trim()}): ${shareUrl}`;
 }
 
 export function validInvitationUrl(value,kind='bill',origin=window.location.origin){
@@ -106,7 +106,7 @@ export default function InviteDialog({ open = false, onClose = () => {}, shareUr
   return <div className="pruvs-invite-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section ref={dialogRef} className="pruvs-invite-dialog" role="dialog" aria-modal="true" aria-labelledby="pruvs-invite-title" aria-describedby="pruvs-invite-description">
       <header className="pruvs-invite-header">
-        <div><span className="pruvs-invite-eyebrow">{kind === 'group' ? 'PRUVS · PROJECTS' : t("PRUVS · SHARED BILL")}</span><h2 id="pruvs-invite-title">{kind === 'group' ? 'Invite people to your project' : t("Invite people to your bill")}</h2><p id="pruvs-invite-description">{billName}</p></div>
+        <div><span className="pruvs-invite-eyebrow">{kind === 'group' ? t('PRUVS · PROJECTS') : t("PRUVS · SHARED BILL")}</span><h2 id="pruvs-invite-title">{kind === 'group' ? t('Invite people to your project') : t("Invite people to your bill")}</h2><p id="pruvs-invite-description">{billName}</p></div>
         <button ref={closeRef} type="button" className="pruvs-invite-close" aria-label={t("Close invitation" )} onClick={onClose}><X size={20}/></button>
       </header>
       <div className="pruvs-invite-body">

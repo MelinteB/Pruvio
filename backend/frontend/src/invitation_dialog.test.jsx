@@ -17,29 +17,29 @@ describe('Pruvs invitation links and phone privacy', () => {
   });
   it('opens and closes a dialog without navigating away from the bill', () => {
     const close = vi.fn(); const copied = vi.fn();
-    render(<InviteDialog open onClose={close} onCopied={copied} shareUrl="https://pruvs.io/join/abc" billName="Dinner" />);
+    render(<InviteDialog open onClose={close} onCopied={copied} shareUrl={window.location.origin+'/join/abc'} billName="Dinner" />);
     expect(screen.getByRole('dialog', { name:/invite people/i })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name:/copy/i }));
-    expect(copied).toHaveBeenCalledWith('https://pruvs.io/join/abc');
+    expect(copied).toHaveBeenCalledWith(window.location.origin+'/join/abc');
     fireEvent.keyDown(document, { key:'Escape' });
     expect(close).toHaveBeenCalledOnce();
   });
   it('removes the group section but keeps direct WhatsApp sharing', () => {
-    render(<InviteDialog open shareUrl="https://pruvs.io/join/abc" billName="Dinner" />);
+    render(<InviteDialog open shareUrl={window.location.origin+'/join/abc'} billName="Dinner" />);
     expect(screen.queryByText(/WhatsApp group for this bill/i)).toBeNull();
     expect(screen.queryByText(/Suggested group name/i)).toBeNull();
     expect(screen.getAllByRole('link', { name:'WhatsApp', exact:true }).length).toBeGreaterThan(0);
   });
   it('can use consented contact selection on supported browsers', async () => {
     Object.defineProperty(navigator, 'contacts', { configurable:true, value:{ select:vi.fn().mockResolvedValue([{name:['Alex'],tel:['+40722123456']}]) } });
-    render(<InviteDialog open shareUrl="https://pruvs.io/join/abc" billName="Dinner" />);
+    render(<InviteDialog open shareUrl={window.location.origin+'/join/abc'} billName="Dinner" />);
     fireEvent.click(screen.getByRole('button', { name:/choose phone contacts/i }));
     await waitFor(() => expect(screen.getByText('Alex')).toBeTruthy());
     expect(navigator.contacts.select).toHaveBeenCalledWith(['name', 'tel'], { multiple:true });
     expect(screen.getAllByRole('link', { name:'WhatsApp', exact:true }).some(link => link.getAttribute('href')?.includes('40722123456'))).toBe(true);
   });
   it('rejects domestic-only manual phone numbers before inviting', () => {
-    render(<InviteDialog open shareUrl="https://pruvs.io/join/abc" billName="Dinner" />);
+    render(<InviteDialog open shareUrl={window.location.origin+'/join/abc'} billName="Dinner" />);
     fireEvent.change(screen.getByRole('textbox', { name:/International phone number/i }), {target:{value:'0722123456'}});
     fireEvent.click(screen.getByRole('button', {name:'Add'}));
     expect(screen.getByRole('alert').textContent).toMatch(/international country code/i);
