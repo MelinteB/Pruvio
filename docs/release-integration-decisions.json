@@ -1,46 +1,54 @@
 {
-  "backend/app/models/social_identity.py": [
+  "backend/app/react_app/api.py": [
     "main"
   ],
-  "backend/app/react_main.py": [
-    "main"
-  ],
-  "backend/app/services/onboarding_otp_service.py": [
-    "main"
-  ],
-  "backend/business/customer_pilot_eligibility_v0614.py": [
+  "backend/app/react_app/loyalty_v06.py": [
     "stage"
   ],
-  "backend/business/main.py": [
+  "backend/app/react_app/admin_reporting.py": [
+    "main"
+  ],
+  "backend/app/react_app/staging_stripe_catalog.py": [
+    "main"
+  ],
+  "backend/app/react_app/subscription_schedule.py": [
+    "main"
+  ],
+  "backend/app/react_app/billing.py": [
     "main",
-    "stage",
     "main",
     "main",
-    "stage"
-  ],
-  "backend/business/pilot_v05.py": [
-    "stage",
-    "stage"
-  ],
-  "backend/business/pilot_v06.py": [
-    "stage"
-  ],
-  "backend/business/pilot_v12.py": [
-    "stage",
-    "stage"
-  ],
-  "backend/frontend/src/floating_bill_workspace.test.jsx": [
-    "stage",
-    "stage"
-  ],
-  "backend/frontend/src/join_registration_redirect.test.jsx": [
+    "main",
+    "main",
+    "main",
+    "main",
+    "main",
+    "main",
     "main"
   ],
-  "backend/frontend/src/organized_workspace.test.jsx": [
-    "stage",
-    "stage"
+  "backend/business/billing.py": [
+    "main"
   ],
-  "backend/tests/test_projects_v7143.py": [
-    "stage"
+  "backend/business/login_security.py": [
+    "main"
+  ],
+  "backend/business_frontend/public/merchant-reset.js": [
+    "main"
+  ],
+  "backend/business_frontend/src/AdminWorkspace.jsx": [
+    "main",
+    "main",
+    "main",
+    "main"
+  ],
+  "backend/business_frontend/src/BusinessBilling.jsx": [
+    "main"
+  ],
+  "backend/business_frontend/src/main.jsx": [
+    "main",
+    "main"
+  ],
+  "backend/tests/test_admin_reporting.py": [
+    "main"
   ]
 }

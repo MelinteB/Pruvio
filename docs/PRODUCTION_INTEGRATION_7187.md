@@ -16,7 +16,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/app/react_app/bill_projects_v7141.py`
 - [ ] `backend/app/react_app/billing.py`
 - [ ] `backend/app/react_app/loyalty_v06.py`
-- [ ] `backend/app/react_app/social_auth.py`
+- [x] `backend/app/react_app/social_auth.py`
 - [ ] `backend/app/react_app/staging_stripe_catalog.py`
 - [ ] `backend/app/react_app/subscription_schedule.py`
 - [x] `backend/app/react_main.py`
@@ -27,7 +27,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/business/customer_pilot_eligibility_v0614.py`
 - [ ] `backend/business/login_security.py`
 - [x] `backend/business/main.py`
-- [ ] `backend/business/password_recovery.py`
+- [x] `backend/business/password_recovery.py`
 - [x] `backend/business/pilot_v05.py`
 - [x] `backend/business/pilot_v06.py`
 - [x] `backend/business/pilot_v12.py`
@@ -149,3 +149,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 Preserve the accepted staging split-bill, receipt capture, Project and QR-first join experiences rather than restoring superseded production layout. Preserve the existing Project invite revocation action and campaign label localization. These choices still require integration regression tests.
 
 Retain production PyJWT minimum version 2.10 and merchant review/registration translations, alongside staging campaign discovery and Core localization.
+
+## Production protection decisions
+
+Retain live/test Stripe mode verification, persistent checkout idempotency, exact price verification, invoice reporting mode, Business production payment availability guards, pending merchant approval/recovery rules, merchant review administration, verified external identity handling and persisted registration language. The native three-way resolver retains nonconflicting staging additions around the selected hunks. No live payment settings changed.
