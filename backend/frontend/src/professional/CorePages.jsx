@@ -28,26 +28,7 @@ export function Welcome() {
 }
 
 /** Uses existing /join/:token route; never sends invitation credentials to another origin. */
-export function JoinByLink() {
-  const [value,setValue] = useState('');
-  const [error,setError] = useState('');
-  const navigate = useNavigate();
-  const submit = event => {
-    event.preventDefault();
-    let token='';
-    try {
-      const input=value.trim();
-      const u = new URL(input, window.location.origin);
-      if(u.origin !== window.location.origin) throw new Error(t('Please use a link for this Pruvs website.'));
-      const match = u.pathname.match(/^\/(?:join|bill)\/([A-Za-z0-9_-]+)\/?$/);
-      if(!match) throw new Error(t('Paste the complete Pruvs invitation link.'));
-      token=match[1];
-    } catch (e) { setError(e.message || t('Enter a valid Pruvs invitation link.')); return; }
-    setError('');
-    navigate('/join/'+encodeURIComponent(token));
-  };
-  return <div className="core-join-page"><div className="core-join-icon"><Users size={30}/></div><span className="core-overline">{t("YOUR SEAT IS READY")}</span><h1>{t("Join a shared bill")}</h1><p>{t("Paste the link you received from the bill owner. You’ll see the bill before choosing your share.")}</p><form onSubmit={submit}><label htmlFor="core-invite-url">{t("Invitation link")}</label><div className="core-join-input"><Link2 size={20}/><input id="core-invite-url" value={value} onChange={e=>{setValue(e.target.value);setError('')}} placeholder={t("https://pruvs.io/join/…")} required autoComplete="off"/></div>{error&&<Message error={error}/>}<button className="primary full" type="submit">{t("Continue to bill")} <ArrowRight size={17}/></button></form><Link to="/" className="core-small-link">{t("Back to Home")}</Link></div>;
-}
+export {default as JoinByLink} from './JoinInvitation';
 
 export function CaptureGuide() {
   return <section className="core-capture-intro" aria-label={t("Receipt capture instructions" )}><div className="core-capture-icon"><Camera size={27}/></div><div><span className="core-overline">{t("AI RECEIPT SCANNING")}</span><h2>{t("Ready to scan?")}</h2><p>{t("Keep the full receipt visible with clear lighting. You can crop or rotate before processing.")}</p></div><span className="core-capture-security"><LockKeyhole size={15}/> {t("Review before saving")}</span></section>;

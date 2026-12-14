@@ -1694,3 +1694,18 @@ Object.assign(ro, {
 });
 
 Object.assign(ro, {"Selecting items":"Selectează produse","Bill closed":"Nota închisă","Payment confirmed by owner":"Plată confirmată de organizator","Payment pending":"Plată în așteptare","Awaiting selection":"Selecție în așteptare","Pay":"Plătește","Reminders":"Mementouri","Completed items":"Produse repartizate","Tap to edit":"Apasă pentru editare"});
+
+Object.assign(ro, {
+  "Scan the invitation QR code from the bill owner.": "Scanează codul QR de invitație de la organizatorul notei.",
+  "Scan invitation QR code": "Scanează codul QR de invitație",
+  "Enter invitation link": "Introdu linkul de invitație",
+  "Camera preview": "Previzualizare cameră",
+  "Position the QR code inside the frame.": "Poziționează codul QR în interiorul cadrului.",
+  "Opening camera…": "Se deschide camera…",
+  "Cancel scan": "Anulează scanarea",
+  "This is not a valid invitation for this Pruvs website.": "Aceasta nu este o invitație validă pentru acest site Pruvs.",
+  "Unable to scan the QR code. Try again or enter the invitation link.": "Codul QR nu a putut fi scanat. Încearcă din nou sau introdu linkul de invitație.",
+  "Camera access was denied. Allow camera access or enter the invitation link.": "Accesul la cameră a fost refuzat. Permite accesul sau introdu linkul de invitație.",
+  "Camera unavailable. Try again or enter the invitation link.": "Camera nu este disponibilă. Încearcă din nou sau introdu linkul de invitație.",
+  "or": "sau"
+});
