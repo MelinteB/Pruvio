@@ -1709,3 +1709,11 @@ Object.assign(ro, {
   "Camera unavailable. Try again or enter the invitation link.": "Camera nu este disponibilă. Încearcă din nou sau introdu linkul de invitație.",
   "or": "sau"
 });
+
+Object.assign(ro, {
+  "Your payment": "Plata ta",
+  "Waiting for the owner to close the bill": "Se așteaptă închiderea notei de către organizator",
+  "The payment buttons unlock automatically when the bill owner closes the bill.": "Butoanele de plată se activează automat când organizatorul închide nota.",
+  "How did you pay?": "Cum ai plătit?",
+  "Only report payment after you have actually paid the bill owner.": "Confirmă plata doar după ce ai achitat efectiv suma către organizator."
+});

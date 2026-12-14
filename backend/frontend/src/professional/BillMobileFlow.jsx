@@ -38,8 +38,7 @@ export function ParticipantShareList({data,isOwner,busy,mode,onAction,onPay,onPe
  <div className="mobile-share-actions">{eligible&&p.payment_status!=='received'&&<Action Icon={Bell} label="Send reminder" disabled={busy} onClick={()=>onAction('remind',{participant_id:p.participant_id})}/>}
  {!open&&eligible&&p.payment_status==='paid'&&(mode==='people'?<Action Icon={CheckCircle2} label="Confirm received" disabled={busy} onClick={()=>onAction('confirm_receipt',{participant_id:p.participant_id})}/>:<Action Icon={CheckCircle2} label="Confirm received" onClick={()=>onPeople(p.participant_id)}/>)}
  {!open&&eligible&&p.payment_status==='received'&&mode==='people'&&<Action Icon={RotateCcw} label="Reverse confirmation" disabled={busy} onClick={()=>{if(window.confirm(t('Reverse your acknowledgment? The participant will return to Payment reported.')))onAction('reverse_receipt',{participant_id:p.participant_id});}}/>}
- {!open&&own&&!isOwner&&!['paid','received'].includes(p.payment_status)&&<><Action Icon={ExternalLink} label="Pay" onClick={()=>mode==='people'?onPay('pay'):onPeople(null,'pay')}/><Action Icon={ClipboardCheck} label="I paid" onClick={()=>mode==='people'?onPay('report'):onPeople(null,'report')}/></>}
- {!open&&own&&!isOwner&&p.payment_status==='paid'&&mode==='people'&&<Action Icon={RotateCcw} label="Withdraw my payment report" disabled={busy} onClick={()=>{if(window.confirm(t('Withdraw your payment report? The owner will be notified.')))onAction('withdraw_payment');}}/>}</div></article>})}
+</div></article>})}
  {!open&&<small className="mobile-payment-disclaimer">{t('Payment happens outside Pruvs. Marking paid is your confirmation, not bank verification.')}</small>}</div>;
 }
 export function OwnerToolbar({settled,busy,active,onSelect}) {
