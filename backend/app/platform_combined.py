@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
 
@@ -128,5 +129,11 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Pruvs Platform (Staging Experiment)", lifespan=lifespan)
 # Order matters: /business must come before the Core root catch-all.
+@app.get("/business-admin", include_in_schema=False)
+@app.get("/business-admin/", include_in_schema=False)
+async def business_admin_portal():
+    return FileResponse(str(business_dist / "index.html"), media_type="text/html",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
 app.mount("/business", business_app, name="pruvs-business")
 app.mount("/", core_app, name="pruvs-core")
