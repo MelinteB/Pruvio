@@ -639,8 +639,13 @@ def test_expired_bill_invitation_renewal_is_owner_only_and_idempotent(monkeypatc
     import pytest
     from app.react_app import api
 
-    session = SimpleNamespace(status='open', expires_at=datetime.utcnow()-timedelta(days=1))
+    session = SimpleNamespace(id=21, case_id=34, owner_user_id=12, status='open',
+                              expires_at=datetime.utcnow()-timedelta(days=1))
     db = Mock()
+    # Model an existing receipt and no removed-history marker. Exercise the
+    # actual shareability guard rather than bypassing it in this renewal test.
+    db.get.return_value = SimpleNamespace(id=34, user_id=12)
+    db.query.return_value.filter.return_value.first.return_value = None
     guard = Mock(return_value=(session, object()))
     monkeypatch.setattr(api, 'member', guard)
     identity = (SimpleNamespace(id=12),)
@@ -662,6 +667,44 @@ def test_expired_bill_invitation_renewal_is_owner_only_and_idempotent(monkeypatc
     with pytest.raises(HTTPException) as exc:
         api.renew_bill_invitation('test-token', identity, db)
     assert exc.value.status_code == 409
+    db.commit.assert_called_once()
+
+
+def test_removed_or_missing_bill_source_cannot_renew_invitation(monkeypatch):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from fastapi import HTTPException
+    import pytest
+    from app.react_app import api
+    from app.models.case import Case
+
+    expiry = datetime.utcnow()-timedelta(days=1)
+    session = SimpleNamespace(id=21, case_id=34, owner_user_id=12,
+                              status='open', expires_at=expiry)
+    db = Mock()
+    monkeypatch.setattr(api, 'member', Mock(return_value=(session, object())))
+    identity = (SimpleNamespace(id=12),)
+
+    db.get.return_value = None
+    with pytest.raises(HTTPException) as exc:
+        api.renew_bill_invitation('test-token', identity, db)
+    assert exc.value.status_code == 404
+    db.get.assert_called_with(Case, 34)
+    db.commit.assert_not_called()
+    assert session.expires_at == expiry
+
+    db.get.return_value = SimpleNamespace(id=34, user_id=12)
+    db.query.return_value.filter.return_value.first.return_value = (1,)
+    with pytest.raises(HTTPException) as exc:
+        api.renew_bill_invitation('test-token', identity, db)
+    assert exc.value.status_code == 404
+    db.commit.assert_not_called()
+    assert session.expires_at == expiry
+
+    db.query.return_value.filter.return_value.first.return_value = None
+    assert api.renew_bill_invitation('test-token', identity, db) == {'invitation_current': True}
+    assert session.expires_at > expiry
     db.commit.assert_called_once()
 
 
