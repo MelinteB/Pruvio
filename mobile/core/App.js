@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { openBrowserAsync } from 'expo-web-browser';
@@ -36,17 +36,21 @@ export default function App() {
   return <SafeAreaProvider><SafeAreaView style={s.screen}>
     <StatusBar style="dark" />
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
-      <View style={s.header}><Text accessibilityRole="header" style={s.title}>Pruvs Core</Text>
+      <View style={s.header}>
+        <View style={s.brand}><Image source={require('./assets/icon.png')} style={s.icon} accessible={false}/>
+          <Text accessibilityRole="header" style={s.title}>Pruvs</Text></View>
         <Action title={lang === 'ro' ? 'English' : 'Română'} onPress={() => setLang(lang === 'ro' ? 'en' : 'ro')} /></View>
-      <Action primary title={l[0]} onPress={() => open('/')} />
-      <Action title={l[1]} onPress={() => open('/upload')} />
-      <Action title={l[2]} onPress={() => open('/history')} />
+      <Action primary title={l[1]} onPress={() => open('/upload')} />
+      <View style={s.shortcuts}>
+        <Action title={l[0]} onPress={() => open('/')} />
+        <Action title={l[2]} onPress={() => open('/history')} />
+      </View>
       <View style={s.card}>
         <Text accessibilityRole="header" style={s.heading}>{l[3]}</Text>
         <Text>{l[4]}</Text><TextInput accessibilityLabel={l[4]} keyboardType="decimal-pad" maxLength={11} value={amount} onChangeText={setAmount} placeholder="0,00" style={s.input}/>
         <Text>{l[5]}</Text><TextInput accessibilityLabel={l[5]} keyboardType="number-pad" maxLength={2} value={people} onChangeText={setPeople} style={s.input}/>
-        {result ? <><Text accessibilityLiveRegion="polite" style={s.heading}>{result}</Text>
-          <Action title={l[6]} onPress={share}/></> : !!amount && <Text>{l[7]}</Text>}
+        {result ? <><Text accessibilityLiveRegion="polite" style={s.result}>{result}</Text>
+          <Action primary title={l[6]} onPress={share}/></> : !!amount && <Text>{l[7]}</Text>}
       </View>
       <View style={s.footer}><Action title={l[11]} onPress={() => open('/account')}/>
         <Action title={l[10]} onPress={() => open('/privacy')}/></View>
@@ -54,11 +58,15 @@ export default function App() {
   </SafeAreaView></SafeAreaProvider>;
 }
 const s = StyleSheet.create({
-  screen:{flex:1,backgroundColor:'#F7FAF8'}, body:{padding:22,gap:12,width:'100%',maxWidth:620,alignSelf:'center'},
+  brand:{flexDirection:'row',alignItems:'center',gap:9},
+  icon:{width:38,height:38,borderRadius:12},
+  shortcuts:{flexDirection:'row',flexWrap:'wrap',gap:8,justifyContent:'center'},
+  result:{fontSize:24,fontWeight:'700',fontVariant:['tabular-nums'],color:'#124DDB',paddingVertical:12},
+  screen:{flex:1,backgroundColor:'#F6F8FC'}, body:{padding:22,gap:12,width:'100%',maxWidth:620,alignSelf:'center'},
   header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap',marginVertical:14},
-  title:{fontSize:32,fontWeight:'700',color:'#163E34'}, heading:{fontSize:22,fontWeight:'600',color:'#163E34'},
-  action:{paddingHorizontal:16,paddingVertical:13,backgroundColor:'#E2F0E9',borderRadius:12,alignItems:'center'},
-  primary:{backgroundColor:'#176348'}, actionText:{fontWeight:'600',fontSize:16,color:'#174C3D'},white:{color:'white'},pressed:{opacity:0.72},
-  card:{padding:18,gap:10,backgroundColor:'white',borderRadius:16,marginTop:8},input:{borderWidth:1,borderColor:'#9CAFA3',borderRadius:8,padding:12,fontSize:18,color:'#152A23'},
+  title:{fontSize:32,fontWeight:'700',color:'#101F40'}, heading:{fontSize:22,fontWeight:'600',color:'#101F40'},
+  action:{minHeight:48,justifyContent:"center",paddingHorizontal:14,paddingVertical:13,backgroundColor:'#EAF1FF',borderRadius:12,alignItems:'center'},
+  primary:{backgroundColor:'#124DDB',paddingVertical:19,borderRadius:19}, actionText:{fontWeight:'600',fontSize:16,color:'#123CAD'},white:{color:'white'},pressed:{opacity:0.78,transform:[{scale:.98}]},
+  card:{padding:18,gap:10,backgroundColor:'white',borderRadius:24,marginTop:8},input:{borderWidth:1,borderColor:'#93A6C0',borderRadius:8,padding:12,fontSize:18,color:'#101F40'},
   footer:{flexDirection:'row',flexWrap:'wrap',gap:10}
 });

@@ -29,9 +29,11 @@ function BrandMark({ provider }) {
 }
 
 export default function LoginMethodGrid({ enabledProviders = {}, onChoose, disabled = false }) {
+  const methods=LOGIN_METHODS.filter(m=>enabledProviders?.[m.id]===true);
+  if(!methods.length)return null;
   return <div className="auth-methods">
     <div className="auth-method-grid" role="group" aria-label={t("Choose how to sign in")}>
-      {LOGIN_METHODS.map(method => {
+      {methods.map(method => {
         const available = enabledProviders?.[method.id] === true;
         return <button
           key={method.id}
@@ -45,6 +47,5 @@ export default function LoginMethodGrid({ enabledProviders = {}, onChoose, disab
         ><span className="auth-method-icon"><BrandMark provider={method.id}/></span><span className="auth-method-label">{method.label}</span></button>;
       })}
     </div>
-    <p className="auth-methods-note">{t("Social sign-in methods are available when configured. Email/password and passkey sign-in remain available.")}</p>
   </div>;
 }
