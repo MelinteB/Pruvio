@@ -24,7 +24,7 @@ export function Join() {
     data,
     error,
     loading
-  } = useLoad(() => request('/bills/' + token + '/invite'), [token]);
+  } = useLoad(() => request('/bills/' + encodeURIComponent(token) + '/invite'), [token]);
   const [params] = useSearchParams();
   const autoJoin = params.get('autojoin') === '1';
   const attemptedAutoJoin = useRef(false);
@@ -50,7 +50,7 @@ export function Join() {
     attemptedAutoJoin.current = true;
     void enterBill();
   }, [autoJoin, data, loading, error]);
-  return <><Title eyebrow={t("YOU'RE INVITED" )} title={t("Share the moment. Split the bill." )} />{loading ? <Spinner /> : error ? <Message error={error} /> : data && <Panel><Users size={36} /><h2>{t('Split')} · {data.source_name}</h2><p>{data.owner} · {t("Sign in with your own account and select the items you enjoyed.")}</p><Badge>{t(data.status)}</Badge>{err && <Message error={err} />}<div className="row"><button className="primary" disabled={busy} onClick={enterBill}>{busy ? 'Opening your bill…' : data.joined || data.is_owner ? t("Open your bill") : t("Join bill")}</button></div></Panel>}</>;
+  return <><Title eyebrow={t("YOU'RE INVITED" )} title={t("Share the moment. Split the bill." )} />{loading ? <Spinner /> : error ? <Panel><h2>{t('Invitation unavailable')}</h2><p role="alert">{t(error)}</p><p>{t('Ask the bill owner for a current invitation, or return to Pruvs.')}</p><Link className="secondary" to="/">{t('Back to Pruvs')}</Link></Panel> : data && <Panel><Users size={36} /><h2>{t('Split')} · {data.source_name}</h2><p>{data.owner} · {t("Sign in with your own account and select the items you enjoyed.")}</p><Badge>{t(data.status)}</Badge>{err && <p role="alert">{t(err)}</p>}<div className="row"><button className="primary" disabled={busy} onClick={enterBill}>{busy ? 'Opening your bill…' : data.joined || data.is_owner ? t("Open your bill") : t("Join bill")}</button></div></Panel>}</>;
 }
 function HoldAddQuantity({item,own,max,step,disabled,onSelect}){
  return <span className="pruvs-v7150-hold-wrap"><button type="button" disabled={disabled} aria-label={t('Add one')+' '+item.name} title={t("Add one item")} onClick={()=>onSelect(Math.min(max,own+step))}><Plus size={15}/></button></span>;
@@ -82,6 +82,24 @@ export default function Bill() {
     [fxPreview,setFxPreview]=useState(null),[fxError,setFxError]=useState(''),[paymentProfiles,setPaymentProfiles]=useState([]),[paymentProfileId,setPaymentProfileId]=useState(''),
     [paymentHistory,setPaymentHistory]=useState([]),[paymentHistoryError,setPaymentHistoryError]=useState(''),[paymentHistoryRevision,setPaymentHistoryRevision]=useState(0),[assignTarget,setAssignTarget]=useState('');
   const [unassigned,setUnassigned]=useState(false);
+  const [shareBusy,setShareBusy]=useState(false),[renewRequired,setRenewRequired]=useState(false),[shareError,setShareError]=useState('');
+  async function openInvitation(){
+    if(shareBusy)return;
+    setShareBusy(true);setShareError('');setRenewRequired(false);
+    try{
+      const invite=await request('/bills/'+encodeURIComponent(token)+'/invite');
+      if(invite.invitation_current===false){
+        if(invite.is_owner&&invite.status==='open')setRenewRequired(true);
+        else setShareError(t('This invitation has expired. Ask the bill owner for a current invitation.'));
+      }else setShare(true);
+    }catch(e){setShareError(e.message)}finally{setShareBusy(false)}
+  }
+  async function renewInvitation(){
+    if(shareBusy)return;
+    setShareBusy(true);setShareError('');
+    try{await send('/bills/'+encodeURIComponent(token)+'/invite/renew');setRenewRequired(false);setShare(true)}
+    catch(e){setShareError(e.message)}finally{setShareBusy(false)}
+  }
   const colors = participantColors(data?.participants || []);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('view');
@@ -276,9 +294,9 @@ export default function Bill() {
   const mine = data.participants.find(p => p.participant_id === data.my_participant_id),
     owner = data.owner_user_id === user.id,
     settled = data.status !== 'open',
-    link = location.origin + '/join/' + token,
+    link = location.origin + '/join/' + encodeURIComponent(token),
     payment = data.owner_payment_details, paymentLink = payment?.payment_link || payment?.revolut_payment_link, linkMethod = payment?.payment_link ? 'payment_link' : 'revolut';
-  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{t(settled?'Closed':data.remaining_total>0?(data.assigned_total>0?'In progress':'Draft'):'Ready to review')}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} onClick={() => setShare(true)}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
+  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{t(settled?'Closed':data.remaining_total>0?(data.assigned_total>0?'In progress':'Draft'):'Ready to review')}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} disabled={shareBusy} onClick={openInvitation}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}{shareError&&<Panel><p role="alert">{t(shareError)}</p><button type="button" className="secondary" onClick={()=>setShareError('')}>{t('Done')}</button></Panel>}{renewRequired&&<Panel title={t('Renew invitation')}><p>{t('This invitation has expired. Renew it for seven days? Previously shared links to this bill will work again for eligible participants.')}</p><div className="row"><button type="button" className="primary" disabled={shareBusy} onClick={renewInvitation}>{t('Renew invitation')}</button><button type="button" className="secondary" disabled={shareBusy} onClick={()=>setRenewRequired(false)}>{t('Cancel')}</button></div></Panel>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /></div>
  <BillFlowNav active={section} onChange={chooseSection} />
  {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title={t("How to divide this bill")}>
@@ -299,7 +317,7 @@ export default function Bill() {
  {section==='people'&&<section id="core-bill-people" className="bill-workspace-people">
    <Panel title={t("People at the table" )}>
 
-     <RoundTable participants={data.participants} myParticipantId={data.my_participant_id} expectedCount={data.expected_participants_count} currency={data.currency} status={data.status} onInvite={() => setShare(true)}/>
+     <RoundTable participants={data.participants} myParticipantId={data.my_participant_id} expectedCount={data.expected_participants_count} currency={data.currency} status={data.status} onInvite={openInvitation}/>
      <div className="bill-message-list" aria-label={t("Contact participants" )}>
        {data.participants.filter(p=>p.participant_id!==data.my_participant_id).map(p=>{
          const phone=String(p.phone_number||'').replace(/\D/g,'');
