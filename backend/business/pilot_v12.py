@@ -11,6 +11,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .db import get_db
+from .campaign_availability import campaign_accepts_new_activity
 from .config import get_settings
 from .models import Merchant,Program,Membership,ReceiptClaim,Reward,Store,Staff,utcnow
 from .models_v06 import ReceiptEvidence
@@ -53,6 +54,8 @@ def eligible(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=D
         return {'eligible':False,'reason':'program_unavailable'}
     if p.status!='published':
         return {'eligible':False,'reason':'program_not_published','program_id':p.id}
+    if not campaign_accepts_new_activity(db,p):
+        return {'eligible':False,'reason':'campaign_expired','program_id':p.id}
     if not program_pilot_allowed(db,p):
         return {'eligible':False,'reason':'program_approval_required','program_id':p.id,'store_id':p.store_id}
     readiness=merchant_receipt_report(db,p.merchant_id,p.id)
@@ -80,7 +83,7 @@ def submit_customer_receipt(payload:CustomerReceiptIn,consumer_id:str=Depends(cu
 def _submit_customer_receipt(payload,consumer_id,db,*,with_code):
     ready()
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published' or not program_pilot_allowed(db,p) or not merchant_receipt_report(db,p.merchant_id,p.id)['receipt_review_ready']:
+    if not p or p.status!='published' or not campaign_accepts_new_activity(db,p) or not program_pilot_allowed(db,p) or not merchant_receipt_report(db,p.merchant_id,p.id)['receipt_review_ready']:
         raise HTTPException(404,'Program unavailable')
     membership_id=db.scalar(select(Membership.id).where(
         Membership.program_id==p.id,Membership.consumer_id==consumer_id))

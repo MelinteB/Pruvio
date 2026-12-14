@@ -1,11 +1,14 @@
+import {ShareItem,Initial} from './Pocket';
 import { t } from "./i18n";
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { Users, Share2, Copy, Minus, Plus, Check, CheckCircle2, ArrowRight, ClipboardList, ExternalLink, MessageCircle, ReceiptText, UserRoundX } from 'lucide-react';
 import ItemSwipeGesture from './ItemSwipeGesture';
 import { request, send, money, copy } from './api';
 import { useApp, useLoad, Title, Panel, Field, Spinner, Message, Badge } from './common';
-import RoundTable, { ClosedBillNotice } from './professional/RoundTable';
+import RoundTable from './professional/RoundTable';
+import ParticipantPayment from './professional/ParticipantPayment';
+import {BillTimeline, ParticipantShareList, OwnerToolbar, UnassignedSwitch, filterUnassigned, AllocationItemName, AllocationItemCard, AllocationItemList} from './professional/BillMobileFlow';
 import InviteDialog from './professional/InviteDialog';
 import RemoveParticipantDialog from './professional/RemoveParticipantDialog';
 import './remove-participant.css';
@@ -23,7 +26,7 @@ export function Join() {
     data,
     error,
     loading
-  } = useLoad(() => request('/bills/' + token + '/invite'), [token]);
+  } = useLoad(() => request('/bills/' + encodeURIComponent(token) + '/invite'), [token]);
   const [params] = useSearchParams();
   const autoJoin = params.get('autojoin') === '1';
   const attemptedAutoJoin = useRef(false);
@@ -49,10 +52,10 @@ export function Join() {
     attemptedAutoJoin.current = true;
     void enterBill();
   }, [autoJoin, data, loading, error]);
-  return <><Title eyebrow={t("YOU'RE INVITED" )} title={t("Share the moment. Split the bill." )} />{loading ? <Spinner /> : error ? <Message error={error} /> : data && <Panel><Users size={36} /><h2>{t('Split')} · {data.source_name}</h2><p>{data.owner} · {t("Sign in with your own account and select the items you enjoyed.")}</p><Badge>{data.status}</Badge>{err && <Message error={err} />}<div className="row"><button className="primary" disabled={busy} onClick={enterBill}>{busy ? 'Opening your bill…' : data.joined || data.is_owner ? t("Open your bill") : t("Join bill")}</button></div></Panel>}</>;
+  return <><Title eyebrow={t("YOU'RE INVITED" )} title={t("Share the moment. Split the bill." )} />{loading ? <Spinner /> : error ? <Panel><h2>{t('Invitation unavailable')}</h2><p role="alert">{t(error)}</p><p>{t('Ask the bill owner for a current invitation, or return to Pruvs.')}</p><Link className="secondary" to="/">{t('Back to Pruvs')}</Link></Panel> : data && <Panel><Users size={36} /><h2>{t('Split')} · {data.source_name}</h2><p>{data.owner} · {t("Sign in with your own account and select the items you enjoyed.")}</p><Badge>{t(data.status)}</Badge>{err && <p role="alert">{t(err)}</p>}<div className="row"><button className="primary" disabled={busy} onClick={enterBill}>{busy ? 'Opening your bill…' : data.joined || data.is_owner ? t("Open your bill") : t("Join bill")}</button></div></Panel>}</>;
 }
 function HoldAddQuantity({item,own,max,step,disabled,onSelect}){
- return <span className="pruvs-v7150-hold-wrap"><button type="button" disabled={disabled} aria-label={'Add one '+item.name} title={t("Add one item")} onClick={()=>onSelect(Math.min(max,own+step))}><Plus size={15}/></button></span>;
+ return <span className="pruvs-v7150-hold-wrap"><button type="button" disabled={disabled} aria-label={t('Add one')+' '+item.name} title={t("Add one item")} onClick={()=>onSelect(Math.min(max,own+step))}><Plus size={15}/></button></span>;
 }
 
 export default function Bill() {
@@ -80,12 +83,34 @@ export default function Bill() {
     [manualRate,setManualRate]=useState(''),[useManualRate,setUseManualRate]=useState(false),
     [fxPreview,setFxPreview]=useState(null),[fxError,setFxError]=useState(''),[paymentProfiles,setPaymentProfiles]=useState([]),[paymentProfileId,setPaymentProfileId]=useState(''),
     [paymentHistory,setPaymentHistory]=useState([]),[paymentHistoryError,setPaymentHistoryError]=useState(''),[paymentHistoryRevision,setPaymentHistoryRevision]=useState(0),[assignTarget,setAssignTarget]=useState('');
+  const [unassigned,setUnassigned]=useState(false);
+  const [ownerTool,setOwnerTool]=useState('');
+  const [shareBusy,setShareBusy]=useState(false),[renewRequired,setRenewRequired]=useState(false),[shareError,setShareError]=useState('');
+  async function openInvitation(){
+    if(shareBusy)return;
+    setShareBusy(true);setShareError('');setRenewRequired(false);
+    try{
+      const invite=await request('/bills/'+encodeURIComponent(token)+'/invite');
+      if(invite.invitation_current===false){
+        if(invite.is_owner&&invite.status==='open')setRenewRequired(true);
+        else setShareError(t('This invitation has expired. Ask the bill owner for a current invitation.'));
+      }else setShare(true);
+    }catch(e){setShareError(e.message)}finally{setShareBusy(false)}
+  }
+  async function renewInvitation(){
+    if(shareBusy)return;
+    setShareBusy(true);setShareError('');
+    try{await send('/bills/'+encodeURIComponent(token)+'/invite/renew');setRenewRequired(false);setShare(true)}
+    catch(e){setShareError(e.message)}finally{setShareBusy(false)}
+  }
   const colors = participantColors(data?.participants || []);
   const [searchParams, setSearchParams] = useSearchParams();
+  const routeLocation = useLocation();
+  const paymentFocus = searchParams.get('payment')==='1' ? routeLocation.key : '';
   const requested = searchParams.get('view');
-  // The summary is a route-driven step, not content below item selection.
-  const section = requested === 'summary' ? 'summary' : requested === 'people' ? 'people' : 'items';
-  const chooseSection = next => setSearchParams(current => {const params=new URLSearchParams(current);params.set('view',next);return params;});
+  // Legacy review links now open the combined People & Payment step.
+  const section = requested === 'summary' || requested === 'people' ? 'people' : 'items';
+  const chooseSection = next => setSearchParams(current => {const params=new URLSearchParams(current);params.set('view',next);params.delete('payment');return params;});
   // Each step replaces the preceding view and starts at the top of the screen.
   useEffect(() => {
     document.documentElement.scrollTop = 0;
@@ -128,7 +153,7 @@ export default function Bill() {
     load();
     function connect() {
       if (!active) return;
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/live/${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/v1/live/${encodeURIComponent(token)}`);
       ws.onopen = () => {
         retryCount = 0;
         if (active) setLive(t("Live"));
@@ -194,7 +219,7 @@ export default function Bill() {
     }catch(e){setError(e.message);try{setData(await request('/bills/'+encodeURIComponent(token)))}catch{}}
     finally{saving.current=false;setBusy(false)}
   }
-  async function nextToSummary() {
+  async function nextToPeople() {
     if (!data || saving.current) return;
     const isOwner = data.owner_user_id === user.id;
     const own = data.participants.find(p => p.participant_id === data.my_participant_id);
@@ -217,7 +242,7 @@ export default function Bill() {
         setBusy(false);
       }
     }
-    chooseSection('summary');
+    chooseSection('people');
   }
   async function select(item, quantity) {
     if (saving.current) return;
@@ -274,116 +299,89 @@ export default function Bill() {
   const mine = data.participants.find(p => p.participant_id === data.my_participant_id),
     owner = data.owner_user_id === user.id,
     settled = data.status !== 'open',
-    link = location.origin + '/join/' + token,
-    payment = data.owner_payment_details, paymentLink = payment?.payment_link || payment?.revolut_payment_link, linkMethod = payment?.payment_link ? 'payment_link' : 'revolut';
-  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><span className="core-overline">{t("SHARED BILL")}</span><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{data.status}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} onClick={() => setShare(true)}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}
- <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /></div>
+    link = window.location.origin + '/join/' + encodeURIComponent(token),
+    payment = data.owner_payment_details;
+  return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{t(settled?'Closed':data.remaining_total>0?(data.assigned_total>0?'In progress':'Draft'):'Ready to review')}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} disabled={shareBusy} onClick={openInvitation}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}{shareError&&<Panel><p role="alert">{t(shareError)}</p><button type="button" className="secondary" onClick={()=>setShareError('')}>{t('Done')}</button></Panel>}{renewRequired&&<Panel title={t('Renew invitation')}><p>{t('This invitation has expired. Renew it for seven days? Previously shared links to this bill will work again for eligible participants.')}</p><div className="row"><button type="button" className="primary" disabled={shareBusy} onClick={renewInvitation}>{t('Renew invitation')}</button><button type="button" className="secondary" disabled={shareBusy} onClick={()=>setRenewRequired(false)}>{t('Cancel')}</button></div></Panel>}
+ <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /><BillTimeline data={data}/></div>
  <BillFlowNav active={section} onChange={chooseSection} />
- {CORE_V7140&&owner&&section==='items'&&<Panel className="pruvs-v7150-allocation-panel" title={t("How to divide this bill")}>
-   <p className="muted">{t("Choose how the receipt is shared. You can switch back to item-by-item selections at any time.")}</p>
-   <div className="pruvs-split-mode-actions" role="group" aria-label={t("Choose how to split this bill")}>
+ {!owner&&mine&&<ParticipantPayment data={data} mine={mine} busy={busy} onAction={act} onCopy={copied} focusRequest={paymentFocus}/>}
+ {owner&&<Panel className="pruvs-v7150-allocation-panel" title={section==='items'?t("How to divide this bill"):null}>
+   {CORE_V7140&&section==='items'&&<><div className="pruvs-split-mode-actions" role="group" aria-label={t("Choose how to split this bill")}>
      <button type="button" className={'pruvs-split-mode-card '+(data.allocation_mode==='items'?'is-selected':'')} aria-pressed={data.allocation_mode==='items'} disabled={busy||settled||data.allocation_mode==='items'} onClick={()=>applyAllocation('items')}>
        <span className="pruvs-split-choice-icon"><ClipboardList size={20}/></span><span><strong>{t("Choose items")}</strong><small>{t("Each person selects what they ordered")}</small></span><CheckCircle2 className="pruvs-split-choice-check" size={18}/>
      </button>
      <button type="button" className={'pruvs-split-mode-card '+(data.allocation_mode==='equal'?'is-selected':'')} aria-pressed={data.allocation_mode==='equal'} disabled={busy||settled||data.allocation_mode==='equal'||data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2} onClick={()=>{
-       if(window.confirm('Replace the current selections with an equal split? You can restore them afterwards.'))applyAllocation('equal')
+       if(window.confirm(t('Replace the current selections with an equal split? You can restore them afterwards.')))applyAllocation('equal')
      }}>
        <span className="pruvs-split-choice-icon"><Users size={20}/></span><span><strong>{t("Split equally")}</strong><small>{t("Divide the total evenly between everyone")}</small></span><CheckCircle2 className="pruvs-split-choice-check" size={18}/>
      </button>
    </div>{(data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2)&&<p className="pruvs-split-help"><Users size={15}/> {t("Everyone needs to join before an equal split is available (")}{data.joined_participants_count} {t("of")} {data.expected_participants_count} {t("joined).")}</p>}
-   <details className="pruvs-advanced-allocation"><summary><span><ClipboardList size={15}/> {t("More allocation options")}</span></summary><div className="pruvs-v7150-assign-all"><label htmlFor="pruvs-assign-everything">{t("Assign all items to one person")}</label><select id="pruvs-assign-everything" disabled={busy||settled||data.allocation_mode==='equal'} value={assignTarget||String(data.participants?.[0]?.participant_id||'')} onChange={e=>setAssignTarget(e.target.value)}>{data.participants.map(p=><option key={p.participant_id} value={p.participant_id}>{p.display_name}{p.participant_id===data.my_participant_id?' (you)':''}</option>)}</select><button className="secondary" type="button" disabled={busy||settled||data.allocation_mode==='equal'||!data.participants.length} onClick={()=>{const pid=Number(assignTarget||data.participants[0]?.participant_id);const participant=data.participants.find(p=>p.participant_id===pid);if(participant&&window.confirm('Assign all items to '+participant.display_name+' and replace existing selections?'))applyAllocation('assign-all',{participant_id:pid})}}>{t("Apply to all")}</button></div></details>
- </Panel>}
- <InviteDialog open={share} onClose={() => setShare(false)} shareUrl={link} billName={data.source_name || 'Shared bill'} onCopied={copied} seatsFull={data.joined_participants_count >= data.expected_participants_count} />
- <RemoveParticipantDialog participant={removeTarget} busy={busy} error={removeError} onCancel={() => { if (!busy) {setRemoveTarget(null);setRemoveError('');} }} onConfirm={confirmRemoval} />
- {section==='people'&&<section id="core-bill-people" className="bill-workspace-people">
-   <Panel title={t("People at the table" )}>
-     <p className="muted">{t("Everyone can see their current share. Use WhatsApp or SMS to contact a participant; messages are sent outside Pruvs.")}</p>
-     <RoundTable participants={data.participants} myParticipantId={data.my_participant_id} expectedCount={data.expected_participants_count} currency={data.currency} status={data.status} onInvite={() => setShare(true)}/>
-     <div className="bill-message-list" aria-label={t("Contact participants" )}>
-       {data.participants.filter(p=>p.participant_id!==data.my_participant_id).map(p=>{
-         const phone=String(p.phone_number||'').replace(/\D/g,'');
-         const message=`Hi ${p.display_name||'there'}, here's our Pruvs bill: ${link}`;
-         return <div key={p.participant_id} className="bill-contact-row">
-           <div className="grow"><strong>{p.display_name}</strong><small>{money(p.total,data.currency)} · {p.payment_status==='received'?t('Owner confirmed receipt'):p.payment_status==='paid'?t('Payment reported'):t('Awaiting payment')}</small></div>
-           {phone?<a className="secondary" href={'https://wa.me/'+phone+'?text='+encodeURIComponent(message)} target="_blank" rel="noreferrer"><MessageCircle size={16}/> {t("WhatsApp")}</a>:<button className="secondary" onClick={()=>copied(message)}><Copy size={16}/> {t("Copy message")}</button>}
-           {phone&&<a className="secondary" href={'sms:'+phone+'?body='+encodeURIComponent(message)}>{t("SMS")}</a>}
-           {owner&&p.user_id&&<button disabled={busy || p.payment_status==='received'} onClick={()=>act('remind',{participant_id:p.participant_id})}>{t("Send reminder")}</button>}
-           {owner && !settled && (!CORE_V7140||data.allocation_mode!=='equal') && p.role !== 'owner' && <button type="button" className="pruvs-remove-trigger" disabled={busy || (p.payment_status || 'unpaid') !== 'unpaid'} title={(p.payment_status || 'unpaid') !== 'unpaid' ? t('Resolve payment activity before removing this participant.') : undefined} onClick={() => {setRemoveTarget(p);setRemoveError('')}}><UserRoundX size={16} />{t('Remove participant')}</button>}
-         </div>;
-       })}
-     </div>
-     <button className="secondary" onClick={()=>setShare(true)}><Share2 size={16}/> {t("Invite more people")}</button>
-   </Panel>
- </section>}
- <div className="two-column bill-layout v22-bill-layout">{section==='items'&&<div id="core-bill-items"><Panel title={t("Pick what you enjoyed")}><p className="muted">{t("Your choices save automatically and update for everyone.")}</p>{data.items.map(item => {
-          const {own, max, unavailable, selectedByMe, fullyAllocated, step} = itemAllocationState(item, data.my_participant_id);
-          const colorGradient = itemShareGradient(item, colors);
-          return <ItemSwipeGesture key={item.item_id} item={item} own={own} max={max} step={step} disabled={settled||busy|| (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onSelect={quantity=>select(item,quantity)} participantId={data.my_participant_id} colors={colors} className={'item ' + (unavailable ? 'unavailable ' : '') + (fullyAllocated ? 'is-fully-allocated ' : '') + (selectedByMe ? 'is-selected-by-me' : '')} style={colorGradient ? {'--item-share-background': colorGradient} : undefined}><div className="row between"><div className="grow"><strong>{item.name}</strong>{item.translated_name && item.translated_name !== item.name && <small>{item.translated_name}</small>}<small>{item.quantity} × {money(item.unit_price, data.currency)} · {item.remaining_quantity} {t("remaining")}</small>
- {CORE_V7140&&item.shared_item&&<small className="muted">{t("Shared among")} {item.assignments.length} {t("people; physical quantity remains")} {item.quantity}.</small>}{(selectedByMe || fullyAllocated) && <span className="bill-item-status" role="status"><Check size={14} aria-hidden="true"/>{t(fullyAllocated ? 'Fully allocated' : 'Selected by you')}</span>}</div><strong>{money(item.total_price, data.currency)}</strong></div><div className="row between wrap"><div className="assignment-tags">{item.assignments.map(a => <span key={a.assignment_id} className="badge participant-assignment" style={participantStyle(colors, a.participant_id)}>{a.assigned_to}{a.participant_id === mine.participant_id ? ' (' + t('you') + ')' : ''}: {CORE_V7140&&(item.shared_item||data.allocation_mode==='equal')?money(a.amount,data.currency):a.quantity}</span>)}</div><div className="quantity"><button aria-label={'Remove ' + item.name} disabled={settled || busy || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal')) || own <= 0} onClick={() => select(item, Math.max(0, own - step))}><Minus size={15} /></button><input aria-label={'Your quantity for ' + item.name} type="number" min="0" max={max} step={step} value={own} disabled={settled || busy || unavailable || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onChange={e => {
-                  const n = Number(e.target.value);
-                  if (Number.isFinite(n) && n >= 0 && n <= max) select(item, n);
-                }} /><HoldAddQuantity item={item} own={own} max={max} step={step} disabled={settled || busy || own >= max || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onSelect={quantity=>select(item,quantity)}/></div>
-  {CORE_V7140&&owner&&!settled&&data.allocation_mode!=='equal'&&<div className="row wrap">
-   {!item.shared_item&&item.assignments.length===0&&data.joined_participants_count>=2&&<button type="button" disabled={busy} onClick={()=>{
-     if(window.confirm('Share this item equally among everyone who has joined?'))
-       applyAllocation('share',{item_id:item.item_id,participant_ids:data.participants.map(p=>p.participant_id)})
-   }}>{t("Share with everyone")}</button>}
-   {item.shared_item&&<button type="button" disabled={busy} onClick={()=>{
-     if(window.confirm('Clear the shared allocations for this item?'))applyAllocation('unshare',{item_id:item.item_id})
-   }}>{t("Undo shared item")}</button>}
- </div>}</div></ItemSwipeGesture>;
-        })}</Panel>
- <div className="pruvs-next-summary">
-   <div><strong>{mine?.selection_confirmed_at?'Selection confirmed':'Finished selecting items?'}</strong>
-      <small>{owner?'Review the bill and available owner actions.':settled?'Review your share and payment status.':mine?.selection_confirmed_at?'Your owner has your selection. Next, review payment details.':'Select the items you enjoyed, then confirm them to the owner.'}</small></div>
-   <button type="button" className="primary" disabled={busy||(!owner&&!settled&&!mine?.items_count)} onClick={nextToSummary}>
-      {busy?'Saving…':!owner&&!settled&&!mine?.selection_confirmed_at?'Confirm selection & Next':'Next · Summary & payment'} <ArrowRight size={17}/>
-   </button>
- </div></div>}
- {section==='summary'&&<div className="pruvs-bill-summary-screen">
- <section id="core-bill-summary" className="bill-workspace-summary" aria-label={t("Summary and payment confirmation" )}><h2 className="bill-inline-summary-heading">{t("Summary & payment")}</h2>
-   {!owner&&<p className="pruvs-selection-summary-note" role="status">
-     {mine?.selection_confirmed_at?'Selection confirmed to the bill owner.':'Your choices are still being selected or reviewed.'} {t("Payment is tracked separately once the owner settles the bill.")} </p>}
-   {owner&&<div className="pruvs-selection-owner-panel" role="region" aria-label={t("Participant selection confirmations")}>
-     <div className="row between wrap"><strong>{t("Selection confirmations")}</strong><strong>
-        {data.participants.filter(p=>p.role!=='owner'&&p.selection_confirmed_at).length}/
-        {data.participants.filter(p=>p.role!=='owner').length} {t("participants confirmed")} </strong></div>
-     <p className="muted">{t("Participants confirm their item selection with Next. This does not report or verify payment.")}</p>
-     <div className="pruvs-selection-owner-people">{data.participants.filter(p=>p.role!=='owner').map(p=>
-       <div key={p.participant_id} className="pruvs-selection-person">
-         <span><strong>{p.display_name}</strong><small>{p.items_count} {t("item line")}{p.items_count===1?'':'s'} · {money(p.item_total,data.currency)}</small></span>
-         <span className={'pruvs-selection-badge '+(p.selection_confirmed_at?'is-complete':'')}>
-           {p.selection_confirmed_at?'Confirmed':p.items_count?'Selecting':'Not started'}
-         </span>
-       </div>)}</div>
-     <p className="muted">{data.can_close?'All items are assigned. You can review the available settlement and payment options below.':data.close_block_reason}</p>
-     <button type="button" className="secondary" onClick={()=>document.getElementById('core-bill-settle')?.scrollIntoView?.({block:'start',behavior:'smooth'})}> {t("View owner controls")} <ArrowRight size={16}/>
-     </button>
-   </div>}
-   {settled&&<ClosedBillNotice canPay={!owner}/>}
- <div className="bill-summary-details"><Panel title={t("Everyone's share")}><div className="row between wrap"><small>{data.currency_reference?`${data.currency_reference.manual?t('Manual rate'):data.currency_reference.provider.toUpperCase()} · 1 ${data.currency} = ${data.currency_reference.rate} ${data.currency_reference.target}${data.currency_reference.date?' · '+data.currency_reference.date:''}`:t('No currency reference set yet.')}</small></div>{data.currency_reference?.source_url&&<small><a href={data.currency_reference.source_url} target="_blank" rel="noreferrer">{t('Reference source')}</a></small>}{data.participants.map(p => <div className="participant pruvs-color-share" key={p.participant_id} style={participantStyle(colors, p.participant_id)}><div className="row between"><div><strong>{p.display_name}{p.user_id === user.id ? ' · ' + t('You') : ''}</strong><small>{p.role} · {p.payment_status==='received'?t('Owner confirmed'):p.payment_status==='paid'?t('Payment reported'):t('Awaiting payment')} {p.payment_method ? '· ' + p.payment_method.replace('_', ' ') : ''}</small></div><strong>{data.currency_reference && Number.isFinite(Number(p.reference_total)) ? money(p.reference_total,data.currency_reference.target) : money(p.total, data.currency)}</strong></div>{data.currency_reference && <small>{t("Original share (settled in")} {data.currency}): {money(p.total,data.currency)}</small>}<small>{t("Items")} {money(p.item_total, data.currency)} {t("+ tip")} {money(p.tip_share, data.currency)}</small></div>)}{settled && !owner && <details className="pruvs-v7149-inline-pay"><summary>{t("Pay the bill owner")} · {money(mine.total,data.currency)}</summary><div className="pruvs-v7149-pay-body"><p>{t("Your amount:")} <strong>{money(mine.total, data.currency)}</strong></p><p className="muted">{t("Payment happens outside Pruvs. Marking paid is your confirmation, not bank verification.")}</p>{paymentLink && <a className="primary full" href={paymentLink} target="_blank" rel="noreferrer" onClick={() => act('payment', {
-            method: linkMethod,
-            paid: false
-          })}>{t(payment?.payment_link?'Open payment link':'Open Revolut')} <ExternalLink size={17} /></a>}{payment?.iban && <details open><summary>{t("Use bank transfer")}</summary>{[[t("Recipient"), payment.recipient_name], ['IBAN', payment.iban], [t("Bank"), payment.bank_name], ['BIC', payment.bic], [t("Reference"), payment.payment_note]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="bank-field"><small>{k}</small><span>{v}</span><button aria-label={'Copy ' + k} onClick={() => copied(v)}><Copy size={15} /></button></div>)}</details>}{!payment?.iban && !paymentLink && <p>{t("The owner has not added payment details yet.")}</p>}<div className="row wrap"><button disabled={busy || ['paid','received'].includes(mine.payment_status)} aria-pressed={mine.payment_status === 'paid' && mine.payment_method === 'bank_transfer'} className={mine.payment_status === 'paid' && mine.payment_method === 'bank_transfer' ? 'paid-choice' : ''} onClick={() => act('payment', {
-              method: 'bank_transfer',
-              paid: true
-            })}>{mine.payment_status === 'paid' && mine.payment_method === 'bank_transfer' && <Check size={16} />}{t("I paid by bank transfer")}</button><button disabled={busy || ['paid','received'].includes(mine.payment_status)} aria-pressed={mine.payment_status === 'paid' && mine.payment_method === linkMethod} className={mine.payment_status === 'paid' && mine.payment_method === linkMethod ? 'paid-choice' : ''} onClick={() => act('payment', {
-              method: linkMethod,
-              paid: true
-            })}>{mine.payment_status === 'paid' && mine.payment_method === linkMethod && <Check size={16} />}{t(payment?.payment_link?'I paid via payment link':'I paid by Revolut')}</button><button disabled={busy || ['paid','received'].includes(mine.payment_status)} aria-pressed={mine.payment_status === 'paid' && mine.payment_method === 'cash'} onClick={() => act('payment', {method:'cash',paid:true})}>{t("I paid in cash")}</button></div>{mine.payment_status === 'paid' && <p className="muted">{t("To change the payment method, withdraw the current report first.")}</p>}</div></details>}
-   <PaymentConfirmation data={data} isOwner={owner} isBusy={busy} onAction={act} history={paymentHistory} historyError={paymentHistoryError} onRefresh={() => setPaymentHistoryRevision(current => current + 1)} />
- </Panel>
- {owner && <div id="core-bill-settle"><Panel title={t("Owner controls")}><div className="pruvs-v7150-owner-currency"><div><strong>{t("Currency reference")}</strong><small>{data.currency_reference?`1 ${data.currency} = ${data.currency_reference.rate} ${data.currency_reference.target}`:'Optional conversion reference · original amounts stay unchanged'}</small></div><button type="button" className="secondary" onClick={openCurrency}>{t("Set currency")}</button></div>{!settled ? <><div className="form-grid"><Field label={t("Tip type")}><select value={tip.mode} onChange={e => setTip({
+   </>}
+   <OwnerToolbar settled={settled} busy={busy} active={ownerTool} onSelect={key=>{if(key==='currency'){openCurrency();return;}if(key==='reminder'){setOwnerTool('');chooseSection('people');requestAnimationFrame(()=>document.querySelector('.combined-share-section')?.scrollIntoView?.({block:'start'}));return;}setOwnerTool(old=>old===key?'':key)}}/>
+   {ownerTool==='tip'&&!settled&&<div className="mobile-owner-tool"><div className="form-grid"><Field label={t("Tip type")}><select value={tip.mode} onChange={e => setTip({
                   ...tip,
                   mode: e.target.value
                 })}><option value="none">{t("No tip")}</option><option value="percent">{t("Percentage")}</option><option value="fixed">{t("Fixed amount")}</option></select></Field><Field label={t("Tip value")} type="number" min="0" max={tip.mode === 'percent' ? 100 : undefined} value={tip.value} onChange={e => setTip({
                 ...tip,
                 value: Number(e.target.value)
-              })} /></div><button disabled={busy} onClick={() => act('tip', tip)}>{t("Save tip")}</button><div className="people-action"><Field label={t("People")} type="number" min={data.joined_participants_count} max="20" value={people} onChange={e => setPeople(Number(e.target.value))} /><button disabled={busy||(CORE_V7140&&data.allocation_mode==='equal')} onClick={() => act('people', {
+              })} /></div><button disabled={busy} onClick={() => act('tip', tip)}>{t("Save tip")}</button></div>}
+   {ownerTool==='people'&&!settled&&<div className="mobile-owner-tool"><div className="people-action"><Field label={t("People")} type="number" min={data.joined_participants_count} max="20" value={people} onChange={e => setPeople(Number(e.target.value))} /><button disabled={busy||(CORE_V7140&&data.allocation_mode==='equal')} onClick={() => act('people', {
                 people
-              })}>{t("Update")}</button></div><Field label={t('Receive payment with')}><select value={paymentProfileId} disabled={!paymentProfiles.length} onChange={e=>setPaymentProfileId(e.target.value)}><option value="">{paymentProfiles.length?t('Default')+' · '+paymentProfiles[0].label:t('No payment profiles yet')}</option>{paymentProfiles.slice(1).map(profile=><option key={profile.id} value={profile.id}>{profile.label} · {profile.bank_name||'Link'}</option>)}</select></Field>{!paymentProfiles.length&&<p className="muted">{t('Add a payment profile under Account before closing this bill.')} <Link to="/account#account-payments">{t('Manage payment profiles')}</Link></p>}<button className="primary full" disabled={busy || !data.can_close || !paymentProfiles.length} onClick={() => act('settle',{payment_profile_id:paymentProfileId?Number(paymentProfileId):null})}>{t("Settle bill")} <Check size={17} /></button>{!data.can_close && <p className="muted">{data.close_block_reason}</p>}</> : <><p>{t("Reopening allows selections to change and resets payment status.")}</p><button disabled={busy} onClick={() => {
+              })}>{t("Update")}</button></div></div>}
+   {ownerTool==='close'&&<div className="mobile-owner-tool">{!settled?<><Field label={t('Receive payment with')}><select value={paymentProfileId} disabled={!paymentProfiles.length} onChange={e=>setPaymentProfileId(e.target.value)}><option value="">{paymentProfiles.length?t('Default')+' · '+paymentProfiles[0].label:t('No payment profiles yet')}</option>{paymentProfiles.slice(1).map(profile=><option key={profile.id} value={profile.id}>{profile.label} · {profile.bank_name||'Link'}</option>)}</select></Field>{!paymentProfiles.length&&<p className="muted">{t('Add a payment profile under Account before closing this bill.')} <Link to="/account#account-payments">{t('Manage payment profiles')}</Link></p>}<button className="primary full" disabled={busy || !data.can_close || !paymentProfiles.length} onClick={() => act('settle',{payment_profile_id:paymentProfileId?Number(paymentProfileId):null})}>{t("Settle bill")} <Check size={17} /></button>{!data.can_close && <p className="muted">{data.close_block_reason}</p>}</>:<><p>{t("Reopening allows selections to change and resets payment status.")}</p><button disabled={busy} onClick={() => {
               if (confirm(t("Reopen and reset all current payment confirmations? This does not undo any bank transfers."))) act('reopen');
-            }}>{t("Reopen bill")}</button></>}</Panel></div>}
+            }}>{t("Reopen bill")}</button></>}</div>}
+   {CORE_V7140&&section==='items'&&<details className="pruvs-advanced-allocation"><summary><span><ClipboardList size={15}/> {t("More allocation options")}</span></summary><div className="pruvs-v7150-assign-all"><label htmlFor="pruvs-assign-everything">{t("Assign all items to one person")}</label><select id="pruvs-assign-everything" disabled={busy||settled||data.allocation_mode==='equal'} value={assignTarget||String(data.participants?.[0]?.participant_id||'')} onChange={e=>setAssignTarget(e.target.value)}>{data.participants.map(p=><option key={p.participant_id} value={p.participant_id}>{p.display_name}{p.participant_id===data.my_participant_id?' (you)':''}</option>)}</select><button className="secondary" type="button" disabled={busy||settled||data.allocation_mode==='equal'||!data.participants.length} onClick={()=>{const pid=Number(assignTarget||data.participants[0]?.participant_id);const participant=data.participants.find(p=>p.participant_id===pid);if(participant&&window.confirm('Assign all items to '+participant.display_name+' and replace existing selections?'))applyAllocation('assign-all',{participant_id:pid})}}>{t("Apply to all")}</button></div></details>}
+ </Panel>}
+ <InviteDialog open={share} onClose={() => setShare(false)} shareUrl={link} billName={data.source_name || 'Shared bill'} onCopied={copied} seatsFull={data.joined_participants_count >= data.expected_participants_count} />
+ <RemoveParticipantDialog participant={removeTarget} busy={busy} error={removeError} onCancel={() => { if (!busy) {setRemoveTarget(null);setRemoveError('');} }} onConfirm={confirmRemoval} />
+ {section==='people'&&<section id="core-bill-people" className="bill-workspace-people combined-people-payment">
+   <Panel title={t("People & Payment")}>
+
+     <RoundTable participants={data.participants} myParticipantId={data.my_participant_id} expectedCount={data.expected_participants_count} currency={data.currency} status={data.status} onInvite={openInvitation}/>
+     <section className="combined-share-section" aria-label={t("Everyone's share")}><h3>{t("Everyone's share")}</h3><ParticipantShareList data={data} isOwner={owner} busy={busy} onAction={act}/></section>
+     {data.currency_reference&&<details className="mobile-reference"><summary>{t('Currency reference')}</summary><p>1 {data.currency} = {data.currency_reference.rate} {data.currency_reference.target}</p>{data.currency_reference.source_url&&<a href={data.currency_reference.source_url} target="_blank" rel="noreferrer">{t('Reference source')}</a>}</details>}<PaymentConfirmation data={data} isOwner={owner} isBusy={busy} onAction={act} history={paymentHistory} historyError={paymentHistoryError} onRefresh={()=>setPaymentHistoryRevision(current=>current+1)} historyOnly/>
+     <details className="mobile-contact-details"><summary>{t("Contact participants")}</summary><div className="bill-message-list" aria-label={t("Contact participants" )}>
+       {data.participants.filter(p=>p.participant_id!==data.my_participant_id).map(p=>{
+         const phone=String(p.phone_number||'').replace(/\D/g,'');
+         const message=`Hi ${p.display_name||'there'}, here's our Pruvs bill: ${link}`;
+         return <div key={p.participant_id} className="bill-contact-row">
+           <Initial name={p.display_name}/><div className="grow"><strong>{p.display_name}</strong><small>{money(p.total,data.currency)} · {p.payment_status==='received'?t('Owner confirmed receipt'):p.payment_status==='paid'?t('Payment reported'):t('Awaiting payment')}</small></div>
+           {phone?<a className="secondary" href={'https://wa.me/'+phone+'?text='+encodeURIComponent(message)} target="_blank" rel="noreferrer"><MessageCircle size={16}/> {t("WhatsApp")}</a>:<button className="secondary" onClick={()=>copied(message)}><Copy size={16}/> {t("Copy message")}</button>}
+           {phone&&<a className="secondary" href={'sms:'+phone+'?body='+encodeURIComponent(message)}>{t("SMS")}</a>}
+           {owner && !settled && (!CORE_V7140||data.allocation_mode!=='equal') && p.role !== 'owner' && <button type="button" className="pruvs-remove-trigger" disabled={busy || (p.payment_status || 'unpaid') !== 'unpaid'} title={(p.payment_status || 'unpaid') !== 'unpaid' ? t('Resolve payment activity before removing this participant.') : undefined} onClick={() => {setRemoveTarget(p);setRemoveError('')}}><UserRoundX size={16} />{t('Remove participant')}</button>}
+         </div>;
+       })}
+     </div>
+     </details><button type="button" className="primary full" onClick={()=>chooseSection('items')}>{t('Select items')} <ArrowRight size={18}/></button>
+   </Panel>
+ </section>}
+ <div className="two-column bill-layout v22-bill-layout">{section==='items'&&<div id="core-bill-items"><Panel title={t("Pick what you enjoyed")}>{data.allocation_mode!=='equal'&&<UnassignedSwitch checked={unassigned} count={data.items.filter(i=>Number(i.remaining_quantity)>0).length} onChange={setUnassigned}/>}
+ <AllocationItemList>{filterUnassigned(data.items,unassigned&&data.allocation_mode!=='equal').map((item,index,visibleItems) => {
+          const {own, max, unavailable, selectedByMe, fullyAllocated, step} = itemAllocationState(item, data.my_participant_id);
+          const colorGradient = itemShareGradient(item, colors);
+          return <AllocationItemCard key={item.item_id} item={item} currency={data.currency} fullyAllocated={fullyAllocated} firstCompleted={fullyAllocated&&(index===0||!itemAllocationState(visibleItems[index-1],data.my_participant_id).fullyAllocated)}><ItemSwipeGesture key={item.item_id} item={item} own={own} max={max} step={step} disabled={settled||busy|| (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onSelect={quantity=>select(item,quantity)} participantId={data.my_participant_id} colors={colors} className={'item ' + (unavailable ? 'unavailable ' : '') + (fullyAllocated ? 'is-fully-allocated ' : '') + (selectedByMe ? 'is-selected-by-me' : '')} style={colorGradient ? {'--item-share-background': colorGradient} : undefined}><div className="row between"><div className="grow"><AllocationItemName name={item.name} fullyAllocated={fullyAllocated}/>{item.translated_name && item.translated_name !== item.name && <small>{item.translated_name}</small>}<small>{item.quantity} × {money(item.unit_price, data.currency)} · {item.remaining_quantity} {t("remaining")}</small>
+ {CORE_V7140&&item.shared_item&&<small className="muted">{t("Shared among")} {item.assignments.length} {t("people; physical quantity remains")} {item.quantity}.</small>}{(selectedByMe || fullyAllocated) && <span className="bill-item-status" role="status"><Check size={14} aria-hidden="true"/>{t(fullyAllocated ? 'Fully allocated' : 'Selected by you')}</span>}</div><strong>{money(item.total_price, data.currency)}</strong></div><div className="row between wrap"><div className="assignment-tags">{item.assignments.map(a => <span key={a.assignment_id} className="badge participant-assignment" style={participantStyle(colors, a.participant_id)}>{a.assigned_to}{a.participant_id === mine?.participant_id ? ' (' + t('you') + ')' : ''}: {CORE_V7140&&(item.shared_item||data.allocation_mode==='equal')?money(a.amount,data.currency):a.quantity}</span>)}</div><div className="quantity"><button aria-label={t('Remove')+' ' + item.name} disabled={settled || busy || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal')) || own <= 0} onClick={() => select(item, Math.max(0, own - step))}><Minus size={15} /></button><input aria-label={t('Your quantity for')+' ' + item.name} type="number" min="0" max={max} step={step} value={own} disabled={settled || busy || unavailable || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onChange={e => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && n >= 0 && n <= max) select(item, n);
+                }} /><HoldAddQuantity item={item} own={own} max={max} step={step} disabled={settled || busy || own >= max || (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onSelect={quantity=>select(item,quantity)}/></div>
+  {CORE_V7140&&owner&&!settled&&data.allocation_mode!=='equal'&&<div className="row wrap">
+   {!item.shared_item&&item.assignments.length===0&&data.joined_participants_count>=2&&
+     <ShareItem item={item} currency={data.currency} people={data.participants} busy={busy}
+       onApply={participant_ids=>applyAllocation('share',{item_id:item.item_id,participant_ids})}/>}
+   {item.shared_item&&<button type="button" disabled={busy} onClick={()=>{
+     if(window.confirm(t('Clear the shared allocations for this item?')))applyAllocation('unshare',{item_id:item.item_id})
+   }}>{t("Undo shared item")}</button>}
+ </div>}</div></ItemSwipeGesture></AllocationItemCard>;
+        })}</AllocationItemList></Panel>
+ <div className="pruvs-next-summary">
+   {mine?.selection_confirmed_at&&<strong>{t("Selection confirmed")}</strong>}
+   <button type="button" className="primary" disabled={busy||(!owner&&!settled&&!mine?.items_count)} onClick={nextToPeople}>
+      {t(busy?'Saving…':!owner&&!settled&&!mine?.selection_confirmed_at?'Confirm selection & Next':'Next · People & Payment')} <ArrowRight size={17}/>
+   </button>
+ </div></div>}
+
+ </div>
  {fxOpen&&<div className="currency-dialog-backdrop" onClick={()=>setFxOpen(false)}><section className="currency-dialog pruvs-v7150-currency-dialog" role="dialog" aria-modal="true" aria-label={t('Currency setup')} onClick={e=>e.stopPropagation()}><h2>{t("Currency reference")}</h2><p className="muted">{t('The reference is calculated from each participant’s share including tip. The original payment amount stays in the bill currency.')}</p><div className="form-grid"><Field label={t('Reference source')}><select value={fxProvider} onChange={e=>{setFxProvider(e.target.value);setFxPreview(null)}}><option value="bnr">{t("BNR")}</option><option value="ecb">{t("ECB")}</option></select></Field><Field label={t('Reference currency')}><select value={targetCurrency} onChange={e=>{setTargetCurrency(e.target.value);setFxPreview(null)}}>{[...new Set([data.currency,...Object.keys(config?.currencies||{}),'RON','EUR','USD','GBP','CHF'])].map(code=><option key={code} value={code}>{code}</option>)}</select></Field></div><label className="check"><input type="checkbox" checked={useManualRate} onChange={e=>{setUseManualRate(e.target.checked);setFxPreview(null)}}/><span>{t('Use a manual rate instead of the published rate')}</span></label>{useManualRate&&<Field label={`1 ${data.currency} = ${targetCurrency}`} type="number" min="0.00000001" step="any" value={manualRate} onChange={e=>{setManualRate(e.target.value);setFxPreview(null)}}/>}<div className="row wrap"><button onClick={previewCurrency} disabled={busy}>{t('Preview rate')}</button>{fxPreview&&<strong>1 {data.currency} = {fxPreview.rate} {targetCurrency} · {fxPreview.manual?t('Manual rate'):`${fxPreview.provider.toUpperCase()} ${fxPreview.date||''}`}</strong>}</div>{fxError&&<Message error={fxError}/>}<div className="row wrap"><button className="primary" disabled={busy} onClick={saveCurrency}>{t('Save currency setup')}</button><button onClick={()=>setFxOpen(false)}>{t('Cancel')}</button></div></section></div>}
-</div></section></div>}</div></>;
+</>;
 }

@@ -77,7 +77,7 @@ def test_expired_merchant_session_is_not_reported_as_google_maps_failure():
     assert "pruvs-business-auth-expired" in places
     assert "res.status===401" in shell
     assert "window.addEventListener('pruvs-business-auth-expired',expire)" in shell
-    assert "const expire=()=>{setToken('');setMe(null);setModal('');setNotice(null)}" in shell
+    assert "const expire=()=>{updateSession('');setMe(null);setModal('');setNotice(null)}" in shell
 
 
 def test_transient_readiness_failure_does_not_hide_google_search():

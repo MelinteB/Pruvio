@@ -12,8 +12,16 @@ export function normalizeInvitePhone(value) {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
 }
 export function invitationText(billName, shareUrl, kind = 'bill') {
-  const label = kind === 'group' ? 'project' : 'bill';
-  return `Join our Pruvs ${label} (${String(billName || 'Shared bill').trim()}): ${shareUrl}`;
+  const label = t(kind === 'group' ? 'Join our Pruvs project' : 'Join our Pruvs bill');
+  return `${label} (${String(billName || 'Shared bill').trim()}): ${shareUrl}`;
+}
+
+export function validInvitationUrl(value,kind='bill',origin=window.location.origin){
+  try{
+    const url=new URL(value);
+    const path=kind==='group'?/^\/projects\/join\/[A-Za-z0-9_-]+\/?$/:/^\/join\/[A-Za-z0-9_-]+\/?$/;
+    return ['https:','http:'].includes(url.protocol)&&url.origin===origin&&!url.username&&!url.password&&path.test(url.pathname);
+  }catch{return false;}
 }
 
 export default function InviteDialog({ open = false, onClose = () => {}, shareUrl = '', billName = 'Shared bill', onCopied = async () => {}, onRevoke, seatsFull = false, kind = 'bill' }) {
@@ -94,10 +102,11 @@ export default function InviteDialog({ open = false, onClose = () => {}, shareUr
   }
 
   if (!open) return null;
+  if(!validInvitationUrl(shareUrl,kind))return <div className="pruvs-invite-overlay"><section className="pruvs-invite-dialog" role="dialog" aria-modal="true" aria-label={t('Invitation unavailable')}><div className="pruvs-invite-body"><p role="alert">{t('Invitation unavailable. Reopen the bill and try again.')}</p><button ref={closeRef} type="button" className="secondary" onClick={onClose}>{t('Close')}</button></div></section></div>;
   return <div className="pruvs-invite-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section ref={dialogRef} className="pruvs-invite-dialog" role="dialog" aria-modal="true" aria-labelledby="pruvs-invite-title" aria-describedby="pruvs-invite-description">
       <header className="pruvs-invite-header">
-        <div><span className="pruvs-invite-eyebrow">{kind === 'group' ? 'PRUVS · PROJECTS' : t("PRUVS · SHARED BILL")}</span><h2 id="pruvs-invite-title">{kind === 'group' ? 'Invite people to your project' : t("Invite people to your bill")}</h2><p id="pruvs-invite-description">{billName}</p></div>
+        <div><span className="pruvs-invite-eyebrow">{kind === 'group' ? t('PRUVS · PROJECTS') : t("PRUVS · SHARED BILL")}</span><h2 id="pruvs-invite-title">{kind === 'group' ? t('Invite people to your project') : t("Invite people to your bill")}</h2><p id="pruvs-invite-description">{billName}</p></div>
         <button ref={closeRef} type="button" className="pruvs-invite-close" aria-label={t("Close invitation" )} onClick={onClose}><X size={20}/></button>
       </header>
       <div className="pruvs-invite-body">
@@ -114,7 +123,7 @@ export default function InviteDialog({ open = false, onClose = () => {}, shareUr
           </div>
         </div>
         <div className="pruvs-invite-section"><div className="pruvs-invite-section-title"><h3>{t("Invite from contacts")}</h3><small>{t("Contacts stay on this device and are not uploaded to Pruvs.")}</small></div>
-          <button type="button" className="pruvs-invite-picker" onClick={pickContacts} disabled={!contactsAvailable}><Smartphone size={18}/> {contactsAvailable ? 'Choose phone contacts' : 'Contacts unavailable in this browser'}</button>
+          <button type="button" className="pruvs-invite-picker" onClick={pickContacts} disabled={!contactsAvailable}><Smartphone size={18}/> {t(contactsAvailable ? 'Choose phone contacts' : 'Contacts unavailable in this browser')}</button>
           <form className="pruvs-invite-manual" onSubmit={addContact}><input aria-label={t("Contact name" )} placeholder={t("Name (optional)" )} value={manualName} onChange={e => setManualName(e.target.value)}/><input type="tel" aria-label={t("International phone number" )} placeholder="+40…" value={manualPhone} onChange={e => setManualPhone(e.target.value)}/><button type="submit"><UserRoundPlus size={17}/> {t("Add")}</button></form>
           {error && <p className="pruvs-invite-error" role="alert">{error}</p>}
           {contacts.length > 0 && <div className="pruvs-invite-contacts" aria-label={t("Selected contacts" )}>{contacts.map((contact, index) => {

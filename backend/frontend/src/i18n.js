@@ -360,6 +360,13 @@ const ro={
   "Administrator access is required.": "Este necesar acces de administrator.",
   "Page not found": "Pagina nu a fost găsită",
   "Back to Pruvs": "Înapoi la Pruvs",
+  "Invitation unavailable": "Invitație indisponibilă",
+  "Invitation not found.": "Invitația nu a fost găsită.",
+  "Ask the bill owner for a current invitation, or return to Pruvs.": "Cere organizatorului o invitație valabilă sau revino în Pruvs.",
+  "This invitation has expired. Ask the bill owner for a current invitation.": "Această invitație a expirat. Cere organizatorului o invitație valabilă.",
+  "Renew invitation": "Reînnoiește invitația",
+  "This invitation has expired. Renew it for seven days? Previously shared links to this bill will work again for eligible participants.": "Această invitație a expirat. O reînnoiești pentru șapte zile? Linkurile distribuite anterior vor funcționa din nou pentru participanții eligibili.",
+  "Only an open bill invitation can be renewed.": "Doar invitația unei note deschise poate fi reînnoită.",
   "We couldn't display this page.": "Nu am putut afișa această pagină.",
   "Your saved data has not been changed.": "Datele salvate nu au fost modificate.",
   "Reload Pruvs": "Reîncarcă Pruvs",
@@ -1544,3 +1551,240 @@ Object.assign(ro, {
   'A receipt split between the people sharing the bill': 'Un bon împărțit între persoanele de la masă',
   'One bill, shared fairly': 'O notă, împărțită corect', 'Step': 'Pas'
 });
+
+Object.assign(ro,{
+  'Receipt library':'Bonurile mele','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
+  'Keep all four corners in view':'Încadrează toate cele patru colțuri',
+  'Share item':'Împarte articolul','Choose at least two people':'Alege cel puțin două persoane',
+  'Approved':'Aprobat','Submitted':'Trimis','Missing':'Lipsă','Items allocated':'Articole repartizate',
+  'Offline · Check your connection':'Ești offline · Verifică conexiunea','Back online':'Conexiune restabilită',
+  'Optional trip details':'Detalii opționale de deplasare','Uploading securely':'Se încarcă în siguranță',
+  'Select items':'Articole','Review':'Sumar','Open':'Deschisă','open':'Deschisă','settled':'Închisă',
+  'Open shared bills':'Note comune deschise','Settled shared bills':'Note comune închise',
+  'Archived records':'Înregistrări arhivate','Removed records':'Înregistrări eliminate',
+  'My loyalty wallet':'Portofelul meu','Discover':'Descoperă','Discover local loyalty programs':'Programe de fidelitate',
+  'Awaiting package review':'În așteptarea verificării','Merchant verified':'Verificat de comerciant',
+  'Forfeited on leaving':'Pierdut la retragere','Rejected':'Respins','Tip':'Bacșiș',
+  'Next · Summary & payment':'Înainte · Sumar și plată','Confirm selection & Next':'Confirmă și continuă',
+  'Selection confirmed':'Selecție confirmată','Selecting':'Alege articole','Confirmed':'Confirmat','Not started':'Neînceput',
+  'owner':'organizator','participant':'participant','processed':'procesat',
+  'Optional conversion reference · original amounts stay unchanged':'Conversie opțională · sumele originale nu se schimbă',
+  'Replace the current selections with an equal split? You can restore them afterwards.':'Înlocuiești selecțiile cu o împărțire egală? Le poți restabili ulterior.',
+  'Clear the shared allocations for this item?':'Anulezi împărțirea acestui articol?',
+  'Your quantity for':'Cantitatea ta pentru','Add one':'Adaugă o unitate','scans left':'scanări rămase',
+  'reports left':'deconturi rămase','Monthly allowance used · extra scan 2 PC':'Limită lunară atinsă · scanare suplimentară 2 PC',
+  'Monthly report allowance exhausted. Use 5 PC per extra report or view Membership.':'Limită atinsă. Folosește 5 PC pentru fiecare decont suplimentar sau verifică abonamentul.',
+  'Check items and quantities':'Verifică articolele și cantitățile','Check the amounts before splitting':'Verifică sumele înainte de împărțire',
+  'receipt':'bon','receipts':'bonuri','split':'împărțire','receipt slots remaining':'locuri rămase pentru bonuri',
+  'receipt slot remaining':'loc rămas pentru bon','Close':'Închide','No open splits.':'Nu ai note deschise.',
+  'No settled splits.':'Nu ai note închise.','No receipts in this view.':'Nu există bonuri în această listă.',
+  'All items are assigned.':'Toate articolele sunt repartizate.','item lines':'poziții pe bon',
+  'Ready to review':'Gata de verificare','In progress':'În curs','Draft':'Ciornă','Closed':'Închisă',
+  'Reported received':'Încasare declarată','Check progress':'Verifică progresul','Available rewards':'Recompense disponibile'
+});
+Object.assign(ro,{
+ 'Country prefix':'Prefix','number checked for':'număr verificat pentru','Choose your country':'Alege țara',
+ 'Your wallet':'Portofelul tău','View wallet':'Vezi portofelul','Change number of people':'Modifică numărul de persoane',
+ 'Add a person':'Adaugă o persoană','Remove a person':'Elimină o persoană','Scan date unavailable':'Dată necunoscută',
+ 'Unassigned':'Nerepartizat','Show all items':'Toate articolele','Only unassigned':'Doar nerepartizate'
+});
+
+Object.assign(ro,{
+ 'Code copied':'Cod copiat','Select the code to copy it manually':'Selectează codul și copiază-l manual',
+ 'Phone number is required for sharing.':'Numărul de telefon este necesar pentru distribuire.',
+ 'Choose a supported country code.':'Alege un prefix disponibil.',
+ 'Use numbers and standard separators only.':'Folosește doar cifre și separatori standard.',
+ 'Phone prefix does not match the selected country.':'Prefixul nu corespunde țării alese.',
+ 'Phone number length is invalid for the selected country.':'Verifică numărul de cifre pentru țara aleasă.'
+});
+
+Object.assign(ro, {
+  "Bill organizer": "Organizatorul notei",
+  "Bill journey overview": "Parcursul notei",
+  "Everyone’s next step, in one place": "Următorul pas pentru fiecare, într-un singur loc",
+  "Bill progress": "Progresul notei",
+  "Review and close bill": "Verifică și închide nota",
+  "Review item allocations": "Verifică repartizarea produselor",
+  "Confirm received payments": "Confirmă plățile primite",
+  "Select and confirm items": "Alege și confirmă produsele",
+  "Waiting for owner confirmation": "Așteaptă confirmarea organizatorului",
+  "Pay and report payment": "Achită și declară plata",
+  "Review items": "Verifică produsele",
+  "Close bill": "Închide nota",
+  "Payment": "Plată",
+  "Custom selection": "Selecție personalizată",
+  "Suggested from your project name": "Sugestie pe baza numelui proiectului",
+  "Your cover": "Coperta ta",
+  "Suggested cover": "Copertă sugerată",
+  "Creating…": "Se creează…",
+  "My projects": "Proiectele mele",
+  "Shared with me": "Partajate cu mine",
+  "Invitation pending": "Invitație în așteptare",
+  "Created by you": "Creat de tine",
+  "Shared project": "Proiect partajat",
+  "No matching projects": "Niciun proiect găsit",
+  "Your shared plans start here": "Planurile voastre comune încep aici",
+  "Try another name or filter.": "Încearcă alt nume sau filtru.",
+  "Create a Project to organize bills with friends and family.": "Creează un proiect pentru a organiza cheltuielile cu prietenii și familia.",
+  "Split this expense": "Împarte această cheltuială",
+  "Choose at least one participant.": "Alege cel puțin un participant.",
+  "Enter non-negative numbers for each participant.": "Introdu valori pozitive sau zero pentru fiecare participant.",
+  "Participant percentages must total exactly 100%.": "Procentele participanților trebuie să însumeze exact 100%.",
+  "The amount is divided equally, with exact-cent rounding.": "Suma se împarte egal, cu rotunjire exactă la bani.",
+  "Shares are relative weights, not purchased item quantities.": "Părțile reprezintă ponderi relative, nu cantități de produse.",
+  "Changing one percentage automatically distributes the remainder; the total must be 100%.": "Modificarea unui procent repartizează automat diferența; totalul trebuie să fie 100%.",
+  "Amounts must add up to the original bill total.": "Sumele trebuie să însumeze totalul notei originale.",
+  "Date unavailable": "Dată indisponibilă",
+  "Reminder queued for {name}. Delivery depends on notification preferences.": "Mementoul pentru {name} a fost programat. Livrarea depinde de preferințele de notificare.",
+  "Receipt and splits from": "Bon și împărțiri de la",
+  "Remove {name} from this project?": "Elimini participantul {name} din proiect?",
+  "Leave this project?": "Părăsești acest proiect?",
+  "Delete this project? Existing receipts and Split Bills stay in your account. Projects with confirmed payments cannot be deleted.": "Ștergi proiectul? Bonurile și notele împărțite existente rămân în cont. Proiectele cu plăți confirmate nu pot fi șterse.",
+  "Choose a receiving profile below before requesting payment.": "Alege mai jos un profil de încasare înainte de a solicita plata.",
+  "{name} has not shared payment details. Ask them to choose a profile.": "{name} nu a partajat detaliile de plată. Solicită alegerea unui profil.",
+  "Multiple currencies": "Mai multe valute",
+  "Original currencies preserved": "Valutele originale sunt păstrate",
+  "Bill status:": "Starea notei:",
+  "Remove this bill from the Project? Its original receipt or Split Bill remains saved.": "Elimini această notă din proiect? Bonul original sau nota împărțită rămâne salvată.",
+  "{name} balances": "Soldurile participantului {name}",
+  "Paid by this participant": "Achitat de acest participant",
+  "Due": "De achitat",
+  "No amount due": "Nicio sumă de achitat",
+  "Revoke all unaccepted project invitation links?": "Revoci toate linkurile de invitație neacceptate?",
+  "Needs allocation": "Necesită repartizare",
+  "Payment confirmed": "Plată confirmată",
+  "Managed in Split Bill": "Gestionat în nota împărțită",
+  "Not yet paid": "Neachitat",
+  "is on": "este activ",
+  "is off": "este inactiv",
+  "Sending…": "Se trimite…",
+  "invited": "invitat",
+  "confirmed": "confirmat",
+  "Equal": "Egal",
+  "Percent": "Procent",
+  "Shares": "Părți",
+  "Chat": "Conversație",
+  "Ski Trip": "Excursie la schi",
+  "Holidays": "Vacanță",
+  "Weekend": "Weekend",
+  "Family": "Familie",
+  "Party": "Petrecere",
+  "Ski & mountains": "Schi și munte",
+  "Beach & holidays": "Plajă și vacanță",
+  "City break": "Escapadă urbană",
+  "Camping": "Camping",
+  "Party & friends": "Petrecere și prieteni",
+  "Road trip": "Excursie cu mașina",
+  "Food & dining": "Mâncare și restaurante",
+  "Work": "Muncă",
+  "Sports": "Sport",
+  "Birthday": "Aniversare",
+  "Wedding": "Nuntă",
+  "Nature": "Natură",
+  "Copy failed. Select the link and copy manually.": "Copierea a eșuat. Selectează linkul și copiază-l manual.",
+  "Copy failed. Select the reference manually.": "Copierea a eșuat. Selectează referința manual.",
+  "Copy failed. Select the IBAN manually.": "Copierea a eșuat. Selectează IBAN-ul manual.",
+  "Request failed. Please try again.": "Solicitarea a eșuat. Încearcă din nou.",
+  "illustration": "ilustrație",
+  "Request ID": "ID solicitare",
+  "All payments confirmed": "Toate plățile sunt confirmate",
+  "Await bill closure": "Așteaptă închiderea notei",
+  "View payment status": "Vezi starea plăților",
+  "Not yet joined": "Încă nu s-au alăturat"
+});
+
+Object.assign(ro, {"Selecting items":"Selectează produse","Bill closed":"Nota închisă","Payment confirmed by owner":"Plată confirmată de organizator","Payment pending":"Plată în așteptare","Awaiting selection":"Selecție în așteptare","Pay":"Plătește","Reminders":"Mementouri","Completed items":"Produse repartizate","Tap to edit":"Apasă pentru editare"});
+
+Object.assign(ro, {
+  "Scan the invitation QR code from the bill owner.": "Scanează codul QR de invitație de la organizatorul notei.",
+  "Scan invitation QR code": "Scanează codul QR de invitație",
+  "Enter invitation link": "Introdu linkul de invitație",
+  "Camera preview": "Previzualizare cameră",
+  "Position the QR code inside the frame.": "Poziționează codul QR în interiorul cadrului.",
+  "Opening camera…": "Se deschide camera…",
+  "Cancel scan": "Anulează scanarea",
+  "This is not a valid invitation for this Pruvs website.": "Aceasta nu este o invitație validă pentru acest site Pruvs.",
+  "Unable to scan the QR code. Try again or enter the invitation link.": "Codul QR nu a putut fi scanat. Încearcă din nou sau introdu linkul de invitație.",
+  "Camera access was denied. Allow camera access or enter the invitation link.": "Accesul la cameră a fost refuzat. Permite accesul sau introdu linkul de invitație.",
+  "Camera unavailable. Try again or enter the invitation link.": "Camera nu este disponibilă. Încearcă din nou sau introdu linkul de invitație.",
+  "or": "sau"
+});
+
+Object.assign(ro, {
+  "Your payment": "Plata ta",
+  "Waiting for the owner to close the bill": "Se așteaptă închiderea notei de către organizator",
+  "The payment buttons unlock automatically when the bill owner closes the bill.": "Butoanele de plată se activează automat când organizatorul închide nota.",
+  "How did you pay?": "Cum ai plătit?",
+  "Only report payment after you have actually paid the bill owner.": "Confirmă plata doar după ce ai achitat efectiv suma către organizator."
+});
+
+Object.assign(ro, {"People & Payment":"Participanți și plăți","Next · People & Payment":"Continuă · Participanți și plăți"});
+
+Object.assign(ro, {
+  "Live Split Bill allocation": "Repartizare live a notei comune",
+  "Live allocation": "Repartizare live",
+  "Participants and shares update automatically as people join and select items.": "Participanții și sumele se actualizează automat când aceștia se alătură și selectează produse.",
+  "Final shares imported from the closed Split Bill.": "Sumele finale sunt preluate din nota comună închisă.",
+  "Split Bill is the source of truth. No duplicate project allocation is created.": "Nota comună este sursa repartizării. Nu se creează o repartizare duplicată în proiect.",
+  "Multiple Split Bills exist for this receipt. Remove this project receipt and import the specific Split Bill to use.": "Există mai multe note comune pentru acest bon. Elimină bonul din proiect și importă nota comună dorită.",
+  "This receipt has a Split Bill. Use its live allocations instead.": "Acest bon are o notă comună. Folosește repartizarea live a acesteia."
+});
+
+Object.assign(ro, {
+  "Project invitation": "Invitație la proiect",
+  "Not now": "Nu acum",
+  "Join to view shared expenses, participant balances and project chat.": "Alătură-te pentru a vedea cheltuielile comune, soldurile participanților și conversațiile proiectului.",
+  "Your payment details remain private unless you choose to share them.": "Datele tale de plată rămân private, cu excepția cazului în care alegi să le partajezi.",
+  "Unable to update project invitation.": "Invitația la proiect nu a putut fi actualizată.",
+  "This invitation was declined. Ask for a new invitation.": "Această invitație a fost refuzată. Solicită o invitație nouă."
+});
+
+Object.assign(ro, {
+  "New project message": "Mesaj nou în proiect",
+  "Close notification": "Închide notificarea",
+  "Open project chat": "Deschide conversația proiectului",
+  "Payment profile": "Profil de plată",
+  "Choose a saved profile to share with accepted Project members.": "Alege un profil salvat pentru a-l partaja cu membrii acceptați ai proiectului.",
+  "No payment profile shared yet.": "Niciun profil de plată partajat momentan.",
+  "Copy failed. Select the value manually.": "Copierea a eșuat. Selectează valoarea manual."
+});
+
+Object.assign(ro, {"Payment reminder":"Memento plată","Open payment options":"Deschide opțiunile de plată"});
+
+Object.assign(ro, {
+  "Deleted / removed": "Șters / eliminat",
+  "This receipt or bill was removed. Restore it before sharing.": "Acest bon sau această notă a fost eliminată. Restaureaz-o înainte de partajare.",
+  "Existing allocations and payment records are retained in the balances.": "Repartizările și înregistrările de plată existente sunt păstrate în solduri.",
+  "The original receipt or bill is no longer available.": "Bonul sau nota originală nu mai este disponibilă.",
+  "Invitation unavailable": "Invitație indisponibilă",
+  "Invitation unavailable. Reopen the bill and try again.": "Invitație indisponibilă. Redeschide nota și încearcă din nou.",
+  "Contacts unavailable in this browser": "Contactele nu sunt disponibile în acest browser",
+  "Choose phone contacts": "Alege contacte din telefon",
+  "Restore the removed receipt before allocating.": "Restaurează bonul eliminat înainte de repartizare."
+});
+
+Object.assign(ro, {
+  "This loyalty campaign is no longer active.": "Această campanie de loialitate nu mai este activă.",
+  "Unavailable": "Indisponibil",
+  "Join loyalty program": "Înscrie-te în programul de loialitate"
+});
+Object.assign(ro,{
+ 'Browse campaigns':'Caută oferte','Near me':'În apropiere','Locating…':'Se caută…','Map':'Hartă',
+ 'Location unavailable. Search by city instead.':'Locația nu este disponibilă. Caută după oraș.',
+ 'Merchant, campaign or city':'Comerciant, campanie sau oraș','No matching campaigns':'Nu am găsit campanii.',
+ 'Details & directions':'Detalii și traseu','Minimum':'Minim','See loyalty program':'Vezi programul',
+ 'Explore rewards':'Descoperă recompense','Featured campaigns':'Campanii recomandate',
+ 'Merchant loyalty promotions':'Oferte de fidelitate','Retry campaigns':'Reîncearcă',
+ 'Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.':'Campaniile sunt temporar indisponibile. Bonurile și recompensele tale sunt în siguranță.',
+ 'Hide Google reviews':'Ascunde recenziile Google','Not rated':'Fără evaluări',
+ 'Google reviewer':'Autor pe Google','Merchant location':'Locația comerciantului'
+});
+Object.assign(ro,{
+ 'All':'Toate','Invite people to your project':'Invită persoane în proiect',
+ 'Join our Pruvs project':'Alătură-te proiectului nostru Pruvs','Join our Pruvs bill':'Alătură-te notei noastre Pruvs',
+ 'Loading reviews…':'Se încarcă recenziile…','Google reviews':'Recenzii Google','Hide Google reviews':'Ascunde recenziile Google',
+ 'Merchant location':'Locația comerciantului','Google reviews could not be loaded.':'Recenziile Google nu au putut fi încărcate.',
+ 'Currency':'Monedă','Map':'Hartă','Split this expense':'Împarte cheltuiala','Equal':'Egal','Amount':'Sumă','Percent':'Procent','Shares':'Părți'
+});
+
+Object.assign(ro, {"Recent activity":"Activitate recentă","View all":"Vezi toate","Retry":"Încearcă din nou"});

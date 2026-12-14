@@ -109,7 +109,7 @@ def test_pre_migration_link_is_controlled_503(monkeypatch,tenant_db):
 
 def test_new_location_and_google_link_save_together(monkeypatch, tenant_db):
     db, merchant, _, _ = tenant_db
-    staff = SimpleNamespace(merchant_id=merchant.id, role='owner')
+    staff = SimpleNamespace(id='test-location-owner', merchant_id=merchant.id, role='owner')
 
     def unavailable(_place_id):
         raise HTTPException(503, 'Google Places is not configured for this environment.')
@@ -135,6 +135,6 @@ def test_manual_location_can_save_without_google(monkeypatch, tenant_db):
     monkeypatch.delenv('PRUVS_GOOGLE_PLACES_API_KEY', raising=False)
     monkeypatch.setattr(places, 'link_schema_ready', lambda _db: False)
     saved = add_store(StoreIn(name='Manual Cafe', latitude=0, longitude=0),
-                      SimpleNamespace(merchant_id=merchant.id, role='owner'), db)
+                      SimpleNamespace(id='test-location-owner', merchant_id=merchant.id, role='owner'), db)
     assert saved['google_place_id'] is None
     assert db.get(Store, saved['id']).name == 'Manual Cafe'

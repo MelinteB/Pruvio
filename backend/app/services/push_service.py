@@ -129,6 +129,11 @@ def register_device(db, grant, subscription, label):
     return row
 
 
+def is_romanian(user):
+    """Use the recipient's persisted app locale, never the sender's locale."""
+    return str(getattr(user,'preferred_language','') or '').strip().lower().replace('_','-').split('-')[0]=='ro'
+
+
 def enqueue(db, user_id, kind, title, body, url='/history', *, device_id=None, confirmation=None, when=None):
     if not url.startswith('/') or url.startswith('//') or '\\' in url:
         raise ValueError('Notification link must be a local path.')
@@ -153,8 +158,9 @@ def test_device(db, grant, device_id):
     device.test_hash = digest(code)
     device.test_expires_at = now + timedelta(minutes=15)
     device.last_test_at = now
-    event = enqueue(db, grant.user_id, 'test', 'Pruvs notifications are ready',
-                    'Tap this notification to confirm receipt on this device.', '/notifications',
+    ro = is_romanian(db.get(User,grant.user_id))
+    event = enqueue(db, grant.user_id, 'test', 'Notificările Pruvs sunt pregătite' if ro else 'Pruvs notifications are ready',
+                    'Atinge notificarea pentru a confirma primirea pe acest dispozitiv.' if ro else 'Tap this notification to confirm receipt on this device.', '/notifications',
                     device_id=device.id, confirmation=code)
     db.commit()
     return event

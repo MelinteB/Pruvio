@@ -1,11 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Gift} from 'lucide-react';
+import {Gift,MapPin,Map,LocateFixed,Compass,Wallet,Search,X,ArrowUpRight,ChevronRight,ChevronDown,ReceiptText} from 'lucide-react';
 import {request} from './api';
 import {t} from './i18n';
 import './promotions-preview.css';
 import CampaignCarousel,{livePromotions} from './CampaignCarousel.jsx';
-import CampaignCreative,{hasCampaignCreative} from './CampaignCreative.jsx';
+import CampaignGallery,{campaignMediaAssets} from './CampaignGallery.jsx';
+import './campaign-creative-v7162.css';
 import OfferLocation from './OfferLocation.jsx';
 /** Shows explicitly published, not-expired Business promotions; the parent gates this UI. */
 export default function PromotionsPreview(){
@@ -37,23 +38,116 @@ export default function PromotionsPreview(){
       document.removeEventListener('visibilitychange',onFocus);
     };
   },[]);
-  if(state==='unavailable')return <section className="pruvs-promos" role="status">
-    <p>{t("Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.")}</p>
-    <button type="button" onClick={refresh}>{t("Retry campaigns")}</button>
+  const [query,setQuery]=useState('');
+  const [browsing,setBrowsing]=useState(false);
+  const [chosen,setChosen]=useState(null);
+  const [reading,setReading]=useState(false);
+  const [nearby,setNearby]=useState(null);
+  const [locating,setLocating]=useState(false);
+  const [notice,setNotice]=useState('');
+  const search=useRef(null);
+  const region=useRef(null);
+  useEffect(()=>{if(browsing)search.current?.focus()},[browsing]);
+  useEffect(()=>{
+    const next=Math.min(...items.map(p=>Date.parse(p.expires_at)).filter(Number.isFinite));
+    if(!Number.isFinite(next))return;
+    const timeout=setTimeout(()=>setItems(current=>livePromotions(current)),Math.min(2147483647,Math.max(0,next-Date.now()+10)));
+    return ()=>clearTimeout(timeout);
+  },[items]);
+  function locate(){
+    if(nearby){setNearby(null);setNotice('');return}
+    const unavailable=()=>{setLocating(false);setNotice('Location unavailable. Search by city instead.');setBrowsing(true)};
+    if(!navigator.geolocation){unavailable();return}
+    setLocating(true);setNotice('');
+    navigator.geolocation.getCurrentPosition(({coords})=>{
+      setLocating(false);
+      if(!items.some(hasCoordinates)){unavailable();return}
+      setNearby({latitude:coords.latitude,longitude:coords.longitude});
+      setBrowsing(true);
+    },unavailable,{timeout:9000,maximumAge:60000});
+  }
+  const matches=items.filter(p=>normalize([p.merchant_name,p.store_name,p.store_address,p.headline,p.message].join(' ')).includes(normalize(query)));
+  if(nearby)matches.sort((a,b)=>distance(a,nearby)-distance(b,nearby));
+  if(state==='unavailable')return <section className="home-unavailable" role="status">
+    <p>{t('Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.')}</p>
+    <button type="button" onClick={refresh}>{t('Retry campaigns')}</button>
   </section>;
   if(state==='loading'||!items.length)return null;
-  return <section className="pruvs-promos" aria-label={t('Featured campaigns')}>
-    <div className="pruvs-promos-heading">
-      <Link className="pruvs-promos-more" to="/rewards">{t('Explore rewards')}</Link>
-    </div>
-    <div className="pruvs-promos-grid"><CampaignCarousel campaigns={items} label={t('Merchant loyalty promotions')}
-      renderCampaign={p=><article className="pruvs-promo">
-      {hasCampaignCreative(p)?
-        <CampaignCreative promotion={p}/>:
-        <><small className="pruvs-promo-tag">{t("LOCAL REWARDS ·")} {p.merchant_name}</small><h3>{p.store_name?`${p.store_name} · ${p.headline}`:p.headline}</h3><p>{p.message}</p></>}
-      <div className="pruvs-promo-meta"><Gift size={16}/>{t('{count} qualifying receipts · Minimum {minimum} → {reward} reward').replace('{count}',p.stamps_required).replace('{minimum}',(p.min_purchase_minor/100).toFixed(2)+' '+p.currency).replace('{reward}',(p.reward_minor/100).toFixed(2)+' '+p.currency)}</div>
-      <OfferLocation promotion={p} compact/>
-      <Link to={'/rewards?program='+encodeURIComponent(p.program_id)}>{t("See loyalty program")}</Link>
-    </article>}/></div>
+  return <section ref={region} className="home-discovery" aria-label={t('Featured campaigns')}>
+    <CampaignCarousel key={chosen?.key||'featured'} campaigns={items} spotlight freeze={reading||browsing}
+      initialCampaignId={chosen?.id} label={t('Merchant loyalty promotions')}
+      renderCampaign={p=><Feature campaign={p} onRead={setReading}/>}/>
+    <nav className="discovery-nav" aria-label={t('Browse campaigns')}>
+      <button type="button" aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse campaigns')}</button>
+      <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
+      <Link to="/rewards" state={{openMap:true}}><Map size={18}/>{t('Map')}</Link>
+      <Link to="/rewards?tab=wallet"><Wallet size={18}/>{t('My wallet')}</Link>
+      <Link to="/rewards"><Compass size={18}/>{t('Explore rewards')}<ArrowUpRight size={14}/></Link>
+    </nav>
+    {browsing&&<div className="campaign-browser">
+      <div className="campaign-search">
+        <input ref={search} type="search" value={query} onChange={e=>setQuery(e.target.value)}
+          aria-label={t('Merchant, campaign or city')} placeholder={t('Merchant, campaign or city')}
+          onKeyDown={e=>{if(e.key==='Escape'){setBrowsing(false);region.current.querySelector('nav button').focus()}}}/>
+        <button type="button" aria-label={t('Close')} onClick={()=>{setBrowsing(false);region.current.querySelector('nav button').focus()}}><X size={20}/></button>
+      </div>
+      {notice&&<p role="status">{t(notice)}</p>}
+      <div className="campaign-results">
+        {matches.map(p=><button type="button" key={p.id} onClick={()=>{
+          setChosen(prev=>({id:p.id,key:(prev?.key||0)+1}));setBrowsing(false);setReading(false);
+          requestAnimationFrame(()=>region.current?.querySelector('.program-link')?.focus());
+        }}>
+          <span><small>{p.store_name||p.merchant_name}{nearby&&hasCoordinates(p)&&' · '+distance(p,nearby).toFixed(1)+' km'}</small>
+          <strong>{p.headline}</strong></span><ChevronRight size={18}/>
+        </button>)}
+      </div>
+      {!matches.length&&<p role="status">{t('No matching campaigns')}</p>}
+    </div>}
   </section>;
+}
+
+function normalize(text){
+  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+}
+function hasCoordinates(p){
+  return [p.store_latitude,p.store_longitude].every(n=>n!=null&&String(n).trim()&&Number.isFinite(Number(n)));
+}
+function distance(p,origin){
+  if(!hasCoordinates(p))return Infinity;
+  const rad=Math.PI/180;
+  const a=Math.sin((p.store_latitude-origin.latitude)*rad/2)**2+
+    Math.cos(origin.latitude*rad)*Math.cos(p.store_latitude*rad)*Math.sin((p.store_longitude-origin.longitude)*rad/2)**2;
+  return 12742*Math.asin(Math.sqrt(Math.min(1,a)));
+}
+function Feature({campaign:p,onRead}){
+  const [failed,setFailed]=useState(false);
+  const media=campaignMediaAssets(p,p.gallery).filter(a=>/^https:\/\//i.test(a.media_url));
+  useEffect(()=>()=>onRead(false),[onRead]);
+  const amount=n=>(Number(n)/100).toFixed(2)+' '+p.currency;
+  return <article className="home-feature">
+    {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
+      <div className="pruvs-campaign-media-carousel"><img className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
+      media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t}
+      onMediaError={()=>{if(media.length===1)setFailed(true)}}/>:<Gift className="feature-mark" size={170} aria-hidden="true"/>}
+    <div className="feature-copy">
+      <span className="feature-merchant"><MapPin size={15}/>{p.store_name||p.merchant_name}</span>
+      <h3>{p.headline}</h3>
+      <p className="feature-terms">
+        <span><ReceiptText size={16}/>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
+        {Number(p.min_purchase_minor)>0&&<span>{t('Minimum')} {amount(p.min_purchase_minor)}</span>}
+        {p.reward_minor!=null&&<strong><Gift size={16}/>{amount(p.reward_minor)}</strong>}
+      </p>
+      <div className="feature-actions">
+        <Link className="program-link" to={'/rewards?program='+encodeURIComponent(p.program_id)}>{t('See loyalty program')}<ArrowUpRight size={17}/></Link>
+        <details onToggle={e=>onRead(e.currentTarget.open)}>
+          <summary>{t('Details & directions')}<ChevronDown size={16}/></summary>
+          <div className="feature-details">
+            {p.message&&<p>{p.message}</p>}
+            {p.store_address&&<p>{p.store_address}</p>}
+            <OfferLocation promotion={p} compact/>
+          </div>
+        </details>
+      </div>
+    </div>
+  </article>;
 }

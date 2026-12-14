@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .db import get_db
+from .campaign_availability import campaign_accepts_new_activity
 from .models import Membership, Program, Store
 from .security import customer_actor
 from .pilot_enrollment_v0612 import program_pilot_allowed
@@ -44,7 +45,7 @@ def receipt_eligibility(
 
     from .pilot_readiness_v069 import merchant_receipt_report
     for program in programs:
-        if (program_pilot_allowed(db, program)
+        if (campaign_accepts_new_activity(db,program) and program_pilot_allowed(db, program)
                 and merchant_receipt_report(db, program.merchant_id, program.id)['receipt_review_ready']):
             return {'eligible': True, 'reason': 'joined_approved_program',
                     'program_id': program.id, 'store_id': program.store_id}

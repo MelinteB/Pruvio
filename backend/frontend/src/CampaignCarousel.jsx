@@ -19,7 +19,7 @@ export function livePromotions(promotions) {
   return [...byId.values()];
 }
 
-export default function CampaignCarousel({campaigns, label, initialCampaignId, renderCampaign}) {
+export default function CampaignCarousel({campaigns, label, initialCampaignId, renderCampaign, spotlight=false, freeze=false}) {
   const region = useRef(null);
   const remainingDelay = useRef(ROTATION_DELAY);
   const pointerStartX = useRef(null);
@@ -37,9 +37,9 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
   const index = Math.max(0, campaigns.findIndex(campaign => campaign.id === selectedId));
   const current = campaigns[index];
   const nextId = campaigns[(index + 1) % count]?.id;
-  const shownCount = Math.min(visibleCount, count);
+  const shownCount = Math.min(spotlight?1:visibleCount, count);
   const visibleCampaigns = Array.from({length: shownCount}, (_, offset) => campaigns[(index + offset) % count]);
-  const pausedByInteraction = hovered || focused || touching;
+  const pausedByInteraction = hovered || focused || touching || freeze;
   const rotationAvailable = count > shownCount && !reduceMotion && visible && inView;
   const rotating = rotationAvailable && !pausedByInteraction;
 
@@ -64,6 +64,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
   }, []);
 
   useEffect(() => {
+    if(spotlight)return;
     const update = width => setVisibleCount(width >= 980 ? 3 : width >= 560 ? 2 : 1);
     const measure = () => update(region.current?.getBoundingClientRect().width || window.innerWidth);
     measure();
@@ -74,7 +75,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width));
     observer.observe(region.current);
     return () => observer.disconnect();
-  }, []);
+  }, [spotlight]);
 
   useEffect(() => {
     const preference = window.matchMedia?.(MOTION_QUERY);
@@ -106,6 +107,13 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
 
   return <div ref={region} className="campaign-carousel" role="region" aria-label={label}
     aria-roledescription={count > 1 ? t('carousel') : undefined}
+    tabIndex={spotlight&&count>1?0:undefined}
+    onKeyDown={event=>{
+      if(!spotlight||event.target!==event.currentTarget)return;
+      if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
+        event.preventDefault();move(event.key==='ArrowRight'?1:-1);
+      }
+    }}
     onFocusCapture={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(true);
     }}
@@ -116,7 +124,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     <div className="campaign-carousel-touch-area"
       onPointerDown={event => {
         if (event.pointerType !== 'touch') return;
-        pointerStartX.current = event.clientX;
+        pointerStartX.current = {x:event.clientX,y:event.clientY};
         setTouching(true);
       }}
       onPointerUp={event => {
@@ -125,14 +133,15 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
         pointerStartX.current = null;
         setTouching(false);
         if (startX === null) return;
-        const distance = event.clientX - startX;
+        const distance = event.clientX - startX.x;
+        if(Math.abs(event.clientY-startX.y)>Math.abs(distance))return;
         if (Math.abs(distance) >= 40) move(distance < 0 ? 1 : -1);
       }}
       onPointerCancel={() => {
         pointerStartX.current = null;
         setTouching(false);
       }}>
-    <div className="campaign-carousel-viewport" aria-live="off"
+    <div className="campaign-carousel-viewport" aria-live={spotlight&&!rotating?"polite":"off"}
       style={{'--campaigns-visible': shownCount}}>
       {visibleCampaigns.map((campaign, offset) => <div className="campaign-carousel-slide" key={campaign.id} data-direction={direction}
         role={count > 1 ? 'group' : undefined} aria-roledescription={count > 1 ? t('slide') : undefined}

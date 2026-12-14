@@ -25,6 +25,7 @@ from .models_v0618 import MerchantStorePlace
 from .security import merchant_actor, customer_actor, verify_password, encode_merchant_token, decode
 from .login_security import authenticate_merchant
 from . import management_v0624 as management
+from .campaign_availability import campaign_availability, campaign_accepts_new_activity
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
@@ -518,6 +519,8 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
         s=db.get(Store,p.store_id)
         m=db.get(Merchant,p.merchant_id)
         if not program_is_discoverable(p,m,s):continue
+        campaign=campaign_availability(db,p)
+        if not campaign['available']:continue
         distance=dist_km(latitude,longitude,s.latitude,s.longitude) if latitude is not None else None
         if distance is not None and distance>radius_km:continue
         if p.id not in eligibility:
@@ -526,6 +529,7 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
         if not eligibility[p.id]:continue
         results.append({'merchant_id':m.id,'merchant_name':m.name,'store':store_json(s,db=db),
                         'program':program_json(p),'receipt_pilot_allowed':eligibility[p.id],
+                        'campaign_expires_at':campaign['campaign_expires_at'],
                         'distance_km':round(distance,2) if distance is not None else None})
     return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0))[:100]
 
@@ -534,7 +538,7 @@ def join_program(program_id:str,consumer_id:str=Depends(customer_actor),db:Sessi
     p=db.get(Program,program_id)
     merchant=db.get(Merchant,p.merchant_id) if p else None
     store=db.get(Store,p.store_id) if p else None
-    if not program_is_discoverable(p,merchant,store):
+    if not program_is_discoverable(p,merchant,store) or not campaign_accepts_new_activity(db,p):
         raise HTTPException(404,'Program not available')
     existing=db.scalar(select(Membership).where(Membership.consumer_id==consumer_id,Membership.program_id==program_id))
     if existing:return {'membership_id':existing.id,'stamps':existing.stamps,'already_joined':True}
@@ -599,7 +603,7 @@ def claim_receipt(payload:ReceiptProofIn,consumer_id:str=Depends(customer_actor)
     if db_mode_enabled():
         raise HTTPException(409,'Use the consented receipt verification pilot. Legacy direct claims are disabled.')
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published':raise HTTPException(404,'Program not available')
+    if not p or p.status!='published' or not campaign_accepts_new_activity(db,p):raise HTTPException(404,'Program not available')
     proof=decode(payload.receipt_proof,settings.pruvs_bridge_secret,'pruvs-core','pruvs-business','receipt_proof')
     if proof.get('sub')!=consumer_id or proof.get('store_id')!=p.store_id or proof.get('currency')!=p.currency:
         raise HTTPException(403,'Receipt proof does not match customer or store')

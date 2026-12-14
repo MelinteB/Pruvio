@@ -31,7 +31,8 @@ def test_home_has_optional_offers_and_welcome_actions():
     history=read('frontend/src/Receipts.jsx')
     assert '<History home>{PRUVS_REWARDS_UI_ENABLED&&<PromotionsPreview/>}</History>' in main
     assert 'export function History({home=false,billsOnly=false,children=null})' in history
-    assert history.index('{home&&children}')<history.index('{home&&<HomeWelcome user={user}/>}')
+    assert '<HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>' in history
+    assert '<HomeActivity data={data}' in history
     assert '{!home&&<Title eyebrow={t("YOUR BILL LIBRARY")}' in history
     assert '!home&&<small className="muted">' in history
 
@@ -86,7 +87,7 @@ def test_location_aware_loyalty_release_guards_and_navigation():
     assert 'PRUVS_RECEIPT_LOCATION_CHECK_ENABLED' in business
     assert 'PRUVS_RECEIPT_LOCATION_RADIUS_METERS' in business
     assert "@app.put('/v1/merchant/stores/{store_id}')" in api
-    assert 'Pause or archive active loyalty programs' in api
+    assert 'if not payload.active:management.require_retirable(db,store)' in api
     assert "['Loyalty operations'" in merchant
     assert "method:'PUT'" in location
     assert 'Search area on map' in rewards

@@ -1,0 +1,32 @@
+name: Review remaining production integration conflicts
+on:
+  push:
+    branches: [release/core-7187-business-integration]
+    paths:
+      - '.github/workflows/release-integration-review.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect source-only conflict hunks
+        shell: bash
+        run: |
+          git config user.name "Release verification"
+          git config user.email "release-verification@users.noreply.github.com"
+          git worktree add --detach "$RUNNER_TEMP/conflict-review" 830dc9fa08684bc2efe16412556a8dc3cffb3e00
+          git -C "$RUNNER_TEMP/conflict-review" -c merge.conflictStyle=diff3 merge --no-commit --no-ff 822d2cd1fa429c633103c92c16e28d29bbbfe8c0 >/dev/null 2>&1 || true
+          python - "$RUNNER_TEMP/conflict-review" <<'PY'
+          import json, pathlib, re, sys
+          root=pathlib.Path(sys.argv[1])
+          manifest=pathlib.Path('docs/PRODUCTION_INTEGRATION_7187.md').read_text()
+          for path in re.findall(r'^- \[ \] `([^\n]+)`$',manifest,re.M):
+              content=(root/path).read_text()
+              parts=re.findall(r'^<<<<<<<[^\n]*\n(.*?)^\|\|\|\|\|\|\|[^\n]*\n(.*?)^=======\n(.*?)^>>>>>>>[^\n]*\n',content,re.M|re.S)
+              print('REVIEW '+json.dumps({'path':path,'hunks':[{'n':n,'main':a,'base':b,'stage':c} for n,(a,b,c) in enumerate(parts)]},ensure_ascii=False))
+          PY

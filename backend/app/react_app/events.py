@@ -1,5 +1,5 @@
 """Incoming split events; enqueue in the same transaction as the bill transition."""
-from app.services.push_service import enqueue
+from app.services.push_service import enqueue, is_romanian
 from app.models.user import User
 from app.models.split_bill_participant import SplitBillParticipant
 from app.react_app.receipt_labels import receipt_label
@@ -22,7 +22,7 @@ def enqueue_participant_joined(db, session, participant):
         user = db.get(User, person.user_id)
         if not user or user.status != 'active':
             continue
-        ro = user.preferred_language == 'ro'
+        ro = is_romanian(user)
         title = f"{'Participant nou' if ro else 'Participant joined'} · {name}"
         if person.id == participant.id:
             body = (f'{actor}, te-ai alăturat notei {name}. Participanți ({count}): {names}.' if ro else
@@ -45,10 +45,10 @@ def enqueue_selection_confirmed(db, session, participant):
         return
     label = receipt_label(db, session.case_id)
     actor = (participant.display_name or 'Participant').strip()[:90]
-    ro = owner.preferred_language == 'ro'
-    title = ('Selectie finalizata' if ro else 'Item selection completed') + ' · ' + label
+    ro = is_romanian(owner)
+    title = ('Selecție finalizată' if ro else 'Item selection completed') + ' · ' + label
     body = (
-        f'{actor} a confirmat articolele selectate. Verifica sumarul notei si optiunile disponibile.'
+        f'{actor} a confirmat articolele selectate. Verifică sumarul notei și opțiunile disponibile.'
         if ro else
         f'{actor} confirmed their selected items. Review the bill summary and owner controls.'
     )
@@ -67,7 +67,7 @@ def enqueue_transition(db,session,actor_user_id,kind):
         if not uid or uid == actor_user_id:
             continue
         recipient = db.get(User, uid)
-        ro = recipient and recipient.preferred_language == 'ro'
+        ro = recipient and is_romanian(recipient)
         share = f"{participant['total']:.2f} {session.currency}"
         if ro:
             title = f"{'Notă închisă' if kind == 'split_settled' else 'Notă redeschisă'} · {name}"
@@ -98,14 +98,15 @@ def enqueue_reminder(db, session, participant, *, reconfirm=False):
     custom = participant.reminder_message or ''
     defaults = ('Please complete your Pruvs split bill.', 'Please complete your Pruvs bill payment.')
     custom = '' if custom in defaults else custom
-    if recipient.preferred_language == 'ro':
+    settled = session.status in ('settled','closed')
+    if is_romanian(recipient):
         title = f'Memento plată · {name}'
         body = (f'Cota ta pentru {name}: {share}. '
-                + ('Organizatorul îți cere să reconfirmi plata în Pruvs.' if reconfirm else 'Verifică și achită cota ta în Pruvs.'))
+                + ('Verifică selecția. Plata devine disponibilă după închiderea notei.' if not settled else 'Organizatorul îți cere să reconfirmi plata în Pruvs.' if reconfirm else 'Verifică și achită cota ta în Pruvs.'))
     else:
         title = f'Payment reminder · {name}'
         body = (f'Your share for {name}: {share}. '
-                + ('The owner asks you to reconfirm your payment in Pruvs.' if reconfirm else 'Review and pay your share in Pruvs.'))
+                + ('Review your selection. Payment becomes available when the owner closes the bill.' if not settled else 'The owner asks you to reconfirm your payment in Pruvs.' if reconfirm else 'Review and pay your share in Pruvs.'))
     if custom:
         body += ' ' + custom
     enqueue(db, recipient.id, 'reminder', title, body, f'/bill/{session.token}')
@@ -120,7 +121,7 @@ def enqueue_payment_confirmation(db, session, participant, kind):
     if kind == 'withdrawn':
         if not owner or owner.status != 'active':
             return
-        ro = owner.preferred_language == 'ro'
+        ro = is_romanian(owner)
         title = f"{'Plată retrasă' if ro else 'Payment report withdrawn'} · {name}"
         body = (f"{participant.display_name} și-a retras confirmarea de plată. Verifică situația." if ro else
                 f"{participant.display_name} withdrew their payment report. Please review the bill.")
@@ -129,7 +130,7 @@ def enqueue_payment_confirmation(db, session, participant, kind):
     recipient = db.get(User, participant.user_id) if participant.user_id else None
     if not recipient or recipient.status != 'active':
         return
-    ro = recipient.preferred_language == 'ro'
+    ro = is_romanian(recipient)
     if kind == 'received':
         title = f"{'Încasare confirmată' if ro else 'Payment receipt confirmed'} · {name}"
         body = ('Organizatorul a confirmat primirea plății tale. Aceasta este confirmarea organizatorului, nu a băncii.' if ro else
@@ -157,12 +158,12 @@ def enqueue_payment_marked(db, session, participant):
     amount = f"{share['total']:.2f} {session.currency}" if share else f"0.00 {session.currency}"
     name = receipt_label(db, session.case_id)
     actor = (participant.display_name or 'A participant').strip()[:120]
-    if owner.preferred_language == 'ro':
-        method = {'bank_transfer':'transfer bancar','payment_link':'link de plată'}.get(participant.payment_method,'Revolut')
+    if is_romanian(owner):
+        method = {'bank_transfer':'transfer bancar','payment_link':'link de plată','cash':'numerar'}.get(participant.payment_method,'Revolut')
         title = f'Plată declarată · {name}'
         body = f'{actor} a marcat cota sa de {amount} ca plătită prin {method}. Verifică încasarea.'
     else:
-        method = {'bank_transfer':'bank transfer','payment_link':'payment link'}.get(participant.payment_method,'Revolut')
+        method = {'bank_transfer':'bank transfer','payment_link':'payment link','cash':'cash'}.get(participant.payment_method,'Revolut')
         title = f'Payment reported · {name}'
         body = f'{actor} marked their share of {amount} as paid via {method}. Please verify receipt of the payment.'
     enqueue(db, owner.id, 'payment_marked', title, body, f'/bill/{session.token}')
