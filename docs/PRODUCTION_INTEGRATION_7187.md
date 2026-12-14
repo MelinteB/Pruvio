@@ -153,3 +153,7 @@ Retain production PyJWT minimum version 2.10 and merchant review/registration tr
 ## Production protection decisions
 
 Retain live/test Stripe mode verification, persistent checkout idempotency, exact price verification, invoice reporting mode, Business production payment availability guards, pending merchant approval/recovery rules, merchant review administration, verified external identity handling and persisted registration language. The native three-way resolver retains nonconflicting staging additions around the selected hunks. No live payment settings changed.
+
+## Final UI decisions
+
+Preserve production registration language persistence, social identity verification and payment/admin translations. Keep staging mobile layout, QR-first join, campaign expiry, wallet voucher handling, phone localization and enabled-provider-only login presentation. Language changes update only language, without overwriting notification preferences. Tests reflect the actual animated Home composition and merged People & Payment navigation. All choices remain subject to integration validation.

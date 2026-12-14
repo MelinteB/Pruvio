@@ -1,54 +1,77 @@
 {
-  "backend/app/react_app/api.py": [
+  "backend/frontend/src/Account.jsx": [
+    "stage",
     "main"
   ],
-  "backend/app/react_app/loyalty_v06.py": [
+  "backend/frontend/src/Admin.jsx": [
+    "main",
+    "main",
+    "main",
+    "main",
+    "main"
+  ],
+  "backend/frontend/src/AdminDashboard.jsx": [
+    "main"
+  ],
+  "backend/frontend/src/Auth.jsx": [
+    "main",
+    "main",
+    "main",
+    "main"
+  ],
+  "backend/frontend/src/CustomerReceiptCode.jsx": [
+    "main",
+    "main"
+  ],
+  "backend/frontend/src/Expenses.jsx": [
     "stage"
   ],
-  "backend/app/react_app/admin_reporting.py": [
+  "backend/frontend/src/LoginMethodGrid.jsx": [
+    "stage"
+  ],
+  "backend/frontend/src/Membership.jsx": [
+    "stage"
+  ],
+  "backend/frontend/src/PhoneNumberField.jsx": [
+    "stage"
+  ],
+  "backend/frontend/src/Rewards.jsx": [
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage",
+    "stage"
+  ],
+  "backend/frontend/src/login_method_grid.test.jsx": [
+    "stage"
+  ],
+  "backend/frontend/src/main.jsx": [
+    {
+      "text": "  const [guestLanguage, setGuestLanguage] = useState(() => {\n    try {\n      const saved = localStorage.getItem('pruvs-language');\n      if (saved === 'en' || saved === 'ro') return saved;\n    } catch {}\n    return /^ro(?:-|$)/i.test(navigator.language) ? 'ro' : 'en';\n  });\n  const [savingLanguage, setSavingLanguage] = useState(false);\n  const [languageError, setLanguageError] = useState('');\n  const language = user?.preferred_language || guestLanguage;\n  setLanguage(language);\n\n  async function chooseLanguage(next) {\n    if (savingLanguage || !['ro', 'en'].includes(next)) return;\n    setLanguageError('');\n    if (user) {\n      setSavingLanguage(true);\n      try {\n        await send('/account', {preferred_language: next}, 'PATCH');\n        await refresh();\n      } catch {\n        setLanguageError(t('Could not save your language. Try again.'));\n        return;\n      } finally { setSavingLanguage(false); }\n    }\n    setGuestLanguage(next);\n    try { localStorage.setItem('pruvs-language', next); } catch {}\n  }\n  if(loading)return <div className=\"app core-experience boot\"><Spinner/></div>;\n  const nav = [['/', t(\"Home\"), Home], ['/upload', t(\"Scan\"), ScanLine], ['/bills', t(\"Bills\"), Users], ...(CORE_PROJECTS_ENABLED ? [['/projects',t('Projects'),FolderKanban]] : []), ['/history', t(\"History\"), ReceiptText], ['/expenses', t(\"Expenses\"), BriefcaseBusiness], ...(PRUVS_REWARDS_UI_ENABLED ? [['/rewards', t(\"Wallet & Rewards\"), Wallet]] : []), ['/inbox', t(\"Inbox\"), Bell], ['/account', t(\"Account\"), UserRound], ...(user?.is_admin ? [['/admin', t(\"Admin\"), ShieldCheck]] : [])];\n"
+    },
+    "stage"
+  ],
+  "backend/tests/test_business_studio_mobile_layout_v0617.py": [
+    "stage"
+  ],
+  "backend/tests/test_identity_provider_contract_v7167.py": [
     "main"
   ],
-  "backend/app/react_app/staging_stripe_catalog.py": [
-    "main"
+  "backend/tests/test_pruvs_design_2027_foundation.py": [
+    "stage"
   ],
-  "backend/app/react_app/subscription_schedule.py": [
-    "main"
+  "backend/tests/test_responsive_clean_ui_v7161.py": [
+    {
+      "text": "    assert '<HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>' in history\n    assert '<HomeActivity data={data}' in history\n    assert '{!home&&<Title eyebrow={t(\"YOUR BILL LIBRARY\")}' in history\n"
+    }
   ],
-  "backend/app/react_app/billing.py": [
-    "main",
-    "main",
-    "main",
-    "main",
-    "main",
-    "main",
-    "main",
-    "main",
-    "main",
-    "main"
-  ],
-  "backend/business/billing.py": [
-    "main"
-  ],
-  "backend/business/login_security.py": [
-    "main"
-  ],
-  "backend/business_frontend/public/merchant-reset.js": [
-    "main"
-  ],
-  "backend/business_frontend/src/AdminWorkspace.jsx": [
-    "main",
-    "main",
-    "main",
-    "main"
-  ],
-  "backend/business_frontend/src/BusinessBilling.jsx": [
-    "main"
-  ],
-  "backend/business_frontend/src/main.jsx": [
-    "main",
-    "main"
-  ],
-  "backend/tests/test_admin_reporting.py": [
+  "backend/tests/test_stripe_configuration.py": [
     "main"
   ]
 }
