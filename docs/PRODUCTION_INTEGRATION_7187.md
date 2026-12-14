@@ -20,7 +20,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/app/react_app/staging_stripe_catalog.py`
 - [ ] `backend/app/react_app/subscription_schedule.py`
 - [ ] `backend/app/react_main.py`
-- [ ] `backend/app/reliability.py`
+- [x] `backend/app/reliability.py`
 - [ ] `backend/app/services/admin_dashboard_service.py`
 - [ ] `backend/app/services/onboarding_otp_service.py`
 - [ ] `backend/business/billing.py`
@@ -61,9 +61,9 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/frontend/src/login_method_grid.test.jsx`
 - [ ] `backend/frontend/src/main.jsx`
 - [ ] `backend/frontend/src/organized_workspace.test.jsx`
-- [ ] `backend/frontend/src/professional/BrandExperience.jsx`
+- [x] `backend/frontend/src/professional/BrandExperience.jsx`
 - [ ] `backend/frontend/src/professional/CorePages.jsx`
-- [ ] `backend/frontend/src/professional/InviteDialog.jsx`
+- [x] `backend/frontend/src/professional/InviteDialog.jsx`
 - [ ] `backend/frontend/src/workflows.test.jsx`
 - [ ] `backend/requirements.txt`
 - [ ] `backend/tests/test_admin_reporting.py`
