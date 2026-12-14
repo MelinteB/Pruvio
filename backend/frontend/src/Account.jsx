@@ -82,7 +82,7 @@ export default function Account() {
   return <><Title eyebrow={t("MAKE IT YOURS" )} title={t("Your account")} action={<button onClick={() => run(async () => {
       await logout();
       nav('/login');
-    }, t("Signed out."))}>{t("Sign out")}</button>}>{t("Your profile, security and payment details.")}</Title><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}<div className="v22-account-intro"><p className="muted">{t("Choose a category to manage your settings. Only the selected section is displayed.")}</p></div>
+    }, t("Signed out."))}>{t("Sign out")}</button>}>{t("Your profile, security and payment details.")}</Title><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
 <div className="v22-account-sections">
 <AccountSection id="account-profile" title={t("Profile" )} description={t("Your name and username" )} defaultOpen><Panel title={t("Profile")}><form onSubmit={e => {
             e.preventDefault();

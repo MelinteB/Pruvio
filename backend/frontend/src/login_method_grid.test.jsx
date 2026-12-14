@@ -8,50 +8,43 @@ import { Context } from './common';
 
 afterEach(() => cleanup());
 
-describe('Pruvs Core social sign-in grid', () => {
-  it('shows the login methods immediately below the main Sign in form', () => {
+describe('Pruvs Core six-method sign-in grid', () => {
+  it('keeps password login available while providers load', () => {
     const { container } = render(<MemoryRouter>
       <Context.Provider value={{ config: { passkeys: false }, accept: vi.fn() }}>
         <Auth mode="login" />
       </Context.Provider>
     </MemoryRouter>);
     const form = container.querySelector('.auth-card form');
-    const methodGrid = screen.getByRole('group', { name: 'Choose how to sign in' });
     expect(form).toBeTruthy();
     expect(form.querySelector('button.primary').textContent).toContain('Sign in');
-    expect(form.nextElementSibling).toBe(methodGrid.parentElement);
-    expect(container.querySelectorAll('.auth-method-tile')).toHaveLength(5);
+    expect(container.querySelectorAll('.auth-method-tile')).toHaveLength(0);
   });
 
-  it('has exactly five supported social methods in the agreed order', () => {
+  it('has exactly six unique methods in the agreed 3x2 order', () => {
     expect(LOGIN_METHODS.map(method => method.id)).toEqual([
-      'google', 'linkedin', 'yahoo', 'facebook', 'tiktok',
+      'google', 'linkedin', 'yahoo', 'facebook', 'instagram', 'tiktok',
     ]);
-    render(<LoginMethodGrid onChoose={vi.fn()} />);
-    expect(screen.getAllByRole('button')).toHaveLength(5);
+    render(<LoginMethodGrid enabledProviders={Object.fromEntries(LOGIN_METHODS.map(m=>[m.id,true]))} onChoose={vi.fn()} />);
+    expect(screen.getAllByRole('button')).toHaveLength(6);
     expect(screen.getByRole('group', {name:'Choose how to sign in'})).toBeTruthy();
   });
 
   it('leaves all social providers unavailable until the backend enables one', () => {
     const onChoose = vi.fn();
     render(<LoginMethodGrid onChoose={onChoose} />);
-    for (const name of ['Google', 'LinkedIn', 'Yahoo', 'Facebook', 'TikTok']) {
-      const button = screen.getByRole('button', {name: name+' — setup required'});
-      expect(button.disabled).toBe(true);
-      fireEvent.click(button);
+    for (const name of ['Google', 'LinkedIn', 'Yahoo', 'Facebook', 'Instagram', 'TikTok']) {
+      expect(screen.queryByRole('button',{name})).toBeNull();
     }
     expect(onChoose).not.toHaveBeenCalled();
   });
 
   it('enables a social method only when the server explicitly reports readiness', () => {
     const onChoose = vi.fn();
-    render(<LoginMethodGrid enabledProviders={{google:true,linkedin:true,yahoo:false}} onChoose={onChoose}/>);
+    render(<LoginMethodGrid enabledProviders={{google:true,yahoo:false}} onChoose={onChoose}/>);
     fireEvent.click(screen.getByRole('button',{name:'Google'}));
     expect(onChoose).toHaveBeenCalledExactlyOnceWith('google');
-    fireEvent.click(screen.getByRole('button',{name:'LinkedIn'}));
-    expect(onChoose).toHaveBeenLastCalledWith('linkedin');
-    expect(screen.queryByRole('button',{name:/Instagram|Apple/})).toBeNull();
-    expect(screen.getByRole('button',{name:'Yahoo — setup required'}).disabled).toBe(true);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
   it('disables the entire chooser during an in-progress login', () => {
