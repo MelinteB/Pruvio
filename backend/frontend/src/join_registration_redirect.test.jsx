@@ -22,6 +22,7 @@ afterEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
 });
+beforeEach(() => { request.mockResolvedValue({}); });
 function Position() {
   const location = useLocation();
   return <output data-testid="route">{location.pathname + location.search}</output>;

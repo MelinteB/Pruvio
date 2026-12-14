@@ -10,7 +10,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 
 ## Overlapping files awaiting reconciliation
 
-- [ ] `backend/app/models/social_identity.py`
+- [x] `backend/app/models/social_identity.py`
 - [ ] `backend/app/react_app/admin_reporting.py`
 - [ ] `backend/app/react_app/api.py`
 - [x] `backend/app/react_app/bill_projects_v7141.py`
@@ -19,18 +19,18 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/app/react_app/social_auth.py`
 - [ ] `backend/app/react_app/staging_stripe_catalog.py`
 - [ ] `backend/app/react_app/subscription_schedule.py`
-- [ ] `backend/app/react_main.py`
+- [x] `backend/app/react_main.py`
 - [x] `backend/app/reliability.py`
 - [x] `backend/app/services/admin_dashboard_service.py`
-- [ ] `backend/app/services/onboarding_otp_service.py`
+- [x] `backend/app/services/onboarding_otp_service.py`
 - [ ] `backend/business/billing.py`
-- [ ] `backend/business/customer_pilot_eligibility_v0614.py`
+- [x] `backend/business/customer_pilot_eligibility_v0614.py`
 - [ ] `backend/business/login_security.py`
-- [ ] `backend/business/main.py`
+- [x] `backend/business/main.py`
 - [ ] `backend/business/password_recovery.py`
-- [ ] `backend/business/pilot_v05.py`
-- [ ] `backend/business/pilot_v06.py`
-- [ ] `backend/business/pilot_v12.py`
+- [x] `backend/business/pilot_v05.py`
+- [x] `backend/business/pilot_v06.py`
+- [x] `backend/business/pilot_v12.py`
 - [x] `backend/business_frontend/public/merchant-enroll.html`
 - [x] `backend/business_frontend/public/merchant-enroll.js`
 - [ ] `backend/business_frontend/public/merchant-reset.js`
@@ -55,12 +55,12 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/frontend/src/PromotionsPreview.jsx`
 - [x] `backend/frontend/src/Receipts.jsx`
 - [ ] `backend/frontend/src/Rewards.jsx`
-- [ ] `backend/frontend/src/floating_bill_workspace.test.jsx`
+- [x] `backend/frontend/src/floating_bill_workspace.test.jsx`
 - [x] `backend/frontend/src/i18n.js`
-- [ ] `backend/frontend/src/join_registration_redirect.test.jsx`
+- [x] `backend/frontend/src/join_registration_redirect.test.jsx`
 - [ ] `backend/frontend/src/login_method_grid.test.jsx`
 - [ ] `backend/frontend/src/main.jsx`
-- [ ] `backend/frontend/src/organized_workspace.test.jsx`
+- [x] `backend/frontend/src/organized_workspace.test.jsx`
 - [x] `backend/frontend/src/professional/BrandExperience.jsx`
 - [x] `backend/frontend/src/professional/CorePages.jsx`
 - [x] `backend/frontend/src/professional/InviteDialog.jsx`
@@ -73,7 +73,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/tests/test_campaign_library_v0615.py`
 - [ ] `backend/tests/test_identity_provider_contract_v7167.py`
 - [x] `backend/tests/test_participant_i18n_notifications_v7_1_27.py`
-- [ ] `backend/tests/test_projects_v7143.py`
+- [x] `backend/tests/test_projects_v7143.py`
 - [ ] `backend/tests/test_pruvs_design_2027_foundation.py`
 - [ ] `backend/tests/test_responsive_clean_ui_v7161.py`
 - [ ] `backend/tests/test_stripe_configuration.py`

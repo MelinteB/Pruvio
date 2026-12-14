@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db
+from .campaign_availability import campaign_accepts_new_activity
 from .models import Program, Membership, PurchaseCode, ReceiptClaim, Store, Staff, utcnow
 from .models_v06 import ReceiptEvidence, ReceiptEvidenceAccess
 from .pilot_v05 import pilot_enabled, purchase_for_code, validate_purchase, owned_program, aware
@@ -68,7 +69,7 @@ def claim_v06(payload:ClaimV06In,consumer_id:str=Depends(customer_actor),db:Sess
     if payload.evidence.consent is not True:
         raise HTTPException(422,'Explicit consent to share this receipt with the selected merchant is required')
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published':raise HTTPException(404,'Program unavailable')
+    if not p or p.status!='published' or not campaign_accepts_new_activity(db,p):raise HTTPException(404,'Program unavailable')
     from .pilot_readiness_v069 import merchant_receipt_report
     if not merchant_receipt_report(db,p.merchant_id,p.id)['receipt_review_ready']:
         raise HTTPException(403,'Receipt rewards are not active for this exact loyalty program and location')

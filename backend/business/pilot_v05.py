@@ -1,3 +1,4 @@
+from .campaign_availability import campaign_accepts_new_activity
 """Pruvs Business v0.5: scoped merchant promotions and merchant-approved receipt pilot.
 
 No SIBS/POS connectivity; purchase codes are issued manually by merchant staff AFTER checkout.
@@ -565,7 +566,7 @@ def lookup_purchase_amount(payload:CodeIn,staff:Staff=Depends(merchant_actor),db
 def preview_purchase(payload:CodeIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     pilot_enabled()
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published':raise HTTPException(404,'Program unavailable')
+    if not p or p.status!='published' or not campaign_accepts_new_activity(db,p):raise HTTPException(404,'Program unavailable')
     from .pilot_enrollment_v0612 import db_mode_enabled, program_pilot_allowed
     if db_mode_enabled() and not program_pilot_allowed(db,p):
         raise HTTPException(403,'This loyalty program and location are not approved for receipt rewards')
@@ -582,7 +583,7 @@ def claim_purchase(payload:ClaimIn,consumer_id:str=Depends(customer_actor),db:Se
     if os.getenv('PRUVS_BUSINESS_V06_REQUIRE_EVIDENCE','false').lower()=='true':
         raise HTTPException(409,'Use the updated v0.6 receipt submission flow.')
     p=db.get(Program,payload.program_id)
-    if not p or p.status!='published':raise HTTPException(404,'Program unavailable')
+    if not p or p.status!='published' or not campaign_accepts_new_activity(db,p):raise HTTPException(404,'Program unavailable')
     from .pilot_enrollment_v0612 import db_mode_enabled, program_pilot_allowed
     if db_mode_enabled() and not program_pilot_allowed(db,p):
         raise HTTPException(403,'This loyalty program and location are not approved for receipt rewards')

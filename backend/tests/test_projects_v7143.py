@@ -87,7 +87,9 @@ def test_project_manual_payment_report_and_recipient_confirmation(data):
 def test_receipt_allocation_and_nonowner_restriction(data):
     db,owner,member,outsider,receipts,*_=data
     pid=create(data);join(db,pid,member.id)
-    case,_,_=receipts[0]
+    case,split,_=receipts[0]
+    # Exercise an independent receipt allocation without an eligible Split Bill.
+    split.status='cancelled';db.commit()
     p.add_project_items(pid,{'items':[{'kind':'receipt','source_id':case.id}]},(owner,None),db)
     values={'mode':'share','participants':[{'user_id':owner.id,'value':1},{'user_id':member.id,'value':2}]}
     with pytest.raises(HTTPException):
@@ -97,8 +99,8 @@ def test_receipt_allocation_and_nonowner_restriction(data):
     summary=p.project_detail(pid,(owner,None),db)
     assert summary['currencies']['RON']['unassigned']==0.0
     assert round(summary['outstanding_by_currency']['RON'],2)==6.67
-    # Creating a conflicting linked split after allocation must not double count.
-    split=receipts[0][1]
+    # A later active Split Bill must not replace an independent project allocation.
+    split.status='open';db.commit()
     with pytest.raises(ValueError,match='original receipt or one of its splits'):
         p.add_project_items(pid,{'items':[{'kind':'split','source_id':split.id}]},(owner,None),db)
     assert p.project_detail(pid,(owner,None),db)['outstanding_by_currency']['RON']==6.67
