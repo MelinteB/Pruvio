@@ -184,6 +184,7 @@ def customer_code_v12_eligibility(case_id:int,program_id:str=Query(...,min_lengt
         reasons={
             'program_unavailable':'This loyalty program is unavailable.',
             'program_not_published':'This loyalty program is not published.',
+            'campaign_expired':'This loyalty campaign is no longer active.',
             'program_approval_required':'The merchant has not received approval for this loyalty program and location.',
             'receipt_pilot_not_ready':'Receipt verification is not fully configured for this loyalty program.',
             'membership_required':'Join this loyalty program before submitting a receipt.',

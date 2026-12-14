@@ -236,3 +236,28 @@ def test_numerical_conditions_are_not_repeated_in_advertising_copy():
     for text in ('20 RON reward','5 qualifying receipts','5 cumpărături eligibile','30 lei minimum','20% discount'):
         with pytest.raises(ValueError):
             validate_campaign_copy('Coffee moments',text)
+
+
+def test_expired_campaign_cannot_fall_back_to_discovery_or_join(lifecycle_db,monkeypatch):
+    from datetime import timedelta
+    from business.models import utcnow
+    from business.campaign_availability import campaign_availability
+    db,m,staff,store,p=lifecycle_db
+    monkeypatch.setattr(readiness,'merchant_acquisition_ready',lambda *a:True)
+    now=utcnow()
+    assert campaign_availability(db,p,now=now)['available']
+    promo=Promotion(merchant_id=m.id,program_id=p.id,headline='Ended',message='Ended',
+        status='published',published_at=now-timedelta(days=2),expires_at=now-timedelta(seconds=1))
+    db.add(promo);db.commit()
+    assert business_main.discover(latitude=None,longitude=None,radius_km=10,db=db)==[]
+    with pytest.raises(HTTPException) as exc:
+        business_main.join_program(p.id,consumer_id='customer-a',db=db)
+    assert exc.value.status_code==404
+    assert campaign_availability(db,p,now=now)['available'] is False
+    promo.expires_at=now+timedelta(days=1);db.commit()
+    result=business_main.discover(latitude=None,longitude=None,radius_km=10,db=db)
+    assert len(result)==1 and result[0]['campaign_expires_at']
+    assert business_main.join_program(p.id,consumer_id='customer-a',db=db)['already_joined'] is False
+    promo.status='paused';db.commit()
+    assert business_main.discover(latitude=None,longitude=None,radius_km=10,db=db)==[]
+    assert db.scalar(select(Membership).where(Membership.program_id==p.id)) is not None

@@ -1762,3 +1762,9 @@ Object.assign(ro, {
   "Choose phone contacts": "Alege contacte din telefon",
   "Restore the removed receipt before allocating.": "Restaurează bonul eliminat înainte de repartizare."
 });
+
+Object.assign(ro, {
+  "This loyalty campaign is no longer active.": "Această campanie de loialitate nu mai este activă.",
+  "Unavailable": "Indisponibil",
+  "Join loyalty program": "Înscrie-te în programul de loialitate"
+});

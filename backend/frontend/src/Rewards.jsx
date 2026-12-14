@@ -14,6 +14,14 @@ import CampaignCreative,{hasCampaignCreative} from './CampaignCreative.jsx';
 import OfferLocation from './OfferLocation.jsx';
 import CustomerReceiptCode from './CustomerReceiptCode';
 
+export function currentOffers(offers,now=Date.now()){
+ return offers.filter(offer=>{
+  if(offer.campaign_expires_at==null)return true;
+  const expires=Date.parse(offer.campaign_expires_at);
+  return Number.isFinite(expires)&&expires>now;
+ });
+}
+
 export default function Rewards(){
   const {user}=useApp();
   // Unmount all account-owned in-memory state when a customer switches accounts.
@@ -26,7 +34,9 @@ function AccountRewards(){
   const navigate=useNavigate();
   const promotedProgram=new URLSearchParams(location.search).get('program');
   const [status,setStatus]=useState(null);
-  const [offers,setOffers]=useState([]);
+  const [loadedOffers,setOffers]=useState([]);
+  const [offerClock,setOfferClock]=useState(()=>Date.now());
+  const offers=currentOffers(loadedOffers,offerClock);
   const [promotions,setPromotions]=useState([]);
   const [claims,setClaims]=useState([]);
   const [selectedReceiptByProgram,setSelectedReceiptByProgram]=useState({});
@@ -188,6 +198,24 @@ function AccountRewards(){
   }
   useEffect(()=>{refresh(null,tab);},[tab]);
   useEffect(()=>{
+    let active=true,inFlight=false;
+    const qp=coordinates?'?latitude='+encodeURIComponent(coordinates.latitude)+'&longitude='+encodeURIComponent(coordinates.longitude)+'&radius_km=10':'';
+    async function poll(){
+      setOfferClock(Date.now());
+      if(document.hidden||inFlight)return;
+      inFlight=true;
+      try{
+        const [o,pr]=await Promise.all([request('/loyalty/offers'+qp),request('/loyalty/promotions')]);
+        if(active){setOffers(Array.isArray(o)?o:[]);setPromotions(Array.isArray(pr)?pr:[]);setCampaignState('ready');}
+      }catch{ /* Local expiration still removes already-known ended campaigns. */ }
+      finally{inFlight=false;}
+    }
+    const timer=window.setInterval(poll,15000);
+    window.addEventListener('focus',poll);document.addEventListener('visibilitychange',poll);
+    const tick=window.setInterval(()=>setOfferClock(Date.now()),1000);
+    return()=>{active=false;window.clearInterval(timer);window.clearInterval(tick);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
+  },[coordinates,tab]);
+  useEffect(()=>{
     const requested=new URLSearchParams(location.search).get('tab');
     if(['offers','wallet','receipts'].includes(requested)&&requested!==tab)setTab(requested);
   },[location.search]);
@@ -238,7 +266,7 @@ function AccountRewards(){
     if(!activePromotionByProgram.has(promotion.program_id))activePromotionByProgram.set(promotion.program_id,promotion);
   }
   const featuredPromotions=cityFilter?[]:activePromotions
-    .filter(p=>!coordinates||byProgram.has(p.program_id));
+    .filter(p=>byProgram.has(p.program_id));
   const featuredPrograms=new Set(featuredPromotions.map(p=>p.program_id));
   const remainingOffers=shownOffers.filter(o=>!featuredPrograms.has(o.program.id));
   const selectedFeaturedCampaign=featuredPromotions.find(p=>p.program_id===promotedProgram);
@@ -360,7 +388,7 @@ function AccountRewards(){
               <div className="pruvs-rewards-membership-title"><span className="pruvs-rewards-kicker">{t('LOYALTY PROGRAM')}</span><strong>{m.title||p?.title||t('Loyalty program')}</strong>
                 <small>{offer?.merchant_name||offer?.store?.name||p?.store_name||''}{offer?.store?.name&&offer.store.name!==offer.merchant_name?' · '+offer.store.name:''}</small>
               </div>
-              <span className={'pruvs-rewards-status '+(m.status==='published'?'active':'paused')}>{packageComplete?t('Under review'):m.status==='published'?t('Active'):t('Paused')}</span>
+              <span className={'pruvs-rewards-status '+(m.status==='published'&&p?'active':'paused')}>{packageComplete?t('Under review'):m.status==='published'&&p?t('Active'):t('Unavailable')}</span>
               <button type="button" className="secondary" disabled={!!busy || claimsState==='unavailable'}
                 onClick={()=>{
                   const warning='Leave '+(m.title||'this program')+'?\n\n'+
