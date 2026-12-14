@@ -1,0 +1,67 @@
+name: Verify integrated Core and Business release
+on:
+  push:
+    branches: [release/core-7187-business-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        working-directory: backend
+        run: |
+          python -m pip install -r business-requirements.txt 'Pillow>=10,<13' 'python-multipart>=0.0.9' 'PyJWT[crypto]>=2.10,<3' stripe==17.1.0 phonenumbers webauthn pywebpush qrcode pypdf requests numpy openai azure-ai-documentintelligence
+      - name: Compile and run integration regressions
+        working-directory: backend
+        run: |
+          python -m compileall -q app business
+          python -m pytest -q tests/test_combined_platform_routes.py tests/test_stage_schema_v066.py tests/test_platform_production_v7166.py tests/test_core_live_billing_readiness.py tests/test_checkout_attempt_recovery.py tests/test_stripe_configuration.py tests/test_admin_reporting.py tests/test_identity_provider_contract_v7167.py tests/test_google_social_auth_20261124.py tests/test_business_login_options.py tests/test_business_pending_password_recovery.py tests/test_merchant_review_approval.py tests/test_production_business_admin_bootstrap.py tests/test_production_loyalty_bridge.py tests/test_bill_projects_v7141.py tests/test_projects_v7143.py tests/test_live_project_receipt_split.py tests/test_project_join_prompt.py tests/test_project_chat_alerts.py tests/test_payment_reminder_popup.py tests/test_removed_project_sources.py tests/test_participant_i18n_notifications_v7_1_27.py tests/test_loyalty_management_v0624.py
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/frontend/package-lock.json
+      - name: Build and test Core
+        working-directory: backend/frontend
+        env:
+          VITE_PRUVS_CORE_V7140_ENABLED: 'true'
+          VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED: 'true'
+          VITE_PRUVS_LOYALTY_UI_ENABLED: 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+      - name: Check release build stamp
+        working-directory: backend
+        run: python scripts/check_react_build.py
+  business:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/business_frontend/package-lock.json
+      - name: Build and test Business
+        working-directory: backend/business_frontend
+        env:
+          VITE_API_BASE: /business
+          VITE_PRUVS_CUSTOMER_URL: ''
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build -- --base=/business/
+          npm test

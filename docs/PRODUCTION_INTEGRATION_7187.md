@@ -157,3 +157,7 @@ Retain live/test Stripe mode verification, persistent checkout idempotency, exac
 ## Final UI decisions
 
 Preserve production registration language persistence, social identity verification and payment/admin translations. Keep staging mobile layout, QR-first join, campaign expiry, wallet voucher handling, phone localization and enabled-provider-only login presentation. Language changes update only language, without overwriting notification preferences. Tests reflect the actual animated Home composition and merged People & Payment navigation. All choices remain subject to integration validation.
+
+## Integrated candidate
+
+All overlapping paths have been reconciled. Core candidate 7.1.88 distinguishes the combined build from staging 7.1.87. The release is **not approved for production** until the combined CI and staging verification gates pass.
