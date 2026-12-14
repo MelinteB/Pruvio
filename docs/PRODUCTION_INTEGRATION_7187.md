@@ -36,7 +36,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/business_frontend/public/merchant-reset.js`
 - [ ] `backend/business_frontend/src/AdminWorkspace.jsx`
 - [ ] `backend/business_frontend/src/BusinessBilling.jsx`
-- [ ] `backend/business_frontend/src/i18n.jsx`
+- [x] `backend/business_frontend/src/i18n.jsx`
 - [ ] `backend/business_frontend/src/main.jsx`
 - [ ] `backend/frontend/src/Account.jsx`
 - [ ] `backend/frontend/src/Admin.jsx`
@@ -52,11 +52,11 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/frontend/src/Membership.jsx`
 - [x] `backend/frontend/src/OfferLocation.jsx`
 - [ ] `backend/frontend/src/PhoneNumberField.jsx`
-- [ ] `backend/frontend/src/PromotionsPreview.jsx`
+- [x] `backend/frontend/src/PromotionsPreview.jsx`
 - [x] `backend/frontend/src/Receipts.jsx`
 - [ ] `backend/frontend/src/Rewards.jsx`
 - [ ] `backend/frontend/src/floating_bill_workspace.test.jsx`
-- [ ] `backend/frontend/src/i18n.js`
+- [x] `backend/frontend/src/i18n.js`
 - [ ] `backend/frontend/src/join_registration_redirect.test.jsx`
 - [ ] `backend/frontend/src/login_method_grid.test.jsx`
 - [ ] `backend/frontend/src/main.jsx`
@@ -65,7 +65,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/frontend/src/professional/CorePages.jsx`
 - [x] `backend/frontend/src/professional/InviteDialog.jsx`
 - [x] `backend/frontend/src/workflows.test.jsx`
-- [ ] `backend/requirements.txt`
+- [x] `backend/requirements.txt`
 - [ ] `backend/tests/test_admin_reporting.py`
 - [x] `backend/tests/test_bill_projects_v7141.py`
 - [ ] `backend/tests/test_business_studio_mobile_layout_v0617.py`
@@ -147,3 +147,5 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 ## UI conflict decisions
 
 Preserve the accepted staging split-bill, receipt capture, Project and QR-first join experiences rather than restoring superseded production layout. Preserve the existing Project invite revocation action and campaign label localization. These choices still require integration regression tests.
+
+Retain production PyJWT minimum version 2.10 and merchant review/registration translations, alongside staging campaign discovery and Core localization.
