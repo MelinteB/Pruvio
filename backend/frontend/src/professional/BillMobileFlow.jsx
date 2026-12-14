@@ -51,4 +51,24 @@ export const filterUnassigned=(items,enabled)=>items.filter(i=>!enabled||!itemIs
 export function UnassignedSwitch({checked,count,onChange}) {return <button type="button" className="mobile-unassigned-switch" role="switch" aria-checked={checked} aria-label={t('Only unassigned')} onClick={()=>onChange(!checked)}><Filter size={18} aria-hidden="true"/><strong>{t('Only unassigned')}</strong><small>{count}</small><span className="mobile-switch-track" aria-hidden="true"><span/></span></button>;}
 export function AllocationItemName({name,fullyAllocated}) {return <strong className={fullyAllocated?'mobile-allocated-name':''}>{name}</strong>;}
 
-export function AllocationItemCard({item,currency,fullyAllocated,firstCompleted,children}) {return <div className={fullyAllocated?'mobile-completed-item':'mobile-pending-item'}>{fullyAllocated?<>{firstCompleted&&<div className="mobile-completed-heading"><CheckCircle2 size={16} aria-hidden="true"/>{t('Completed items')}<small>{t('Tap to edit')}</small></div>}<details key={item.item_id} className="mobile-completed-details"><summary><CheckCircle2 size={16} aria-hidden="true"/><AllocationItemName name={item.name} fullyAllocated/><span>{money(item.total_price,currency)}</span><small>{t('Edit')}</small></summary>{children}</details></>:children}</div>;}
+export function AllocationItemCard({item,currency,fullyAllocated,firstCompleted,children}) {return <div data-allocation-item={item.item_id} data-completed={String(fullyAllocated)} className={fullyAllocated?'mobile-completed-item':'mobile-pending-item'}>{fullyAllocated?<>{firstCompleted&&<div className="mobile-completed-heading"><CheckCircle2 size={16} aria-hidden="true"/>{t('Completed items')}<small>{t('Tap to edit')}</small></div>}<details key={item.item_id} className="mobile-completed-details"><summary><CheckCircle2 size={16} aria-hidden="true"/><AllocationItemName name={item.name} fullyAllocated/><span>{money(item.total_price,currency)}</span><small>{t('Edit')}</small></summary>{children}</details></>:children}</div>;}
+
+// Animate reordering using the last committed positions; no animation changes item data.
+export function AllocationItemList({children}) {
+ const list=React.useRef(null),previous=React.useRef(new Map()),animations=React.useRef([]);
+ React.useLayoutEffect(()=>{
+  const root=list.current;if(!root)return;
+  animations.current.forEach(animation=>animation.cancel());animations.current=[];
+  const origin=root.getBoundingClientRect().top;
+  const current=new Map([...root.querySelectorAll('[data-allocation-item]')].map(node=>[node.dataset.allocationItem,{node,top:node.getBoundingClientRect().top-origin,completed:node.dataset.completed}]));
+  const old=previous.current;previous.current=current;
+  const changed=[...current].some(([id,item])=>old.has(id)&&old.get(id).completed!==item.completed);
+  if(!changed||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  for(const [id,item] of current){const before=old.get(id);if(!before||typeof item.node.animate!=='function')continue;const distance=before.top-item.top;
+   if(Math.abs(distance)<2&&before.completed===item.completed)continue;
+   animations.current.push(item.node.animate([{transform:'translateY('+distance+'px)',opacity:before.completed!==item.completed ? 0.68 : 1},{transform:'translateY(0)',opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'}));
+  }
+ });
+ React.useEffect(()=>()=>animations.current.forEach(animation=>animation.cancel()),[]);
+ return <div ref={list} className="mobile-allocation-list">{children}</div>;
+}
