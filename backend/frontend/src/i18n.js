@@ -1544,3 +1544,49 @@ Object.assign(ro, {
   'A receipt split between the people sharing the bill': 'Un bon împărțit între persoanele de la masă',
   'One bill, shared fairly': 'O notă, împărțită corect', 'Step': 'Pas'
 });
+
+Object.assign(ro,{
+  'Receipt library':'Bonurile mele','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
+  'Keep all four corners in view':'Încadrează toate cele patru colțuri',
+  'Share item':'Împarte articolul','Choose at least two people':'Alege cel puțin două persoane',
+  'Approved':'Aprobat','Submitted':'Trimis','Missing':'Lipsă','Items allocated':'Articole repartizate',
+  'Offline · Check your connection':'Ești offline · Verifică conexiunea','Back online':'Conexiune restabilită',
+  'Optional trip details':'Detalii opționale de deplasare','Uploading securely':'Se încarcă în siguranță',
+  'Select items':'Articole','Review':'Sumar','Open':'Deschisă','open':'Deschisă','settled':'Închisă',
+  'Open shared bills':'Note comune deschise','Settled shared bills':'Note comune închise',
+  'Archived records':'Înregistrări arhivate','Removed records':'Înregistrări eliminate',
+  'My loyalty wallet':'Portofelul meu','Discover':'Descoperă','Discover local loyalty programs':'Programe de fidelitate',
+  'Awaiting package review':'În așteptarea verificării','Merchant verified':'Verificat de comerciant',
+  'Forfeited on leaving':'Pierdut la retragere','Rejected':'Respins','Tip':'Bacșiș',
+  'Next · Summary & payment':'Înainte · Sumar și plată','Confirm selection & Next':'Confirmă și continuă',
+  'Selection confirmed':'Selecție confirmată','Selecting':'Alege articole','Confirmed':'Confirmat','Not started':'Neînceput',
+  'owner':'organizator','participant':'participant','processed':'procesat',
+  'Optional conversion reference · original amounts stay unchanged':'Conversie opțională · sumele originale nu se schimbă',
+  'Replace the current selections with an equal split? You can restore them afterwards.':'Înlocuiești selecțiile cu o împărțire egală? Le poți restabili ulterior.',
+  'Clear the shared allocations for this item?':'Anulezi împărțirea acestui articol?',
+  'Your quantity for':'Cantitatea ta pentru','Add one':'Adaugă o unitate','scans left':'scanări rămase',
+  'reports left':'deconturi rămase','Monthly allowance used · extra scan 2 PC':'Limită lunară atinsă · scanare suplimentară 2 PC',
+  'Monthly report allowance exhausted. Use 5 PC per extra report or view Membership.':'Limită atinsă. Folosește 5 PC pentru fiecare decont suplimentar sau verifică abonamentul.',
+  'Check items and quantities':'Verifică articolele și cantitățile','Check the amounts before splitting':'Verifică sumele înainte de împărțire',
+  'receipt':'bon','receipts':'bonuri','split':'împărțire','receipt slots remaining':'locuri rămase pentru bonuri',
+  'receipt slot remaining':'loc rămas pentru bon','Close':'Închide','No open splits.':'Nu ai note deschise.',
+  'No settled splits.':'Nu ai note închise.','No receipts in this view.':'Nu există bonuri în această listă.',
+  'All items are assigned.':'Toate articolele sunt repartizate.','item lines':'poziții pe bon',
+  'Ready to review':'Gata de verificare','In progress':'În curs','Draft':'Ciornă','Closed':'Închisă',
+  'Reported received':'Încasare declarată','Check progress':'Verifică progresul','Available rewards':'Recompense disponibile'
+});
+Object.assign(ro,{
+ 'Country prefix':'Prefix','number checked for':'număr verificat pentru','Choose your country':'Alege țara',
+ 'Your wallet':'Portofelul tău','View wallet':'Vezi portofelul','Change number of people':'Modifică numărul de persoane',
+ 'Add a person':'Adaugă o persoană','Remove a person':'Elimină o persoană','Scan date unavailable':'Dată necunoscută',
+ 'Unassigned':'Nerepartizat','Show all items':'Toate articolele','Only unassigned':'Doar nerepartizate'
+});
+
+Object.assign(ro,{
+ 'Code copied':'Cod copiat','Select the code to copy it manually':'Selectează codul și copiază-l manual',
+ 'Phone number is required for sharing.':'Numărul de telefon este necesar pentru distribuire.',
+ 'Choose a supported country code.':'Alege un prefix disponibil.',
+ 'Use numbers and standard separators only.':'Folosește doar cifre și separatori standard.',
+ 'Phone prefix does not match the selected country.':'Prefixul nu corespunde țării alese.',
+ 'Phone number length is invalid for the selected country.':'Verifică numărul de cifre pentru țara aleasă.'
+});
