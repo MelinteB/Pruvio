@@ -153,8 +153,8 @@ export default function BillProjects(){
     return()=>{active=false;window.clearInterval(tick)};
   },[id,view]);
   useEffect(()=>{
-    if(!id||!project||view==='settings'||view==='add'||view==='allocate')return;
-    let active=true;const tick=window.setInterval(()=>{if(document.visibilityState==='visible')request('/bill-projects/'+encodeURIComponent(id)).then(x=>{if(active)setProject(x)}).catch(()=>{})},16000);
+    if(!id||!project||view==='settings'||view==='add')return;
+    let active=true;const tick=window.setInterval(()=>{if(document.visibilityState==='visible')request('/bill-projects/'+encodeURIComponent(id)).then(x=>{if(active)setProject(x)}).catch(()=>{})},view==='allocate'?3000:10000);
     return()=>{active=false;window.clearInterval(tick)};
   },[id,view,Boolean(project)]);
   async function action(fn,{refreshAfter=true}={}){
@@ -302,8 +302,13 @@ export default function BillProjects(){
   </section>;
 
   if(view==='allocate'){
-    const row=project.items.find(r=>`${r.kind}:${r.source_id}`===params.get('source'));
-    return <section className="pruvs-projects-view pj-page pj-page-form"><Back to={projectUrl(id)}>{t("Project bills")}</Back><div className="pj-intro"><h1>{t("Allocate receipt")}</h1><p>{row?.merchant||'Receipt'}</p></div><ErrorNotice value={error}/>{row?.kind==='receipt'&&!row.allocation_complete&&row.currency!=='MULTI'&&!row.also_linked_as_split?<Panel><ShareEditor members={project.members} amount={row.total} currency={row.currency} busy={busy} onSave={options=>action(async()=>{await send(`/bill-projects/${id}/receipts/${row.source_id}/allocate`,options,'PUT');nav(projectUrl(id))})}/></Panel>:<Panel>{t("This bill cannot be allocated here. Use the original Split Bill or verify its currency.")}</Panel>}</section>;
+    const source=params.get('source');
+    const row=project.items.find(r=>`${r.kind}:${r.source_id}`===source||(r.linked_receipt_source_id!=null&&`receipt:${r.linked_receipt_source_id}`===source));
+    const linked=row?.kind==='split';
+    return <section className="pruvs-projects-view pj-page pj-page-form"><Back to={projectUrl(id)}>{t("Project bills")}</Back><div className="pj-intro"><h1>{t("Allocate receipt")}</h1><p>{row?.merchant||t('Receipt')}</p></div><ErrorNotice value={error}/>
+    {linked?<Panel><section className="pj-allocation" aria-live="polite"><div className="pj-section-heading"><h3>{t('Live Split Bill allocation')}</h3><span className="pj-chip">{t(row.status==='open'?'Live':'Closed')}</span></div><div className="pj-bill-context"><strong>{fmt(row.total,row.currency)}</strong><small>{t('Original payable currency is preserved')}</small></div><p className="pj-note">{t(row.status==='open'?'Participants and shares update automatically as people join and select items.':'Final shares imported from the closed Split Bill.')}</p><div className="pj-bill-context"><span>{row.participants_count}/{row.expected_participants_count} {t('people')}</span><span>{t('Still to split')}: {fmt(row.unassigned,row.currency)}</span></div><div className="pj-allocations">{(row.allocations||[]).map((a,index)=><div className="pj-alloc-row" key={a.user_id??index}><span className="pj-avatar">{(a.name||'M').slice(0,1).toUpperCase()}</span><span>{a.name}</span><strong>{fmt(a.amount,a.currency||row.currency)}</strong><small>{t(a.payment_status||'unpaid')}</small></div>)}</div>{Number(row.tip_total)>0&&<p className="pj-note">{t('Tip')}: {fmt(row.tip_total,row.currency)}</p>}<p className="pj-note">{t('Split Bill is the source of truth. No duplicate project allocation is created.')}</p>{row.readable_by_me&&row.token&&<Link className="primary pj-primary-block" to={'/bill/'+encodeURIComponent(row.token)+'?view=people'}>{t('Open Split Bill')}</Link>}</section></Panel>:
+    row?.split_conflict?<Panel>{t('Multiple Split Bills exist for this receipt. Remove this project receipt and import the specific Split Bill to use.')}</Panel>:
+    row?.kind==='receipt'&&!row.allocation_complete&&row.currency!=='MULTI'&&!row.also_linked_as_split?<Panel><ShareEditor members={project.members} amount={row.total} currency={row.currency} busy={busy} onSave={options=>action(async()=>{await send(`/bill-projects/${id}/receipts/${row.source_id}/allocate`,options,'PUT');nav(projectUrl(id))})}/></Panel>:<Panel>{t("This bill cannot be allocated here. Use the original Split Bill or verify its currency.")}</Panel>}</section>;
   }
 
   if(view==='settlement')return <section className="pruvs-projects-view pj-page pj-page-form"><Back to={projectUrl(id,'balances')}>{t("Balances")}</Back><div className="pj-intro"><h1>{t("Review settlement")}</h1><p>{project.name}</p></div><ErrorNotice value={error}/>
@@ -332,8 +337,8 @@ export default function BillProjects(){
             {(row.kind==='manual'||row.kind==='receipt')&&row.paid_by_user_id===user?.id&&a.payment_status==='reported'&&<button className="secondary" disabled={busy} onClick={()=>action(()=>send(`/bill-projects/${id}/settlements/${row.kind}/${row.source_id}/${a.user_id}/confirm`,{}))}>{t("Confirm received")}</button>}
           </div>)}</div>:<p className="pj-note">{t("This receipt hasn't been allocated to participants yet.")}</p>}
           <div className="pj-context-actions">{row.kind==='split'&&row.readable_by_me&&<Link className="secondary" to={'/bill/'+encodeURIComponent(row.token)}>{t("Open Split Bill")}</Link>}{row.kind==='receipt'&&row.readable_by_me&&<Link className="secondary" to={'/receipt/'+row.case_id}>{t("Open receipt")}</Link>}
-          {row.kind==='receipt'&&row.readable_by_me&&!row.allocation_complete&&!row.also_linked_as_split&&row.currency!=='MULTI'&&<Link className="secondary" to={projectUrl(id,'allocate','&source='+encodeURIComponent(key))}>{t("Allocate receipt")}</Link>}
-          {(project.is_owner||row.added_by_user_id===user?.id)&&<button type="button" className="pj-text-action" disabled={busy} onClick={()=>{if(window.confirm(t("Remove this bill from the Project? Its original receipt or Split Bill remains saved.")))action(()=>request(`/bill-projects/${id}/items/${row.kind}/${row.source_id}`,{method:'DELETE'}))}}>{t("Remove from project")}</button>}</div></div>}
+          {(row.kind==='split'||(row.kind==='receipt'&&!row.allocation_complete&&!row.also_linked_as_split&&row.currency!=='MULTI'))&&row.readable_by_me&&<Link className="secondary" to={projectUrl(id,'allocate','&source='+encodeURIComponent(key))} >{t(row.kind==='split'?'Live allocation':'Allocate receipt')}</Link>}
+          {(project.is_owner||row.added_by_user_id===user?.id)&&<button type="button" className="pj-text-action" disabled={busy} onClick={()=>{if(window.confirm(t("Remove this bill from the Project? Its original receipt or Split Bill remains saved.")))action(()=>request(`/bill-projects/${id}/items/${row.project_link_kind||row.kind}/${row.project_link_source_id||row.source_id}`,{method:'DELETE'}))}}>{t("Remove from project")}</button>}</div></div>}
         </div>})}</div>)}
       {grouped.length>0&&<p className="pj-note">{t("Amounts are grouped by the original payable currency. FX quotes, when present, are reference only.")}</p>}
     </div>}

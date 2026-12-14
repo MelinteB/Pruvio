@@ -55,6 +55,8 @@ def destination(db,uid,url):
 
 @router.get('')
 def messages(unread:bool=False,offset:int=Query(0,ge=0),identity=Depends(current),db=Depends(get_db)):
+    from app.services.push_service import is_romanian
+    ro=is_romanian(identity[0])
     uid=identity[0].id;q=incoming(db,uid)
     q=q.outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
     unread_filter=and_(PruvsInboxRead.event_id.is_(None),PushEvent.read_at.is_(None))
@@ -73,8 +75,8 @@ def messages(unread:bool=False,offset:int=Query(0,ge=0),identity=Depends(current
         has_access = bool(target)
         removed_notice = e.kind == 'participant_removed' and e.url == '/history'
         result.append({'id':e.id,
-                       'title':e.title if has_access or removed_notice else 'Previous bill activity',
-                       'body':e.body if has_access or removed_notice else 'This bill is no longer available to your account.',
+                       'title':e.title if has_access or removed_notice else ('Activitate anterioară a notei' if ro else 'Previous bill activity'),
+                       'body':e.body if has_access or removed_notice else ('Această notă nu mai este disponibilă în contul tău.' if ro else 'This bill is no longer available to your account.'),
                        'kind':e.kind,'created_at':e.created_at,
                        'read':bool(e.read_at or db.get(PruvsInboxRead,(uid,e.id))),
                        'can_open':has_access})

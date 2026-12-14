@@ -1719,3 +1719,13 @@ Object.assign(ro, {
 });
 
 Object.assign(ro, {"People & Payment":"Participanți și plăți","Next · People & Payment":"Continuă · Participanți și plăți"});
+
+Object.assign(ro, {
+  "Live Split Bill allocation": "Repartizare live a notei comune",
+  "Live allocation": "Repartizare live",
+  "Participants and shares update automatically as people join and select items.": "Participanții și sumele se actualizează automat când aceștia se alătură și selectează produse.",
+  "Final shares imported from the closed Split Bill.": "Sumele finale sunt preluate din nota comună închisă.",
+  "Split Bill is the source of truth. No duplicate project allocation is created.": "Nota comună este sursa repartizării. Nu se creează o repartizare duplicată în proiect.",
+  "Multiple Split Bills exist for this receipt. Remove this project receipt and import the specific Split Bill to use.": "Există mai multe note comune pentru acest bon. Elimină bonul din proiect și importă nota comună dorită.",
+  "This receipt has a Split Bill. Use its live allocations instead.": "Acest bon are o notă comună. Folosește repartizarea live a acesteia."
+});

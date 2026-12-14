@@ -59,11 +59,15 @@ def send_push(device, payload):
     return response.status_code
 
 
+from app.services.push_service import is_romanian
+
+
 def send_email(user, event):
     base = os.getenv('PUBLIC_BASE_URL', '').rstrip('/')
     if not base.startswith('https://'):
         return False
-    text = f'{event.title}\n\n{event.body}\n\nOpen Pruvs: {base}/notifications/open/{event.id}'
+    cta = 'Deschide Pruvs' if is_romanian(user) else 'Open Pruvs'
+    text = f'{event.title}\n\n{event.body}\n\n{cta}: {base}/notifications/open/{event.id}'
     if os.getenv('EMAIL_PROVIDER', 'smtp').lower() == 'resend':
         key, sender = os.getenv('RESEND_API_KEY'), os.getenv('EMAIL_FROM')
         if not key or not sender:
@@ -115,8 +119,8 @@ def deliver(db, event):
     if event.url.startswith(('/bill/', '/split-bill/sessions/', '/projects/')):
         from app.react_app.inbox import destination
         if destination(db, user.id, event.url) is None:
-            event.title = 'Previous bill activity'
-            event.body = 'This bill is no longer available to your account.'
+            event.title = 'Activitate anterioară a notei' if is_romanian(user) else 'Previous bill activity'
+            event.body = 'Această notă nu mai este disponibilă în contul tău.' if is_romanian(user) else 'This bill is no longer available to your account.'
             event.url = '/history'
             event.status = 'in_app_only'
             event.lease_until = None
@@ -158,9 +162,9 @@ def deliver(db, event):
         # The browser user may disable previews at OS level as well.
         private_preview = os.getenv('PRUVS_PUSH_PREVIEW_MODE', 'details').strip().lower() == 'private'
         payload = {
-            'title': 'Pruvs' if private_preview else (event.title or 'Pruvs notification')[:120],
-            'body': ('You have a new notification. Open Pruvs to view.' if private_preview
-                     else (event.body or 'Open Pruvs to see the details.')[:240]),
+            'title': 'Pruvs' if private_preview else (event.title or ('Notificare Pruvs' if is_romanian(user) else 'Pruvs notification'))[:120],
+            'body': (('Ai o notificare nouă. Deschide Pruvs pentru detalii.' if is_romanian(user) else 'You have a new notification. Open Pruvs to view.') if private_preview
+                     else (event.body or ('Deschide Pruvs pentru detalii.' if is_romanian(user) else 'Open Pruvs to see the details.'))[:240]),
             'tag': event.id,
             'url': f'/notifications/open/{event.id}',
         }
