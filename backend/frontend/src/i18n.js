@@ -1729,3 +1729,12 @@ Object.assign(ro, {
   "Multiple Split Bills exist for this receipt. Remove this project receipt and import the specific Split Bill to use.": "Există mai multe note comune pentru acest bon. Elimină bonul din proiect și importă nota comună dorită.",
   "This receipt has a Split Bill. Use its live allocations instead.": "Acest bon are o notă comună. Folosește repartizarea live a acesteia."
 });
+
+Object.assign(ro, {
+  "Project invitation": "Invitație la proiect",
+  "Not now": "Nu acum",
+  "Join to view shared expenses, participant balances and project chat.": "Alătură-te pentru a vedea cheltuielile comune, soldurile participanților și conversațiile proiectului.",
+  "Your payment details remain private unless you choose to share them.": "Datele tale de plată rămân private, cu excepția cazului în care alegi să le partajezi.",
+  "Unable to update project invitation.": "Invitația la proiect nu a putut fi actualizată.",
+  "This invitation was declined. Ask for a new invitation.": "Această invitație a fost refuzată. Solicită o invitație nouă."
+});

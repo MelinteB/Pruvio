@@ -3,6 +3,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {ArrowLeft, Plus, ReceiptText, Users, Share2, Wallet, MessageCircle, Send, ChevronRight, ChevronDown, Settings2, CheckCircle2, Camera, FileText, ScanLine, Search, AlertCircle, ShieldCheck, FolderOpen, X, Copy, Bell} from 'lucide-react';
 import InviteDialog from './professional/InviteDialog';
+import {ProjectJoinDialog} from './professional/ProjectInvitationPrompt';
 import {request, send, money} from './api';
 import {Title, Panel, Spinner, useApp} from './common';
 import {coverImage, coverAlt, coverKey, coverChoices, suggestCover} from './project-covers';
@@ -135,6 +136,7 @@ export default function BillProjects(){
     refresh().catch(e=>{if(!cancelled)setError(describeError(e))}).finally(()=>{if(!cancelled)setLoading(false)});
     return()=>{cancelled=true};
   },[id,user?.id]);
+  useEffect(()=>{const changed=()=>refresh().catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
   useEffect(()=>{
     if(!id||view!=='add'||addType!=='existing')return;
     let cancelled=false;setListLoading(true);setError(null);
@@ -367,5 +369,5 @@ export function ProjectInviteJoin(){
   const [details,setDetails]=useState(null),[error,setError]=useState(null),[busy,setBusy]=useState(false);
   useEffect(()=>{let active=true;request('/bill-projects/invitations/'+encodeURIComponent(token)).then(x=>{if(active)setDetails(x)}).catch(e=>{if(active)setError(describeError(e))});return()=>{active=false}},[token]);
   async function accept(){setBusy(true);setError(null);try{const res=await send('/bill-projects/invitations/'+encodeURIComponent(token)+'/accept',{});nav(projectUrl(res.project_id),{replace:true})}catch(e){setError(describeError(e))}finally{setBusy(false)}}
-  return <section className="pruvs-projects-view pj-page pj-page-form"><Back to="/projects">{t("Projects")}</Back><Panel><h1>{t("Join this project?")}</h1><ErrorNotice value={error}/>{!details&&!error&&<Spinner/>}{details&&<><h2>{details.name}</h2><p>{t("Joining gives you access to shared expenses and chat. Your payment profiles remain private unless you choose otherwise.")}</p>{['owner','joined'].includes(details.membership_status)?<Link className="primary" to={projectUrl(details.project_id)}>{t("Open project")}</Link>:<button className="primary" disabled={busy} onClick={accept}><ShieldCheck size={17}/> {t("Accept and join")}</button>}</>}</Panel></section>;
+  return <section className="pruvs-projects-view pj-page pj-page-form"><Back to="/projects">{t("Projects")}</Back><Panel><h1>{t("Join this project?")}</h1><ErrorNotice value={error}/>{!details&&!error&&<Spinner/>}{details&&<><h2>{details.name}</h2><p>{t("Joining gives you access to shared expenses and chat. Your payment profiles remain private unless you choose otherwise.")}</p>{['owner','joined'].includes(details.membership_status)?<Link className="primary" to={projectUrl(details.project_id)}>{t("Open project")}</Link>:<ProjectJoinDialog name={details.name} busy={busy} error={error?.text||''} onJoin={accept} onLater={()=>nav('/projects',{replace:true})} linkOnly/>}</>}</Panel></section>;
 }

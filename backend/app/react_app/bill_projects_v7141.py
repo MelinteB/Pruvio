@@ -145,6 +145,42 @@ def receipt_split_candidates(db, link):
     ).all() if active_for_project(db,case.user_id,'split',session.id,case.id)]
 
 
+def invite_joined_split_participant(db, session, user_id):
+    """Offer project access when a new registered participant joins an eligible bill.
+    No project membership is granted without explicit acceptance.
+    Caller commits in the same transaction as the bill join.
+    """
+    if os.getenv('PRUVS_CORE_V7141_PROJECTS_ENABLED','false').lower()!='true':
+        return
+    if not user_id or user_id==session.owner_user_id:
+        return
+    candidates=db.query(BillProjectItem).filter(
+        BillProjectItem.added_by_user_id==session.owner_user_id,
+        ((BillProjectItem.kind=='split') & (BillProjectItem.source_id==session.id)) |
+        ((BillProjectItem.kind=='receipt') & (BillProjectItem.source_id==session.case_id))
+    ).all()
+    project_ids=set()
+    for link in candidates:
+        if link.kind=='receipt':
+            matches=receipt_split_candidates(db,link)
+            if len(matches)!=1 or matches[0].id!=session.id:
+                continue
+        project_ids.add(link.project_id)
+    for project_id in sorted(project_ids):
+        project=db.query(BillProject).filter_by(id=project_id).with_for_update().first()
+        if not project:
+            continue
+        existing=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=user_id).first()
+        if existing:  # Includes declined invitations; do not re-prompt on sync.
+            continue
+        if db.query(BillProjectMember).filter_by(project_id=project_id).count()>=100:
+            continue
+        contributor=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=session.owner_user_id).first()
+        if not contributor or contributor.status not in ('owner','joined'):
+            continue
+        db.add(BillProjectMember(project_id=project_id,user_id=user_id,status='invited'))
+
+
 def _private_profile(db, member):
     """Share only the specific saved profile the user explicitly selected."""
     if member.payment_profile_id is None: return None
@@ -396,7 +432,7 @@ def list_projects(identity=Depends(current), db=Depends(get_db)):
     enabled(); uid=identity[0].id
     rows=(db.query(BillProject,BillProjectMember)
           .join(BillProjectMember,BillProjectMember.project_id==BillProject.id)
-          .filter(BillProjectMember.user_id==uid)
+          .filter(BillProjectMember.user_id==uid,BillProjectMember.status.in_(('owner','joined','invited')))
           .order_by(BillProject.created_at.desc()).all())
     return {'projects':[{'id':p.id,'name':p.name,'owner_user_id':p.owner_user_id,
               'membership_status':m.status,'cover_key':cover_of(db,p.id),
@@ -644,7 +680,11 @@ def invite_username(project_id:int,body:dict,request:Request,identity=Depends(cu
     if not target:raise HTTPException(404,'Active Pruvs account not found for that username.')
     if target.id==project.owner_user_id:raise ValueError('Project owner is already a member.')
     existing=db.query(BillProjectMember).filter_by(project_id=project_id,user_id=target.id).first()
-    if existing:return {'invited':False,'membership_status':existing.status}
+    if existing:
+        if existing.status=='declined':
+            existing.status='invited';existing.invited_at=datetime.utcnow();db.commit()
+            return {'invited':True,'membership_status':'invited'}
+        return {'invited':False,'membership_status':existing.status}
     if db.query(BillProjectMember).filter_by(project_id=project_id).count()>=100:
         raise ValueError('Maximum 100 project members.')
     db.add(BillProjectMember(project_id=project_id,user_id=target.id,status='invited'))
@@ -694,6 +734,7 @@ def sync_participants(project_id:int,identity=Depends(current),db=Depends(get_db
 def accept_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
     enabled(); uid=identity[0].id
     project,member=membership(db,uid,project_id,joined_only=False)
+    if member.status=='declined':raise HTTPException(409,'This invitation was declined. Ask for a new invitation.')
     if member.status=='invited':
         member.status='joined';member.joined_at=datetime.utcnow();db.commit()
     return {'status':member.status,'id':project.id}
@@ -702,8 +743,9 @@ def accept_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
 def decline_project(project_id:int,identity=Depends(current),db=Depends(get_db)):
     enabled();uid=identity[0].id
     _,member=membership(db,uid,project_id,joined_only=False)
-    if member.status=='owner':raise HTTPException(403,'Owner cannot decline their project.')
-    db.delete(member);db.commit();return {'declined':True}
+    if member.status=='declined':return {'declined':True}
+    if member.status!='invited':raise HTTPException(409,'Only a pending invitation can be declined.')
+    member.status='declined';db.commit();return {'declined':True}
 
 @router.put('/{project_id}/payment-profile')
 def share_payment_profile(project_id:int,body:dict,identity=Depends(current),db=Depends(get_db)):
