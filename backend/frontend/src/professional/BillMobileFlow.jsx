@@ -28,7 +28,7 @@ export function participantProgress(p,open) {
  return p.payment_status==='received'?{label:'Payment confirmed by owner',Icon:CheckCircle2}:p.payment_status==='paid'?{label:'Payment reported',Icon:Wallet}:{label:'Payment pending',Icon:Clock};
 }
 function Action({Icon,label,onClick,disabled=false}) {return <button type="button" className="mobile-flow-action" title={t(label)} aria-label={t(label)} disabled={disabled} onClick={onClick}><Icon size={18} aria-hidden="true"/><small>{t(label)}</small></button>;}
-export function ParticipantShareList({data,isOwner,busy,mode,onAction,onPay,onPeople}) {
+export function ParticipantShareList({data,isOwner,busy,onAction}) {
  const open=data.status==='open',people=[...(data.participants||[])].sort((a,b)=>Number(b.role==='owner')-Number(a.role==='owner')),colors=participantColors(people);
  return <div className="mobile-share-list">{people.map(p=>{
  const own=p.participant_id===data.my_participant_id,organizer=p.role==='owner',eligible=isOwner&&!organizer&&p.user_id&&p.status==='joined',state=participantProgress(p,open),Icon=state.Icon;
@@ -36,8 +36,8 @@ export function ParticipantShareList({data,isOwner,busy,mode,onAction,onPay,onPe
  <span className="mobile-share-avatar" aria-hidden="true">{initials(p.display_name)}</span><div className="mobile-share-info"><strong>{p.display_name||t('Guest')}{own?' · '+t('You'):''}{organizer&&<Crown size={15} aria-hidden="true"/>}</strong><span className={'mobile-share-status status-'+(p.payment_status||'unpaid')}><Icon size={14} aria-hidden="true"/>{t(state.label)}</span>{!organizer&&!open&&<small>{t('Selection confirmed')}: {t(p.selection_confirmed_at?'Yes':'No')}</small>}</div>
  <div className="mobile-share-amount"><strong>{money(p.total,data.currency)}</strong>{data.currency_reference&&p.reference_total!=null&&Number.isFinite(Number(p.reference_total))&&<small>{money(p.reference_total,data.currency_reference.target)}</small>}<small>{t('Items')} {money(p.item_total,data.currency)} · {t('Tip')} {money(p.tip_share,data.currency)}</small></div>
  <div className="mobile-share-actions">{eligible&&p.payment_status!=='received'&&<Action Icon={Bell} label="Send reminder" disabled={busy} onClick={()=>onAction('remind',{participant_id:p.participant_id})}/>}
- {!open&&eligible&&p.payment_status==='paid'&&(mode==='people'?<Action Icon={CheckCircle2} label="Confirm received" disabled={busy} onClick={()=>onAction('confirm_receipt',{participant_id:p.participant_id})}/>:<Action Icon={CheckCircle2} label="Confirm received" onClick={()=>onPeople(p.participant_id)}/>)}
- {!open&&eligible&&p.payment_status==='received'&&mode==='people'&&<Action Icon={RotateCcw} label="Reverse confirmation" disabled={busy} onClick={()=>{if(window.confirm(t('Reverse your acknowledgment? The participant will return to Payment reported.')))onAction('reverse_receipt',{participant_id:p.participant_id});}}/>}
+ {!open&&eligible&&p.payment_status==='paid'&&<Action Icon={CheckCircle2} label="Confirm received" disabled={busy} onClick={()=>onAction('confirm_receipt',{participant_id:p.participant_id})}/>}
+ {!open&&eligible&&p.payment_status==='received'&&<Action Icon={RotateCcw} label="Reverse confirmation" disabled={busy} onClick={()=>{if(window.confirm(t('Reverse your acknowledgment? The participant will return to Payment reported.')))onAction('reverse_receipt',{participant_id:p.participant_id});}}/>}
 </div></article>})}
  {!open&&<small className="mobile-payment-disclaimer">{t('Payment happens outside Pruvs. Marking paid is your confirmation, not bank verification.')}</small>}</div>;
 }

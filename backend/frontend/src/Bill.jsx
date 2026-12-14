@@ -84,7 +84,7 @@ export default function Bill() {
     [fxPreview,setFxPreview]=useState(null),[fxError,setFxError]=useState(''),[paymentProfiles,setPaymentProfiles]=useState([]),[paymentProfileId,setPaymentProfileId]=useState(''),
     [paymentHistory,setPaymentHistory]=useState([]),[paymentHistoryError,setPaymentHistoryError]=useState(''),[paymentHistoryRevision,setPaymentHistoryRevision]=useState(0),[assignTarget,setAssignTarget]=useState('');
   const [unassigned,setUnassigned]=useState(false);
-  const [ownerTool,setOwnerTool]=useState(''),[focusParticipant,setFocusParticipant]=useState(null);
+  const [ownerTool,setOwnerTool]=useState('');
   const [shareBusy,setShareBusy]=useState(false),[renewRequired,setRenewRequired]=useState(false),[shareError,setShareError]=useState('');
   async function openInvitation(){
     if(shareBusy)return;
@@ -106,15 +106,14 @@ export default function Bill() {
   const colors = participantColors(data?.participants || []);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('view');
-  // The summary is a route-driven step, not content below item selection.
-  const section = requested === 'summary' ? 'summary' : requested === 'people' ? 'people' : 'items';
+  // Legacy review links now open the combined People & Payment step.
+  const section = requested === 'summary' || requested === 'people' ? 'people' : 'items';
   const chooseSection = next => setSearchParams(current => {const params=new URLSearchParams(current);params.set('view',next);return params;});
   // Each step replaces the preceding view and starts at the top of the screen.
   useEffect(() => {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }, [section]);
-  useEffect(()=>{if(section==='people'&&focusParticipant!=null){document.getElementById('mobile-share-'+focusParticipant)?.scrollIntoView?.({block:'nearest'});setFocusParticipant(null);}},[section,focusParticipant]);
   const saving = useRef(false);
   function openCurrency(){const current=data.currency_reference;setFxProvider(current?.provider||'bnr');setTargetCurrency(current?.target||'RON');setUseManualRate(!!current?.manual);setManualRate(current?.manual?current.rate:'');setFxPreview(null);setFxError('');setFxOpen(true)}
   async function previewCurrency(){setFxError('');try{const query=new URLSearchParams({base:data.currency,target:targetCurrency,amount:'1',provider:fxProvider,...(useManualRate?{manual_rate:manualRate}:{})});setFxPreview(await request('/fx/quote?'+query))}catch(e){setFxError(e.message)}}
@@ -218,7 +217,7 @@ export default function Bill() {
     }catch(e){setError(e.message);try{setData(await request('/bills/'+encodeURIComponent(token)))}catch{}}
     finally{saving.current=false;setBusy(false)}
   }
-  async function nextToSummary() {
+  async function nextToPeople() {
     if (!data || saving.current) return;
     const isOwner = data.owner_user_id === user.id;
     const own = data.participants.find(p => p.participant_id === data.my_participant_id);
@@ -241,7 +240,7 @@ export default function Bill() {
         setBusy(false);
       }
     }
-    chooseSection('summary');
+    chooseSection('people');
   }
   async function select(item, quantity) {
     if (saving.current) return;
@@ -316,7 +315,7 @@ export default function Bill() {
      </button>
    </div>{(data.joined_participants_count!==data.expected_participants_count||data.joined_participants_count<2)&&<p className="pruvs-split-help"><Users size={15}/> {t("Everyone needs to join before an equal split is available (")}{data.joined_participants_count} {t("of")} {data.expected_participants_count} {t("joined).")}</p>}
    </>}
-   <OwnerToolbar settled={settled} busy={busy} active={ownerTool} onSelect={key=>{if(key==='currency'){openCurrency();return;}if(key==='reminder'){chooseSection('summary');return;}setOwnerTool(old=>old===key?'':key)}}/>
+   <OwnerToolbar settled={settled} busy={busy} active={ownerTool} onSelect={key=>{if(key==='currency'){openCurrency();return;}if(key==='reminder'){chooseSection('people');return;}setOwnerTool(old=>old===key?'':key)}}/>
    {ownerTool==='tip'&&!settled&&<div className="mobile-owner-tool"><div className="form-grid"><Field label={t("Tip type")}><select value={tip.mode} onChange={e => setTip({
                   ...tip,
                   mode: e.target.value
@@ -334,11 +333,12 @@ export default function Bill() {
  </Panel>}
  <InviteDialog open={share} onClose={() => setShare(false)} shareUrl={link} billName={data.source_name || 'Shared bill'} onCopied={copied} seatsFull={data.joined_participants_count >= data.expected_participants_count} />
  <RemoveParticipantDialog participant={removeTarget} busy={busy} error={removeError} onCancel={() => { if (!busy) {setRemoveTarget(null);setRemoveError('');} }} onConfirm={confirmRemoval} />
- {section==='people'&&<section id="core-bill-people" className="bill-workspace-people">
-   <Panel title={t("People at the table" )}>
+ {section==='people'&&<section id="core-bill-people" className="bill-workspace-people combined-people-payment">
+   <Panel title={t("People & Payment")}>
 
      <RoundTable participants={data.participants} myParticipantId={data.my_participant_id} expectedCount={data.expected_participants_count} currency={data.currency} status={data.status} onInvite={openInvitation}/>
-     <ParticipantShareList data={data} isOwner={owner} busy={busy} mode="people" onAction={act} onPeople={()=>chooseSection('people')}/>
+     <section className="combined-share-section" aria-label={t("Everyone's share")}><h3>{t("Everyone's share")}</h3><ParticipantShareList data={data} isOwner={owner} busy={busy} onAction={act}/></section>
+     {data.currency_reference&&<details className="mobile-reference"><summary>{t('Currency reference')}</summary><p>1 {data.currency} = {data.currency_reference.rate} {data.currency_reference.target}</p>{data.currency_reference.source_url&&<a href={data.currency_reference.source_url} target="_blank" rel="noreferrer">{t('Reference source')}</a>}</details>}<PaymentConfirmation data={data} isOwner={owner} isBusy={busy} onAction={act} history={paymentHistory} historyError={paymentHistoryError} onRefresh={()=>setPaymentHistoryRevision(current=>current+1)} historyOnly/>
      <details className="mobile-contact-details"><summary>{t("Contact participants")}</summary><div className="bill-message-list" aria-label={t("Contact participants" )}>
        {data.participants.filter(p=>p.participant_id!==data.my_participant_id).map(p=>{
          const phone=String(p.phone_number||'').replace(/\D/g,'');
@@ -347,7 +347,6 @@ export default function Bill() {
            <Initial name={p.display_name}/><div className="grow"><strong>{p.display_name}</strong><small>{money(p.total,data.currency)} · {p.payment_status==='received'?t('Owner confirmed receipt'):p.payment_status==='paid'?t('Payment reported'):t('Awaiting payment')}</small></div>
            {phone?<a className="secondary" href={'https://wa.me/'+phone+'?text='+encodeURIComponent(message)} target="_blank" rel="noreferrer"><MessageCircle size={16}/> {t("WhatsApp")}</a>:<button className="secondary" onClick={()=>copied(message)}><Copy size={16}/> {t("Copy message")}</button>}
            {phone&&<a className="secondary" href={'sms:'+phone+'?body='+encodeURIComponent(message)}>{t("SMS")}</a>}
-           {owner&&p.user_id&&<button disabled={busy || p.payment_status==='received'} onClick={()=>act('remind',{participant_id:p.participant_id})}>{t("Send reminder")}</button>}
            {owner && !settled && (!CORE_V7140||data.allocation_mode!=='equal') && p.role !== 'owner' && <button type="button" className="pruvs-remove-trigger" disabled={busy || (p.payment_status || 'unpaid') !== 'unpaid'} title={(p.payment_status || 'unpaid') !== 'unpaid' ? t('Resolve payment activity before removing this participant.') : undefined} onClick={() => {setRemoveTarget(p);setRemoveError('')}}><UserRoundX size={16} />{t('Remove participant')}</button>}
          </div>;
        })}
@@ -375,11 +374,11 @@ export default function Bill() {
         })}</AllocationItemList></Panel>
  <div className="pruvs-next-summary">
    {mine?.selection_confirmed_at&&<strong>{t("Selection confirmed")}</strong>}
-   <button type="button" className="primary" disabled={busy||(!owner&&!settled&&!mine?.items_count)} onClick={nextToSummary}>
-      {t(busy?'Saving…':!owner&&!settled&&!mine?.selection_confirmed_at?'Confirm selection & Next':'Next · Summary & payment')} <ArrowRight size={17}/>
+   <button type="button" className="primary" disabled={busy||(!owner&&!settled&&!mine?.items_count)} onClick={nextToPeople}>
+      {t(busy?'Saving…':!owner&&!settled&&!mine?.selection_confirmed_at?'Confirm selection & Next':'Next · People & Payment')} <ArrowRight size={17}/>
    </button>
  </div></div>}
- {section==='summary'&&<div className="pruvs-bill-summary-screen"><section id="core-bill-summary" className="bill-workspace-summary" aria-label={t("Summary and payment confirmation")}><Panel title={t("Everyone's share")}><ParticipantShareList data={data} isOwner={owner} busy={busy} mode="summary" onAction={act} onPeople={pid=>{setFocusParticipant(pid??null);chooseSection('people')}}/>{data.currency_reference&&<details className="mobile-reference"><summary>{t('Currency reference')}</summary><p>1 {data.currency} = {data.currency_reference.rate} {data.currency_reference.target}</p>{data.currency_reference.source_url&&<a href={data.currency_reference.source_url} target="_blank" rel="noreferrer">{t('Reference source')}</a>}</details>}<PaymentConfirmation data={data} isOwner={owner} isBusy={busy} onAction={act} history={paymentHistory} historyError={paymentHistoryError} onRefresh={()=>setPaymentHistoryRevision(current=>current+1)} historyOnly/></Panel></section></div>}
+
  </div>
  {fxOpen&&<div className="currency-dialog-backdrop" onClick={()=>setFxOpen(false)}><section className="currency-dialog pruvs-v7150-currency-dialog" role="dialog" aria-modal="true" aria-label={t('Currency setup')} onClick={e=>e.stopPropagation()}><h2>{t("Currency reference")}</h2><p className="muted">{t('The reference is calculated from each participant’s share including tip. The original payment amount stays in the bill currency.')}</p><div className="form-grid"><Field label={t('Reference source')}><select value={fxProvider} onChange={e=>{setFxProvider(e.target.value);setFxPreview(null)}}><option value="bnr">{t("BNR")}</option><option value="ecb">{t("ECB")}</option></select></Field><Field label={t('Reference currency')}><select value={targetCurrency} onChange={e=>{setTargetCurrency(e.target.value);setFxPreview(null)}}>{[...new Set([data.currency,...Object.keys(config?.currencies||{}),'RON','EUR','USD','GBP','CHF'])].map(code=><option key={code} value={code}>{code}</option>)}</select></Field></div><label className="check"><input type="checkbox" checked={useManualRate} onChange={e=>{setUseManualRate(e.target.checked);setFxPreview(null)}}/><span>{t('Use a manual rate instead of the published rate')}</span></label>{useManualRate&&<Field label={`1 ${data.currency} = ${targetCurrency}`} type="number" min="0.00000001" step="any" value={manualRate} onChange={e=>{setManualRate(e.target.value);setFxPreview(null)}}/>}<div className="row wrap"><button onClick={previewCurrency} disabled={busy}>{t('Preview rate')}</button>{fxPreview&&<strong>1 {data.currency} = {fxPreview.rate} {targetCurrency} · {fxPreview.manual?t('Manual rate'):`${fxPreview.provider.toUpperCase()} ${fxPreview.date||''}`}</strong>}</div>{fxError&&<Message error={fxError}/>}<div className="row wrap"><button className="primary" disabled={busy} onClick={saveCurrency}>{t('Save currency setup')}</button><button onClick={()=>setFxOpen(false)}>{t('Cancel')}</button></div></section></div>}
 </>;

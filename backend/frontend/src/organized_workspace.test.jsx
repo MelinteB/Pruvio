@@ -34,10 +34,10 @@ describe('separate shared bill views',()=>{
     fireEvent.click(screen.getByRole('tab',{name:/people/i}));
     expect(onChange).toHaveBeenCalledWith('people');
   });
-  it('keeps selection, people, and review as separate views',()=>{
+  it('keeps selection and combined People & Payment as two views',()=>{
     render(<BillFlowNav active="items" onChange={vi.fn()}/>);
-    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
     expect(screen.getByRole('tab',{name:/select items/i}).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab',{name:'Review'}).getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('tab',{name:'People & Payment'}).getAttribute('aria-selected')).toBe('false');
   });
 });

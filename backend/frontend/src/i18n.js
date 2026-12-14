@@ -1717,3 +1717,5 @@ Object.assign(ro, {
   "How did you pay?": "Cum ai plătit?",
   "Only report payment after you have actually paid the bill owner.": "Confirmă plata doar după ce ai achitat efectiv suma către organizator."
 });
+
+Object.assign(ro, {"People & Payment":"Participanți și plăți","Next · People & Payment":"Continuă · Participanți și plăți"});

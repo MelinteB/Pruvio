@@ -37,17 +37,12 @@ describe('mobile bill workflow',()=>{
    const received=reported.map(p=>p.role==='owner'?p:{...p,payment_status:'received'});
    expect(journeyState({...data,status:'closed',participants:received}).active).toBe(-1);
  });
- it('allows the owner to acknowledge reports only in People',()=>{
-   const onAction=vi.fn(),onPeople=vi.fn();
-   const props={data:{...data,status:'closed'},isOwner:true,busy:false,onAction,onPeople};
-   const {rerender}=render(<ParticipantShareList {...props} mode="people"/>);
+ it('allows the owner to acknowledge reports in the merged People & Payment view',()=>{
+   const onAction=vi.fn();
+   const props={data:{...data,status:'closed'},isOwner:true,busy:false,onAction};
+   render(<ParticipantShareList {...props}/>);
    fireEvent.click(screen.getByRole('button',{name:'Confirm received'}));
    expect(onAction).toHaveBeenCalledWith('confirm_receipt',{participant_id:2});
-   onAction.mockClear();
-   rerender(<ParticipantShareList {...props} mode="summary"/>);
-   fireEvent.click(screen.getByRole('button',{name:'Confirm received'}));
-   expect(onPeople).toHaveBeenCalledWith(2);
-   expect(onAction).not.toHaveBeenCalled();
  });
  it('preserves item values, moves allocated items below unfinished ones and filters without mutation',()=>{
    const items=[{item_id:1,quantity:2,remaining_quantity:0,total_price:50},{item_id:2,quantity:3,remaining_quantity:1,total_price:30}];
@@ -73,7 +68,7 @@ describe('mobile bill workflow',()=>{
    expect(t('My projects')).toBe('Proiectele mele');
    expect(t('No matching projects')).not.toBe('No matching projects');
    expect(t('Managed in Split Bill')).not.toBe('Managed in Split Bill');
-   render(<ParticipantShareList data={data} isOwner={false} mode="summary"/>);
+   render(<ParticipantShareList data={data} isOwner={false}/>);
    expect(screen.getByText('Alex Owner')).toBeTruthy();
    expect(t('Completed items')).toBe('Produse repartizate');
  });

@@ -70,8 +70,9 @@ export function itemAllocationState(item, myParticipantId) {
 
 /** Separate views keep the existing bill actions and data; URL query allows direct links. */
 export function BillFlowNav({active='items',onChange=()=>{}}) {
-  const sections=[['items','Select items',ClipboardList],['people','People',Users],['summary','Review',ReceiptText]];
-  return <nav className="core-bill-tabs v22-bill-tabs" aria-label={t("Bill sections" )} role="tablist">
+  const sections=[['items','Select items',ClipboardList],['people','People & Payment',Users]];
+  if(active==='summary')active='people';
+  return <nav className="core-bill-tabs v22-bill-tabs combined-bill-tabs" aria-label={t("Bill sections" )} role="tablist">
     {sections.map(([id,label,Icon],index)=><button type="button" role="tab" aria-selected={active===id}
       key={id} className={active===id?'is-active':sections.findIndex(([sectionId])=>sectionId===active)>index?'is-complete':''} onClick={()=>onChange(id)}
       aria-label={t(label)}>
