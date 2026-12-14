@@ -7,7 +7,7 @@ import ItemSwipeGesture from './ItemSwipeGesture';
 import { request, send, money, copy } from './api';
 import { useApp, useLoad, Title, Panel, Field, Spinner, Message, Badge } from './common';
 import RoundTable from './professional/RoundTable';
-import {BillTimeline, ParticipantShareList, OwnerToolbar, UnassignedSwitch, filterUnassigned, AllocationItemName, AllocationItemCard} from './professional/BillMobileFlow';
+import {BillTimeline, ParticipantShareList, OwnerToolbar, UnassignedSwitch, filterUnassigned, AllocationItemName, AllocationItemCard, AllocationItemList} from './professional/BillMobileFlow';
 import InviteDialog from './professional/InviteDialog';
 import RemoveParticipantDialog from './professional/RemoveParticipantDialog';
 import './remove-participant.css';
@@ -364,7 +364,7 @@ export default function Bill() {
    </Panel>
  </section>}
  <div className="two-column bill-layout v22-bill-layout">{section==='items'&&<div id="core-bill-items"><Panel title={t("Pick what you enjoyed")}>{data.allocation_mode!=='equal'&&<UnassignedSwitch checked={unassigned} count={data.items.filter(i=>Number(i.remaining_quantity)>0).length} onChange={setUnassigned}/>}
- {filterUnassigned(data.items,unassigned&&data.allocation_mode!=='equal').map((item,index,visibleItems) => {
+ <AllocationItemList>{filterUnassigned(data.items,unassigned&&data.allocation_mode!=='equal').map((item,index,visibleItems) => {
           const {own, max, unavailable, selectedByMe, fullyAllocated, step} = itemAllocationState(item, data.my_participant_id);
           const colorGradient = itemShareGradient(item, colors);
           return <AllocationItemCard key={item.item_id} item={item} currency={data.currency} fullyAllocated={fullyAllocated} firstCompleted={fullyAllocated&&(index===0||!itemAllocationState(visibleItems[index-1],data.my_participant_id).fullyAllocated)}><ItemSwipeGesture key={item.item_id} item={item} own={own} max={max} step={step} disabled={settled||busy|| (CORE_V7140&&(item.shared_item||data.allocation_mode==='equal'))} onSelect={quantity=>select(item,quantity)} participantId={data.my_participant_id} colors={colors} className={'item ' + (unavailable ? 'unavailable ' : '') + (fullyAllocated ? 'is-fully-allocated ' : '') + (selectedByMe ? 'is-selected-by-me' : '')} style={colorGradient ? {'--item-share-background': colorGradient} : undefined}><div className="row between"><div className="grow"><AllocationItemName name={item.name} fullyAllocated={fullyAllocated}/>{item.translated_name && item.translated_name !== item.name && <small>{item.translated_name}</small>}<small>{item.quantity} × {money(item.unit_price, data.currency)} · {item.remaining_quantity} {t("remaining")}</small>
@@ -380,7 +380,7 @@ export default function Bill() {
      if(window.confirm(t('Clear the shared allocations for this item?')))applyAllocation('unshare',{item_id:item.item_id})
    }}>{t("Undo shared item")}</button>}
  </div>}</div></ItemSwipeGesture></AllocationItemCard>;
-        })}</Panel>
+        })}</AllocationItemList></Panel>
  <div className="pruvs-next-summary">
    {mine?.selection_confirmed_at&&<strong>{t("Selection confirmed")}</strong>}
    <button type="button" className="primary" disabled={busy||(!owner&&!settled&&!mine?.items_count)} onClick={nextToSummary}>
