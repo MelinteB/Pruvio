@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import {participantColors, participantStyle} from '../participant-colors';
 import React from 'react';
-import { CheckCircle2, CircleUserRound, Users, UserRoundPlus, ReceiptText, Crown, ClipboardCheck, Wallet, Clock, ArrowRight, LockKeyhole } from 'lucide-react';
+import { CheckCircle2, Users, UserRoundPlus, ReceiptText, Crown, ClipboardCheck, Wallet, Clock, ArrowRight, LockKeyhole } from 'lucide-react';
 import { money } from '../api';
 import './table-journey.css';
 
@@ -38,7 +38,7 @@ export default function RoundTable({ participants = [], myParticipantId, expecte
       <div className="pruvs-table-center" aria-hidden="true">
         <ReceiptText size={25} /><strong>{status === 'open' ? t('Sharing') : t('Closed')}</strong><small>{t("Pruvs")}</small>
       </div>
-      {ordered.map((p,i) => <div key={p.participant_id} className="pruvs-table-position" style={{'--seat':seats[i], '--seat-row':Math.ceil(seats[i]/3), '--seat-col':(seats[i]-1)%3+1, '--arrival-delay': Math.min(i,7)*65+'ms'}}>
+      {ordered.map((p,i) => <div key={p.participant_id} className="pruvs-table-position" style={{'--seat-row':Math.ceil(seats[i]/3), '--seat-col':(seats[i]-1)%3+1, '--arrival-delay': Math.min(i,7)*65+'ms', '--seat-dx': ((seats[i]-1)%3-1)*12+'px', '--seat-dy': (Math.ceil(seats[i]/3)-2)*12+'px'}}>
           <ParticipantAvatar participant={p} isMe={p.participant_id === myParticipantId} currency={currency} colors={colors} />
         </div>)}
     </div> : <div className="pruvs-table-grid">{ordered.map(p => <ParticipantAvatar key={p.participant_id} participant={p} isMe={p.participant_id === myParticipantId} currency={currency} compact colors={colors} />)}</div>}
@@ -72,7 +72,7 @@ export function BillJourneySummary({ data, isOwner, onItems }) {
   return <section className="bill-journey" aria-label={t('Bill journey overview')}>
     <div className="bill-journey-title"><ReceiptText size={22}/><div><h3>{t('Bill journey overview')}</h3><small>{t('Everyone’s next step, in one place')}</small></div></div>
     <div className="bill-journey-track" aria-label={t('Bill progress')}>
-      {[[Users,'Join',people.length>0],[ClipboardCheck,'Select items',!open],[LockKeyhole,'Close bill',!open],[Wallet,'Payment',!open&&people.filter(p=>p.role!=='owner').every(p=>p.payment_status==='received')]].map(([Icon,label,done])=><div key={label} className={'bill-journey-step'+(done?' is-done':'')}><span><Icon size={20}/></span><small>{t(label)}</small></div>)}
+      {[[Users,'Join',!open||(people.length>0&&people.length>=Number(data.expected_participants_count||people.length))],[ClipboardCheck,'Select items',!open||(data.can_close&&people.filter(p=>p.role!=='owner').every(p=>p.selection_confirmed_at))],[LockKeyhole,'Close bill',!open],[Wallet,'Payment',!open&&people.filter(p=>p.role!=='owner').every(p=>p.payment_status==='received')]].map(([Icon,label,done])=><div key={label} className={'bill-journey-step'+(done?' is-done':'')}><span><Icon size={20}/></span><small>{t(label)}</small></div>)}
     </div>
     <div className="bill-journey-people">{ordered.map((p,i)=>{const [Icon,task]=next(p);const mine=p.participant_id===data.my_participant_id;const owner=p.role==='owner';return <article key={p.participant_id} className={'bill-journey-person'+(owner?' is-owner':'')+(mine?' is-me':'')} style={{...participantStyle(colors,p.participant_id),'--arrival-delay':Math.min(i,7)*55+'ms'}}>
       <span className="bill-journey-face" aria-hidden="true">{initials(p.display_name)}</span>
