@@ -176,3 +176,12 @@ html:has(.core-experience){scroll-padding-block:100px 110px}
  #main-content .loading::after{animation:skeleton 1s ease-in-out alternate infinite}
 }
 @keyframes skeleton{to{opacity:.35;transform:scaleX(.85)}}
+.boot{display:grid;place-items:center;min-height:100dvh}
+#main-content:has(>.core-route-loading,>.loading)>footer{visibility:hidden}
+#main-content :is(.core-trust-note,.core-public-verified,.phone-enrollment-reason,.phone-enrollment-hint,.dropzone small,.bill-contact-row small,.pruvs-v7150-owner-currency small,.pruvs-rewards-membership-title small,.pruvs-rewards-membership-title .pruvs-rewards-kicker,.pruvs-rewards-progress-label small,.pruvs-rewards-empty p,.page-title p,.empty){color:#41536d}
+#main-content .phone-enrollment-error{color:#a62339}
+#main-content .core-bill-page-meta .badge{color:#19448c;background:#e6eeff}
+#main-content p a{text-decoration:underline;text-underline-offset:3px}
+#membership :is(.psub-muted,.psub-tag,.psub-plan small,.psub-plan li,.psub-plan p,.psub-quota small,.psub-meter small){color:#3f5069}
+#membership .psub-hero small{color:white}
+.app.core-experience .mobile-nav :is(a:not(.active,.core-v7161-scan-tab),button:not(.active))>span{color:#40516c}
