@@ -8,6 +8,7 @@ import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } 
 import CropEditor, {cropToImagePixels} from './CropEditor';
 import { ReceiptPaper } from './ReceiptPaper';
 import { HomeWelcome, ProcessingStatus } from './professional/BrandExperience';
+import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide, ReceiptReviewGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
 import {saveLocalReceipt,deleteLocalReceipt,downloadLocalReceipt,getLocalReceipt} from './localReceipts';
@@ -101,6 +102,13 @@ export function History({home=false,billsOnly=false,children=null}) {
   const {data,reload,error,loading}=useLoad(
     ()=>request('/history?offset='+offset+'&view='+historyView+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup]
   );
+  useEffect(()=>{
+    if(!home)return;
+    const refreshVisible=()=>{if(!document.hidden)reload();};
+    window.addEventListener('focus',refreshVisible);
+    document.addEventListener('visibilitychange',refreshVisible);
+    return()=>{window.removeEventListener('focus',refreshVisible);document.removeEventListener('visibilitychange',refreshVisible);};
+  },[home,user?.id]);
   const tabs=[['receipts','Receipts'],['open','Open'],['settled','Settled'],['archived','Archived']];
   const onTab=(value)=>{setTab(value);setOffset(0);setShowRemoved(false)};
   async function organize(kind,id,state,note){
@@ -143,18 +151,10 @@ export function History({home=false,billsOnly=false,children=null}) {
     })
   })).filter(merchant=>merchant.receipts.length);
   if(home){
-    const active=(data?.bills||[]).filter(b=>b.status==='open'&&b.token).slice(0,3);
-    return <>
-      <HomeWelcome user={user}>{children}</HomeWelcome>
-      {error&&<Message error={error}/>}
-      {loading?<Spinner/>:<div className="activity">
-        {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
-        {!!active.length&&<><h2>{t('Open bills')}</h2>{active.map(b=>
-          <Link key={b.token} to={'/bill/'+b.token}><Users/><span>{b.source_name||t('Shared bill')}<small>{t('Your share')}</small></span><strong>{money(b.my_total,b.currency)}</strong><ArrowUpRight size={17}/></Link>)}</>}
-        {!!data?.receipts?.length&&<><h2>{t('Recent receipts')}</h2>{data.receipts.slice(0,3).map(r=>
-          <Link key={r.case_id} to={'/receipt/'+r.case_id}><ReceiptText/><span>{r.merchant_name||t('Receipt')}<small>{historyDate(r.scan_date||r.created_at)}</small></span><strong>{money(r.receipt_total,r.currency)}</strong><ArrowUpRight size={17}/></Link>)}</>}
-      </div>}
-    </>;
+    const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
+      {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
+    </HomeActivity>;
+    return <HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>;
   }
   const visible=merchants;
   const label=home?'Recent receipts':isSplitTab?(tab==='open'?'Open shared bills':'Settled shared bills'):

@@ -1786,3 +1786,5 @@ Object.assign(ro,{
  'Merchant location':'Locația comerciantului','Google reviews could not be loaded.':'Recenziile Google nu au putut fi încărcate.',
  'Currency':'Monedă','Map':'Hartă','Split this expense':'Împarte cheltuiala','Equal':'Egal','Amount':'Sumă','Percent':'Procent','Shares':'Părți'
 });
+
+Object.assign(ro, {"Recent activity":"Activitate recentă","View all":"Vezi toate","Retry":"Încearcă din nou"});

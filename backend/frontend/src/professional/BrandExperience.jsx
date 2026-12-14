@@ -27,9 +27,30 @@ export function BrandPhrase({ route = '/' }) {
   return <span className="pruvs-brand-phrase" aria-label={t("Pruvs brand message")}>{MESSAGES[index]}</span>;
 }
 
-export function HomeWelcome({ user, children }) {
+// Match the existing single-column Home breakpoint. Never mount two copies
+// of the authenticated activity or campaign feed.
+const MOBILE_HOME_QUERY='(max-width: 760px)';
+function useMobileHome(){
+  const [mobile,setMobile]=useState(()=>typeof window!=='undefined'&&(window.matchMedia?.(MOBILE_HOME_QUERY)?.matches??window.innerWidth<=760));
+  useEffect(()=>{
+    const query=window.matchMedia?.(MOBILE_HOME_QUERY);
+    const update=()=>setMobile(query?.matches??window.innerWidth<=760);
+    if(query?.addEventListener)query.addEventListener('change',update);
+    else if(query?.addListener)query.addListener(update);
+    else window.addEventListener('resize',update);
+    update();
+    return()=>{if(query?.removeEventListener)query.removeEventListener('change',update);
+      else if(query?.removeListener)query.removeListener(update);
+      else window.removeEventListener('resize',update);};
+  },[]);
+  return mobile;
+}
+
+export function HomeWelcome({ user, children, activity }) {
+  const mobile=useMobileHome();
+  const split=Boolean(activity)&&mobile;
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||'there';
-  return <section className="welcome-stage" aria-label={t('Pruvs Home')}>
+  return <div className={"home-overview-layout"+(split?" home-overview-mobile":"")}><section className="welcome-stage" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
         <h1>{t('Welcome back,')} <span>{firstName}.</span></h1>
@@ -40,9 +61,12 @@ export function HomeWelcome({ user, children }) {
         </div>
       </div>
       <ScanArt/>
-      {children}
+      {!split&&children}
     </div>
-  </section>;
+  </section>
+  {activity}
+  {split&&children&&<section className="welcome-stage home-campaign-after-activity"><div className="intro-shell home-campaign-shell">{children}</div></section>}
+  </div>;
 }
 
 export function ProcessingStatus({ progress = 0, busy = false }) {
