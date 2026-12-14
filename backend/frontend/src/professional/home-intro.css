@@ -125,7 +125,7 @@
 @keyframes receipt-glint{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 
 /* Home activity is a separate, in-flow surface on every viewport. On phones
-   it comes before campaign browsing, not after a tall promotional carousel. */
+   the animated welcome and campaign stay together above it. */
 .home-overview-layout{display:block;min-width:0;width:100%;flex-shrink:0}
 #main-content .home-activity{display:block;min-width:0;width:100%;margin:0 0 24px;overflow:visible}
 #main-content .home-activity-group{min-width:0;margin:0 0 18px}
@@ -137,15 +137,21 @@
 #main-content .home-activity-row>span{min-width:0;overflow-wrap:anywhere}
 #main-content .home-activity-row>strong{max-width:32vw;text-align:right;overflow-wrap:anywhere}
 .home-activity-empty{font-size:13px;color:var(--dim,#50617b);margin:8px 0 12px}
-#main-content .home-campaign-shell{grid-template-columns:minmax(0,1fr)}
-.home-campaign-after-activity:has(.home-campaign-shell:empty){display:none}
 @media(max-width:760px){
- .home-overview-mobile>.welcome-stage:first-child{margin-bottom:14px}
- .home-overview-mobile .welcome-copy{padding-bottom:18px}
  #main-content .home-activity{margin-bottom:16px}
  #main-content .home-activity-group{margin-bottom:10px}
  #main-content .home-activity-heading h2{font-size:1rem}
  #main-content .home-activity .home-activity-row{grid-template-columns:34px minmax(0,1fr) minmax(0,auto) 14px;font-size:13px;gap:6px;padding:9px 0}
  #main-content .home-activity-row>svg:first-child{width:34px;height:34px;padding:7px}
  #main-content .home-activity-row>svg:last-child{width:14px}
+}
+
+/* Preserve the animated campaign inside the original welcome shell.
+   A phone-only shortcut reveals activity without moving or remounting media. */
+#main-content .welcome-activity-shortcut{display:none}
+#home-activity{scroll-margin-top:90px}
+@media(max-width:760px){
+ #main-content .welcome-activity-shortcut{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:8px 12px;width:100%;border:1px solid #ffffff40;border-radius:12px;background:#ffffff0b;color:#eef5ff;font-size:.84rem;font-weight:650;box-shadow:none}
+ #main-content .welcome-activity-shortcut svg:first-child{color:var(--sea)}
+ #main-content .welcome-activity-shortcut svg:last-child{margin-left:auto;transform:rotate(90deg)}
 }

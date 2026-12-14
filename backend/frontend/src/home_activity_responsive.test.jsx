@@ -10,11 +10,17 @@ function width(mobile){vi.stubGlobal('matchMedia',vi.fn(()=>({matches:mobile,add
 function mount(props={}){return render(<MemoryRouter><HomeWelcome user={{name:'Alex'}} activity={<HomeActivity data={data} formatDate={value=>value} {...props}/>}><div data-testid="campaign">Campaign</div></HomeWelcome></MemoryRouter>)}
 afterEach(()=>{cleanup();vi.unstubAllGlobals();setLanguage('en')});
 describe('Home activity on all screen sizes',()=>{
- it('places open bills and recent receipts before the campaign on mobile',()=>{
+ it('keeps the original animated campaign together with the welcome on mobile',()=>{
   width(true);mount();
   const open=screen.getByRole('heading',{name:'Open bills'}), recent=screen.getByRole('heading',{name:'Recent receipts'}), campaign=screen.getByTestId('campaign');
-  expect(open.compareDocumentPosition(campaign)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(recent.compareDocumentPosition(campaign)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(campaign.closest('.intro-shell')).toBe(screen.getByRole('heading',{name:/Welcome back/}).closest('.intro-shell'));
+  expect(campaign.compareDocumentPosition(open)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(campaign.compareDocumentPosition(recent)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const target=document.getElementById('home-activity');
+  target.scrollIntoView=vi.fn();
+  fireEvent.click(screen.getByRole('button',{name:'Recent activity'}));
+  expect(target.scrollIntoView).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(target);
   expect(screen.getByRole('link',{name:/Open merchant/}).getAttribute('href')).toBe('/bill/abc');
   expect(screen.getByRole('link',{name:/Recent merchant/}).getAttribute('href')).toBe('/receipt/22');
   expect(screen.queryByText('Closed merchant')).toBeNull();

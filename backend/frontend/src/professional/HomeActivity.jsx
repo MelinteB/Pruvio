@@ -8,7 +8,7 @@ import {Spinner,Message} from '../common';
 export default function HomeActivity({data,error,loading,onRetry,formatDate,children}){
   const active=(data?.bills||[]).filter(b=>b.status==='open'&&b.token).slice(0,3);
   const receipts=(data?.receipts||[]).slice(0,3);
-  return <section className="activity home-activity" aria-label={t('Recent activity')} aria-busy={loading}>
+  return <section id="home-activity" tabIndex={-1} className="activity home-activity" aria-label={t('Recent activity')} aria-busy={loading}>
     {error&&<><Message error={error}/><button type="button" className="secondary home-activity-retry" onClick={onRetry}><RefreshCcw size={16}/>{t('Retry')}</button></>}
     {loading&&!data&&<Spinner/>}
     {(!loading||data)&&<>

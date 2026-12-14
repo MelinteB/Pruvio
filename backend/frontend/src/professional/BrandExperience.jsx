@@ -27,30 +27,15 @@ export function BrandPhrase({ route = '/' }) {
   return <span className="pruvs-brand-phrase" aria-label={t("Pruvs brand message")}>{MESSAGES[index]}</span>;
 }
 
-// Match the existing single-column Home breakpoint. Never mount two copies
-// of the authenticated activity or campaign feed.
-const MOBILE_HOME_QUERY='(max-width: 760px)';
-function useMobileHome(){
-  const [mobile,setMobile]=useState(()=>typeof window!=='undefined'&&(window.matchMedia?.(MOBILE_HOME_QUERY)?.matches??window.innerWidth<=760));
-  useEffect(()=>{
-    const query=window.matchMedia?.(MOBILE_HOME_QUERY);
-    const update=()=>setMobile(query?.matches??window.innerWidth<=760);
-    if(query?.addEventListener)query.addEventListener('change',update);
-    else if(query?.addListener)query.addListener(update);
-    else window.addEventListener('resize',update);
-    update();
-    return()=>{if(query?.removeEventListener)query.removeEventListener('change',update);
-      else if(query?.removeListener)query.removeListener(update);
-      else window.removeEventListener('resize',update);};
-  },[]);
-  return mobile;
-}
-
 export function HomeWelcome({ user, children, activity }) {
-  const mobile=useMobileHome();
-  const split=Boolean(activity)&&mobile;
+  function showActivity(){
+    const target=document.getElementById('home-activity');
+    if(!target)return;
+    target.focus({preventScroll:true});
+    target.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
+  }
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||'there';
-  return <div className={"home-overview-layout"+(split?" home-overview-mobile":"")}><section className="welcome-stage" aria-label={t('Pruvs Home')}>
+  return <div className="home-overview-layout"><section className="welcome-stage" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
         <h1>{t('Welcome back,')} <span>{firstName}.</span></h1>
@@ -59,13 +44,13 @@ export function HomeWelcome({ user, children, activity }) {
           <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
           <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
         </div>
+        {activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
       <ScanArt/>
-      {!split&&children}
+      {children}
     </div>
   </section>
   {activity}
-  {split&&children&&<section className="welcome-stage home-campaign-after-activity"><div className="intro-shell home-campaign-shell">{children}</div></section>}
   </div>;
 }
 
