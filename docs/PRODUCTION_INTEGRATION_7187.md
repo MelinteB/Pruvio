@@ -42,18 +42,18 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/frontend/src/Admin.jsx`
 - [ ] `backend/frontend/src/AdminDashboard.jsx`
 - [ ] `backend/frontend/src/Auth.jsx`
-- [ ] `backend/frontend/src/Bill.jsx`
-- [ ] `backend/frontend/src/BillProjects.jsx`
+- [x] `backend/frontend/src/Bill.jsx`
+- [x] `backend/frontend/src/BillProjects.jsx`
 - [x] `backend/frontend/src/CampaignCarousel.jsx`
-- [ ] `backend/frontend/src/CampaignCreative.jsx`
+- [x] `backend/frontend/src/CampaignCreative.jsx`
 - [ ] `backend/frontend/src/CustomerReceiptCode.jsx`
 - [ ] `backend/frontend/src/Expenses.jsx`
 - [ ] `backend/frontend/src/LoginMethodGrid.jsx`
 - [ ] `backend/frontend/src/Membership.jsx`
-- [ ] `backend/frontend/src/OfferLocation.jsx`
+- [x] `backend/frontend/src/OfferLocation.jsx`
 - [ ] `backend/frontend/src/PhoneNumberField.jsx`
 - [ ] `backend/frontend/src/PromotionsPreview.jsx`
-- [ ] `backend/frontend/src/Receipts.jsx`
+- [x] `backend/frontend/src/Receipts.jsx`
 - [ ] `backend/frontend/src/Rewards.jsx`
 - [ ] `backend/frontend/src/floating_bill_workspace.test.jsx`
 - [ ] `backend/frontend/src/i18n.js`
@@ -62,7 +62,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [ ] `backend/frontend/src/main.jsx`
 - [ ] `backend/frontend/src/organized_workspace.test.jsx`
 - [x] `backend/frontend/src/professional/BrandExperience.jsx`
-- [ ] `backend/frontend/src/professional/CorePages.jsx`
+- [x] `backend/frontend/src/professional/CorePages.jsx`
 - [x] `backend/frontend/src/professional/InviteDialog.jsx`
 - [x] `backend/frontend/src/workflows.test.jsx`
 - [ ] `backend/requirements.txt`
@@ -143,3 +143,7 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - Preserve production checkout attempts/idempotency, live Stripe guards and catalog, OAuth/auth, merchant review/admin, production database checks and mobile packaging.
 - Build both frontends and run full relevant regression suites on isolated test data.
 - Test combined release on staging before production. No live Stripe configuration or production records changed by this branch.
+
+## UI conflict decisions
+
+Preserve the accepted staging split-bill, receipt capture, Project and QR-first join experiences rather than restoring superseded production layout. Preserve the existing Project invite revocation action and campaign label localization. These choices still require integration regression tests.
