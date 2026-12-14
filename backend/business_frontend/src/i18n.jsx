@@ -851,6 +851,22 @@ Object.assign(RO,{
 'Check API connection':'Verifică conexiunea API'
 });
 Object.assign(RO, {"PLATFORM ADMINISTRATION":"ADMINISTRAREA PLATFORMEI","Administrator sign in":"Autentificare administrator","Use your separate platform administrator credentials.":"Folosește datele de autentificare separate ale administratorului platformei.","Secure platform administration · Authorized operators only":"Administrare securizată · Doar operatori autorizați","Back to merchant sign in":"Înapoi la autentificarea comerciantului","Platform administrator sign in":"Autentificare administrator platformă","Loading your workspace…":"Se încarcă spațiul de lucru…","Platform administrator permission required.":"Este necesară permisiunea de administrator al platformei."});
+Object.assign(RO, {
+  "Generate AI gallery picture · {count} of 5": "Generează imagine AI pentru galerie · {count} din 5",
+  "Add or manage photos": "Adaugă sau gestionează fotografii",
+  "AI picture added · {count} of 5. Review your gallery before saving.": "Imagine AI adăugată · {count} din 5. Verifică galeria înainte de salvare.",
+  "Gallery is full. Remove a picture to add another.": "Galeria este plină. Elimină o imagine pentru a adăuga alta.",
+  "Generate AI copy in step 3 before creating artwork.": "Generează textul AI la pasul 3 înainte de a crea imagini.",
+  "AI artwork is unavailable. Upload photos or save the campaign without pictures.": "Generarea imaginilor AI nu este disponibilă. Încarcă fotografii sau salvează campania fără imagini.",
+  "Generate one AI picture at a time, or use your own photos. You can also save without pictures.": "Generează câte o imagine AI sau folosește fotografiile tale. Poți salva și fără imagini.",
+  "Gallery photos appear in the customer carousel. Add up to five pictures.": "Fotografiile galeriei apar în caruselul clienților. Adaugă până la cinci imagini.",
+  "{count} website photos imported. Review or reorder them before saving.": "{count} fotografii importate de pe site. Verifică sau modifică ordinea înainte de salvare.",
+  "Some website photos could not be imported. Try another photo or upload a JPEG, PNG or WebP from your device. Your successful imports and campaign text are kept.": "Unele fotografii de pe site nu au putut fi importate. Alege altă fotografie sau încarcă un fișier JPEG, PNG ori WebP de pe dispozitiv. Fotografiile importate și textul campaniei sunt păstrate.",
+  "{count} photo selected": "Fotografii selectate: {count}",
+  "Import selected photos ({count})": "Importă fotografiile selectate ({count})",
+  "Import selected photo": "Importă fotografia selectată",
+  "AI did not return a saved campaign picture.": "AI nu a returnat o imagine salvată."
+});
 function translate(language,key,values={}){
   if(typeof key!=='string')return key;
   const message=language==='ro'&&Object.hasOwn(RO,key)?RO[key]:key;
