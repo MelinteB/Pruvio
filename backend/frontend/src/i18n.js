@@ -1692,3 +1692,5 @@ Object.assign(ro, {
   "View payment status": "Vezi starea plăților",
   "Not yet joined": "Încă nu s-au alăturat"
 });
+
+Object.assign(ro, {"Selecting items":"Selectează produse","Bill closed":"Nota închisă","Payment confirmed by owner":"Plată confirmată de organizator","Payment pending":"Plată în așteptare","Awaiting selection":"Selecție în așteptare","Pay":"Plătește","Reminders":"Mementouri","Completed items":"Produse repartizate","Tap to edit":"Apasă pentru editare"});
