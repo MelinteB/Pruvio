@@ -95,7 +95,7 @@ export default function Membership(){
         <div className="psub-meters"><Meter title={t('AI receipt scans')} value={membership?.usage?.ocr} unit={t('scan')}/><Meter title={t('Expense reports')} value={membership?.usage?.expense_report} unit={t('report')}/></div>
         <p className="psub-muted">{t('Monthly allowances reset on the first day of each calendar month (UTC).')}</p>
       </section>
-      <div className="psub-row"><div><span className="psub-eyebrow psub-muted">{t('Choose your membership')}</span><h3>{t('Compare plans')}</h3></div><span className="psub-tag">{t('Secure checkout with Stripe')}</span></div>
+      <div className="psub-row"><div><h3>{t('Compare plans')}</h3></div><span className="psub-tag">{t('Secure checkout with Stripe')}</span></div>
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <div className="psub-plans">{ORDER.map(key=>{
         const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||(isPaying&&billing.current_price_id===item?.stripe_price_id));

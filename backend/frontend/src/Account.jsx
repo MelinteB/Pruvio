@@ -11,6 +11,7 @@ import CompanyProfiles from './CompanyProfiles';
 import {TripProfilesDialog} from './TripProfiles';
 import PaymentProfiles from './PaymentProfiles';
 import SupportDiagnostics from './professional/SupportDiagnostics';
+import SocialAuthOptions from './SocialAuthOptions.jsx';
 export function CompanySettings(){
   const companies=useLoad(()=>request('/expenses/companies'),[]);
   const [tripOpen,setTripOpen]=useState(false);
@@ -56,8 +57,10 @@ export default function Account() {
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false);
   const keys = useLoad(() => request('/account/passkeys'), []);
+  const socials = useLoad(() => request('/auth/social/accounts'), []);
   const socialProviders = useLoad(() => request('/auth/social/providers'), []);
-  const linkedSocial = useLoad(() => request('/auth/social/accounts'), []);
+  const linkedSocials = socials.data?.accounts || [];
+  const socialCallbackError = new URLSearchParams(useLocation().search).has('social_error');
   async function run(fn, msg = t("Saved."), scope = '') {
     setBusy(true);
     setError('');
@@ -79,7 +82,7 @@ export default function Account() {
   return <><Title eyebrow={t("MAKE IT YOURS" )} title={t("Your account")} action={<button onClick={() => run(async () => {
       await logout();
       nav('/login');
-    }, t("Signed out."))}>{t("Sign out")}</button>}>{t("Your profile, security and payment details.")}</Title><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}<div className="v22-account-intro"><p className="muted">{t("Choose a category to manage your settings. Only the selected section is displayed.")}</p></div>
+    }, t("Signed out."))}>{t("Sign out")}</button>}>{t("Your profile, security and payment details.")}</Title><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
 <div className="v22-account-sections">
 <AccountSection id="account-profile" title={t("Profile" )} description={t("Your name and username" )} defaultOpen><Panel title={t("Profile")}><form onSubmit={e => {
             e.preventDefault();
@@ -92,6 +95,29 @@ export default function Account() {
             });
           }}>{field(form, setForm, 'name', t("Full name"))}{field(form, setForm, 'username', t("Username"))}<p><strong>{user.email}</strong> · {user.is_email_verified ? t("Verified") : t("Not verified")}</p><p className="muted">{user.phone_number}</p><button className="primary" disabled={busy}>{t("Save profile")}</button></form></Panel>
  </AccountSection>
+<AccountSection id="account-social" title="Connected social accounts" description="Link or disconnect Google, LinkedIn, Yahoo, Facebook and TikTok">
+  <Panel title="Social sign-in and connected identities">
+    <p className="muted">Only explicitly linked identities can sign in. Matching an email never connects accounts automatically.</p>
+    {socials.error && <Message error={socials.error}/>}
+    {socialCallbackError && <Message error={t("Social sign-in did not complete. Please try again.")}/>}
+
+    {linkedSocials.length > 0 && <div className="list">
+      {linkedSocials.map(account => <div className="list-row" key={account.provider}>
+        <div className="grow"><strong>{account.provider}</strong>
+        <small>{account.name ? account.name + ' · ' : ''}Connected {new Date(account.connected_at).toLocaleDateString()}</small></div>
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          if (!window.confirm('Disconnect ' + account.provider + '?')) return;
+          await request('/auth/social/accounts/' + encodeURIComponent(account.provider), {method:'DELETE'});
+          await socials.reload();
+        }, 'Social account disconnected.', 'social')}>Disconnect</button>
+      </div>)}
+    </div>}
+    <SocialAuthOptions providers={socialProviders.data?.providers || []}
+      loading={!!socialProviders.loading} mode="link"
+      linked={linkedSocials.map(account=>account.provider)}/>
+    <p className="muted">Instagram connection is limited to professional accounts. TikTok and Facebook may not supply a verified email; connect them while signed in.</p>
+  </Panel>
+</AccountSection>
 <AccountSection id="account-contact" title={t("Contact details" )} description={t("Email, phone and verification" )}><Panel title={t("Contact details")}><Field label={t("Change")}><select value={contact.channel} onChange={e => {
               setContact({
                 channel: e.target.value,

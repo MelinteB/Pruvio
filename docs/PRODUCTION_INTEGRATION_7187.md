@@ -38,28 +38,28 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/business_frontend/src/BusinessBilling.jsx`
 - [x] `backend/business_frontend/src/i18n.jsx`
 - [x] `backend/business_frontend/src/main.jsx`
-- [ ] `backend/frontend/src/Account.jsx`
-- [ ] `backend/frontend/src/Admin.jsx`
-- [ ] `backend/frontend/src/AdminDashboard.jsx`
-- [ ] `backend/frontend/src/Auth.jsx`
+- [x] `backend/frontend/src/Account.jsx`
+- [x] `backend/frontend/src/Admin.jsx`
+- [x] `backend/frontend/src/AdminDashboard.jsx`
+- [x] `backend/frontend/src/Auth.jsx`
 - [x] `backend/frontend/src/Bill.jsx`
 - [x] `backend/frontend/src/BillProjects.jsx`
 - [x] `backend/frontend/src/CampaignCarousel.jsx`
 - [x] `backend/frontend/src/CampaignCreative.jsx`
-- [ ] `backend/frontend/src/CustomerReceiptCode.jsx`
-- [ ] `backend/frontend/src/Expenses.jsx`
-- [ ] `backend/frontend/src/LoginMethodGrid.jsx`
-- [ ] `backend/frontend/src/Membership.jsx`
+- [x] `backend/frontend/src/CustomerReceiptCode.jsx`
+- [x] `backend/frontend/src/Expenses.jsx`
+- [x] `backend/frontend/src/LoginMethodGrid.jsx`
+- [x] `backend/frontend/src/Membership.jsx`
 - [x] `backend/frontend/src/OfferLocation.jsx`
-- [ ] `backend/frontend/src/PhoneNumberField.jsx`
+- [x] `backend/frontend/src/PhoneNumberField.jsx`
 - [x] `backend/frontend/src/PromotionsPreview.jsx`
 - [x] `backend/frontend/src/Receipts.jsx`
-- [ ] `backend/frontend/src/Rewards.jsx`
+- [x] `backend/frontend/src/Rewards.jsx`
 - [x] `backend/frontend/src/floating_bill_workspace.test.jsx`
 - [x] `backend/frontend/src/i18n.js`
 - [x] `backend/frontend/src/join_registration_redirect.test.jsx`
-- [ ] `backend/frontend/src/login_method_grid.test.jsx`
-- [ ] `backend/frontend/src/main.jsx`
+- [x] `backend/frontend/src/login_method_grid.test.jsx`
+- [x] `backend/frontend/src/main.jsx`
 - [x] `backend/frontend/src/organized_workspace.test.jsx`
 - [x] `backend/frontend/src/professional/BrandExperience.jsx`
 - [x] `backend/frontend/src/professional/CorePages.jsx`
@@ -68,15 +68,15 @@ Merge base: `fdca2c04834f8371f136bb0b0e697f58b412681b`
 - [x] `backend/requirements.txt`
 - [x] `backend/tests/test_admin_reporting.py`
 - [x] `backend/tests/test_bill_projects_v7141.py`
-- [ ] `backend/tests/test_business_studio_mobile_layout_v0617.py`
+- [x] `backend/tests/test_business_studio_mobile_layout_v0617.py`
 - [x] `backend/tests/test_campaign_editable_brief_v0617.py`
 - [x] `backend/tests/test_campaign_library_v0615.py`
-- [ ] `backend/tests/test_identity_provider_contract_v7167.py`
+- [x] `backend/tests/test_identity_provider_contract_v7167.py`
 - [x] `backend/tests/test_participant_i18n_notifications_v7_1_27.py`
 - [x] `backend/tests/test_projects_v7143.py`
-- [ ] `backend/tests/test_pruvs_design_2027_foundation.py`
-- [ ] `backend/tests/test_responsive_clean_ui_v7161.py`
-- [ ] `backend/tests/test_stripe_configuration.py`
+- [x] `backend/tests/test_pruvs_design_2027_foundation.py`
+- [x] `backend/tests/test_responsive_clean_ui_v7161.py`
+- [x] `backend/tests/test_stripe_configuration.py`
 
 ## Production-only files preserved
 
