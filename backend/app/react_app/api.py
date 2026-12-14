@@ -559,6 +559,9 @@ def invitation(token:str,identity=Depends(current),db=Depends(get_db)):
     from app.react_app.receipt_labels import receipt_label
     s=bills.get_split_bill_session_by_token(db,token)
     if not s:raise HTTPException(404,'Invitation not found.')
+    from app.react_app.bill_projects_v7141 import project_source_removed
+    if not db.get(Case,s.case_id) or project_source_removed(db,s.owner_user_id,'split',s.id,s.case_id):
+        raise HTTPException(404,'This receipt or bill was removed. Restore it before sharing.')
     mine=db.query(SplitBillParticipant).filter_by(session_id=s.id,user_id=identity[0].id,status='joined').first()
     # A revoked participant must not use the public invite preview to see bill metadata.
     revoked=db.query(SplitBillParticipant).filter(

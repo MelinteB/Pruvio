@@ -105,8 +105,8 @@ export default function Bill() {
   }
   const colors = participantColors(data?.participants || []);
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
-  const paymentFocus = searchParams.get('payment')==='1' ? location.key : '';
+  const routeLocation = useLocation();
+  const paymentFocus = searchParams.get('payment')==='1' ? routeLocation.key : '';
   const requested = searchParams.get('view');
   // Legacy review links now open the combined People & Payment step.
   const section = requested === 'summary' || requested === 'people' ? 'people' : 'items';
@@ -153,7 +153,7 @@ export default function Bill() {
     load();
     function connect() {
       if (!active) return;
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/live/${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/v1/live/${encodeURIComponent(token)}`);
       ws.onopen = () => {
         retryCount = 0;
         if (active) setLive(t("Live"));
@@ -299,7 +299,7 @@ export default function Bill() {
   const mine = data.participants.find(p => p.participant_id === data.my_participant_id),
     owner = data.owner_user_id === user.id,
     settled = data.status !== 'open',
-    link = location.origin + '/join/' + encodeURIComponent(token),
+    link = window.location.origin + '/join/' + encodeURIComponent(token),
     payment = data.owner_payment_details;
   return <><header className="core-bill-page-header"><span className="core-bill-page-icon" aria-hidden="true"><ReceiptText size={23}/></span><div className="core-bill-page-title"><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{t(settled?'Closed':data.remaining_total>0?(data.assigned_total>0?'In progress':'Draft'):'Ready to review')}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} disabled={shareBusy} onClick={openInvitation}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}{shareError&&<Panel><p role="alert">{t(shareError)}</p><button type="button" className="secondary" onClick={()=>setShareError('')}>{t('Done')}</button></Panel>}{renewRequired&&<Panel title={t('Renew invitation')}><p>{t('This invitation has expired. Renew it for seven days? Previously shared links to this bill will work again for eligible participants.')}</p><div className="row"><button type="button" className="primary" disabled={shareBusy} onClick={renewInvitation}>{t('Renew invitation')}</button><button type="button" className="secondary" disabled={shareBusy} onClick={()=>setRenewRequired(false)}>{t('Cancel')}</button></div></Panel>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /><BillTimeline data={data}/></div>

@@ -127,7 +127,15 @@ def linked_rows(db, pid):
     return db.query(BillProjectItem).filter_by(project_id=pid).order_by(BillProjectItem.id).all()
 
 
-def receipt_split_candidates(db, link):
+def project_source_removed(db, uid, kind, source_id, case_id):
+    keys=[('receipt',case_id)]
+    if kind=='split':keys.append(('bill',source_id))
+    return db.query(HistoryVisibility.id).filter(
+        HistoryVisibility.user_id==uid,HistoryVisibility.state=='removed',
+        tuple_(HistoryVisibility.kind,HistoryVisibility.source_id).in_(keys)).first() is not None
+
+
+def receipt_split_candidates(db, link, *, include_removed=False):
     """Match only the same receipt and its verified contributor's split sessions."""
     if link.kind != 'receipt':
         return []
@@ -142,7 +150,7 @@ def receipt_split_candidates(db, link):
         SplitBillSession.case_id==case.id,
         SplitBillSession.owner_user_id==case.user_id,
         SplitBillSession.status.in_(('open','settled','closed'))
-    ).all() if active_for_project(db,case.user_id,'split',session.id,case.id)]
+    ).all() if (include_removed or active_for_project(db,case.user_id,'split',session.id,case.id))]
 
 
 def invite_joined_split_participant(db, session, user_id):
@@ -199,6 +207,7 @@ def _project_summary(db, project, caller_id):
     people = {}
     obligations = []
     items = []
+    unavailable_sources = []
     split_case_ids = set()
     source_case_ids = set()
     completed = []
@@ -212,14 +221,17 @@ def _project_summary(db, project, caller_id):
     split_links = [(link,db.get(SplitBillSession,link.source_id)) for link in rows if link.kind=='split']
     for link in rows:
         if link.kind!='receipt' or link.source_id in explicit_cases: continue
-        matches=receipt_split_candidates(db,link)
+        matches=receipt_split_candidates(db,link,include_removed=True)
         if len(matches)==1:
             resolved_receipts[link.source_id]=matches[0].id
             split_links.append((link,matches[0]))
         elif len(matches)>1:
             ambiguous_receipts.add(link.source_id)
     for link,session in split_links:
-        if not session or session.owner_user_id != link.added_by_user_id: continue
+        if not session or session.owner_user_id != link.added_by_user_id or not db.get(Case,session.case_id):
+            unavailable_sources.append({'kind':link.kind,'source_id':link.source_id,'added_by_user_id':link.added_by_user_id,'source_removed':True})
+            continue
+        removed=project_source_removed(db,session.owner_user_id,'split',session.id,session.case_id)
         summary = get_split_bill_session_summary(db, session, ensure_translations=False)
         curr = currency_code(summary['currency'])
         split_case_ids.add(session.case_id)
@@ -240,10 +252,10 @@ def _project_summary(db, project, caller_id):
                         'label':'FX reference only — original split remains payable in '+curr}
             except (ValueError,TypeError,ArithmeticError):pass
         split_display_state = split_state(summary['remaining_total'], summary['participants'], session.owner_user_id)
-        readable = caller_id==session.owner_user_id or db.query(SplitBillParticipant.id).filter_by(session_id=session.id,user_id=caller_id,status='joined').first() is not None
+        readable = not removed and (caller_id==session.owner_user_id or db.query(SplitBillParticipant.id).filter_by(session_id=session.id,user_id=caller_id,status='joined').first() is not None)
         items.append({'kind':'split','source_id':session.id,'case_id':session.case_id,
           'linked_receipt_source_id':link.source_id if link.kind=='receipt' else None,
-          'project_link_kind':link.kind,'project_link_source_id':link.source_id,
+          'project_link_kind':link.kind,'project_link_source_id':link.source_id,'source_removed':removed,
           'receipt_total':summary['bill_total'],'tip_total':summary['tip_total'],
           'expected_participants_count':summary['expected_participants_count'],
           'bill_state':split_display_state,'allocation_complete':split_display_state!='unallocated',
@@ -282,7 +294,10 @@ def _project_summary(db, project, caller_id):
     for link in rows:
         if link.kind!='receipt' or link.source_id in resolved_receipts: continue
         case=db.get(Case,link.source_id)
-        if not case or case.user_id != link.added_by_user_id: continue
+        if not case or case.user_id != link.added_by_user_id:
+            unavailable_sources.append({'kind':link.kind,'source_id':link.source_id,'added_by_user_id':link.added_by_user_id,'source_removed':True})
+            continue
+        removed=project_source_removed(db,case.user_id,'receipt',case.id,case.id)
         # Receipt already represented by a linked split must not count twice.
         included = case.id in split_case_ids
         all_items=db.query(ReceiptItem).filter_by(case_id=case.id).all()
@@ -322,7 +337,7 @@ def _project_summary(db, project, caller_id):
             'total':sum(currencies.values())/100 if len(currencies)==1 else None,
             'totals_by_currency':{key:value/100 for key,value in currencies.items()},
             'also_linked_as_split':included,'split_conflict':case.id in ambiguous_receipts,'status':case.status,
-            'added_by_user_id':link.added_by_user_id,'readable_by_me':caller_id==case.user_id})
+            'added_by_user_id':link.added_by_user_id,'source_removed':removed,'readable_by_me':not removed and caller_id==case.user_id})
     for expense in db.query(ProjectManualBill).filter_by(project_id=project.id).order_by(ProjectManualBill.created_at,ProjectManualBill.id).all():
         c=currency_code(expense.currency)
         shares=db.query(ProjectExpenseShare).filter_by(project_id=project.id,kind='manual',source_id=expense.id).all()
@@ -422,7 +437,7 @@ def _project_summary(db, project, caller_id):
          'settlement_rule':'Group is settled only when every source Split Bill and project allocation is confirmed.','owner_user_id':project.owner_user_id,
          'is_owner':caller_id==project.owner_user_id,'members':member_rows,
          'participant_balances':participant_balances,
-         'items':items,'participants':people_rows,'currencies':buckets,
+         'items':items,'unavailable_sources':unavailable_sources,'participants':people_rows,'currencies':buckets,
          **netting, 'receipt_only_amounts_are_unassigned':True,
          'payment_notice':'Reported payments are not confirmed until the recipient confirms them on the individual bill.'}
 
@@ -835,7 +850,7 @@ def allocate_imported_receipt(project_id:int,case_id:int,body:dict,identity=Depe
     if link.added_by_user_id!=identity[0].id:raise HTTPException(403,'Only the receipt contributor can allocate it.')
     if db.query(ProjectExpenseShare.id).filter_by(project_id=project_id,kind='receipt',source_id=case_id).first():
         raise HTTPException(409,'Receipt is already allocated. Review its participant balances or payment status instead.')
-    if receipt_split_candidates(db,link):
+    if receipt_split_candidates(db,link,include_removed=True):
         raise HTTPException(409,'This receipt has a Split Bill. Use its live allocations instead.')
     if db.query(BillProjectItem).filter_by(project_id=project_id,kind='split').join(
         SplitBillSession,SplitBillSession.id==BillProjectItem.source_id).filter(
@@ -843,6 +858,7 @@ def allocate_imported_receipt(project_id:int,case_id:int,body:dict,identity=Depe
         raise HTTPException(409,'Edit allocations on the existing Split Bill instead.')
     case=db.get(Case,case_id)
     if not case or case.user_id!=identity[0].id:raise HTTPException(404,'Receipt ownership not verified.')
+    if project_source_removed(db,case.user_id,'receipt',case.id,case.id):raise HTTPException(409,'Restore the removed receipt before allocating.')
     lines=db.query(ReceiptItem).filter_by(case_id=case_id).all()
     currencies={currency_code(line.currency) for line in lines}
     if len(currencies)!=1:raise ValueError('Choose a single receipt currency before allocating.')

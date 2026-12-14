@@ -1750,3 +1750,15 @@ Object.assign(ro, {
 });
 
 Object.assign(ro, {"Payment reminder":"Memento plată","Open payment options":"Deschide opțiunile de plată"});
+
+Object.assign(ro, {
+  "Deleted / removed": "Șters / eliminat",
+  "This receipt or bill was removed. Restore it before sharing.": "Acest bon sau această notă a fost eliminată. Restaureaz-o înainte de partajare.",
+  "Existing allocations and payment records are retained in the balances.": "Repartizările și înregistrările de plată existente sunt păstrate în solduri.",
+  "The original receipt or bill is no longer available.": "Bonul sau nota originală nu mai este disponibilă.",
+  "Invitation unavailable": "Invitație indisponibilă",
+  "Invitation unavailable. Reopen the bill and try again.": "Invitație indisponibilă. Redeschide nota și încearcă din nou.",
+  "Contacts unavailable in this browser": "Contactele nu sunt disponibile în acest browser",
+  "Choose phone contacts": "Alege contacte din telefon",
+  "Restore the removed receipt before allocating.": "Restaurează bonul eliminat înainte de repartizare."
+});

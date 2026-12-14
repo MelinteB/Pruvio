@@ -20,6 +20,9 @@ def delete_case(db,case_id,strict=True):
     if strict and db.query(SplitBillSession.id).filter_by(case_id=case_id).first():
         raise HTTPException(409,'This receipt has a shared split. Settle or resolve the split before permanent deletion.')
     if strict:
+        from app.models.project_activity_v7143 import ProjectExpenseShare
+        if db.query(ProjectExpenseShare.id).filter_by(kind='receipt',source_id=case_id).first():
+            raise HTTPException(409,'This receipt has Project allocations. Resolve them before permanent deletion.')
         from app.models.pruvs_commerce import ReceiptMark,RewardClaim
         if (db.query(ReceiptMark.id).filter_by(case_id=case_id).first() or
                 db.query(RewardClaim.id).filter_by(case_id=case_id).first()):
