@@ -240,6 +240,9 @@ def _statements(path: Path) -> list[str]:
 
 
 def main() -> None:
+    # Complete the separately guarded Core migration before Business DDL and ASGI startup.
+    from apply_staging_core_checkout_migration import run as migrate_core_checkout
+    migrate_core_checkout()
     engine, business_role, using_temporary_owner = _database_engine()
     try:
         with engine.connect() as connection:

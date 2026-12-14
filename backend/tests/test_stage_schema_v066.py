@@ -78,3 +78,40 @@ def test_detects_complete_staging_schema():
         }
     finally:
         engine.dispose()
+
+
+def _core_checkout_migration_module():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "scripts" / "apply_staging_core_checkout_migration.py"
+    spec = importlib.util.spec_from_file_location("core_staging_checkout_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_core_checkout_migration_refuses_other_databases_and_roles(monkeypatch):
+    module = _core_checkout_migration_module()
+    root = "postgresql://pruvs_core_stage@dpg-dacoe2rm8hqs73binaq0-a"
+    assert module.checked_url(root + "/pruvs_core_staging", app=True).database == module.DATABASE
+    for url in (root + "/pruvio", root + "/pruvs_business_staging",
+                "postgresql://pruvs_core_stage@other/pruvs_core_staging",
+                "postgresql://pruvio@dpg-dacoe2rm8hqs73binaq0-a/pruvs_core_staging"):
+        with pytest.raises(RuntimeError):
+            module.checked_url(url, app=True)
+    monkeypatch.setenv("PRUVS_PLATFORM_COMBINED_STAGING", "true")
+    monkeypatch.setenv("PRUVS_PLATFORM_COMBINED_PRODUCTION", "true")
+    monkeypatch.setattr(module, "connect", lambda *_: pytest.fail("unexpected database connection"))
+    with pytest.raises(RuntimeError, match="outside combined staging"):
+        module.run()
+
+
+def test_staging_checkout_migration_is_additive_and_runs_before_business():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    ddl = (root / "migrations/c1_checkout_attempts_20261210.sql").read_text()
+    assert "CREATE TABLE IF NOT EXISTS pruvs_checkout_attempts" in ddl
+    assert "REFERENCES users(id) ON DELETE CASCADE" in ddl
+    assert "attempt_key VARCHAR(64) NOT NULL UNIQUE" in ddl
+    startup = (root / "scripts/apply_staging_business_migrations.py").read_text()
+    assert startup.index("    migrate_core_checkout()") < startup.index("    engine, business_role, using_temporary_owner = _database_engine()")
