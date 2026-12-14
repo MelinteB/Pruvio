@@ -13,7 +13,7 @@ export function ReceiptPaper({ receipt }) {
   const mismatch = validTotal && validExtracted && Math.abs(Number(receipt.receipt_total) - Number(receipt.calculated_total)) > .02;
   return (
     <section className="pruvs-thermal-wrap" aria-label={t('Receipt items')}>
-      <div className="pruvs-thermal-receipt">
+      <div className="pruvs-thermal-receipt" data-review={mismatch||receipt?.status==="needs_review"}>
         <header className="pruvs-thermal-header">
           <div className="pruvs-thermal-eyebrow">{t('Receipt')}</div>
           <h2>{merchant}</h2>

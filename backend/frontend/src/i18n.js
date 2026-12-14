@@ -1788,3 +1788,19 @@ Object.assign(ro,{
 });
 
 Object.assign(ro, {"Recent activity":"Activitate recentă","View all":"Vezi toate","Retry":"Încearcă din nou"});
+
+Object.assign(ro,{
+ 'Manage sign-in methods':'Gestionează metodele de autentificare',
+ 'Connected social accounts':'Conturi conectate','No connected accounts':'Nu ai conturi conectate',
+ 'Matching email addresses never link accounts automatically.':'Conturile cu aceeași adresă de e-mail nu se conectează automat.',
+ 'Disconnect':'Deconectează','Connected':'Conectat','Social account disconnected.':'Cont deconectat.',
+ 'Connect':'Conectează','Social sign-in did not complete. Please try again.':'Autentificarea nu s-a încheiat. Încearcă din nou.',
+ 'Continue split':'Continuă împărțirea','Welcome,':'Bun venit,','there':'prietene',
+ 'Receipt selected':'Bon selectat','scan left':'scanare rămasă',
+ 'Scan a receipt. Choose your items. See everyone’s share.':'Scanează bonul. Alege ce ai consumat. Vezi cât are fiecare de plătit.',
+ 'Choose the receipt or your share. A new choice replaces the previous one.':'Alege bonul sau partea ta. O nouă selecție o înlocuiește pe cea anterioară.',
+ 'Open Project payment details':'Vezi detaliile plății din proiect','Receipts for':'Bonuri pentru',
+ 'Previously linked receipt':'Bon asociat anterior','Voucher details':'Detalii voucher',
+ 'Receipt preview':'Previzualizare bon','Loyalty program':'Program de fidelitate'
+});
+Object.assign(ro,{'member ·':'membru ·','bill':'notă','needs review':'necesită verificare','Shared with you':'Partajat cu tine'});

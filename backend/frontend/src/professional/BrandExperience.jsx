@@ -1,3 +1,4 @@
+import {Mark} from '../Motion';
 import './home-intro.css';
 import { ScanArt } from '../Pocket';
 import { t } from '../i18n';
@@ -27,24 +28,24 @@ export function BrandPhrase({ route = '/' }) {
   return <span className="pruvs-brand-phrase" aria-label={t("Pruvs brand message")}>{MESSAGES[index]}</span>;
 }
 
-export function HomeWelcome({ user, children, activity }) {
+export function HomeWelcome({ user, children, activity, activeBill, firstVisit }) {
   function showActivity(){
     const target=document.getElementById('home-activity');
     if(!target)return;
     target.focus({preventScroll:true});
     target.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
   }
-  const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||'there';
+  const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||t('there');
   return <div className="home-overview-layout"><section className="welcome-stage" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
-        <h1>{t('Welcome back,')} <span>{firstName}.</span></h1>
+        <h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1>
         <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t('Scan a receipt')}<ArrowRight size={19}/></Link>
         <div className="welcome-shortcuts">
           <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
           <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
         </div>
-        {activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
+        {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
       <ScanArt/>
       {children}

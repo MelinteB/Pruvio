@@ -1,3 +1,4 @@
+import {Mark} from '../Motion';
 import React,{useEffect,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {ArrowRight,Link2,ScanLine,X} from 'lucide-react';
@@ -83,7 +84,7 @@ export default function JoinInvitation(){
   }
  }
  function toggleManual(){if(!manual)cancel();setManual(v=>!v);}
- return <div className="core-join-page join-invitation-page"><div className="core-join-icon"><ScanLine size={32}/></div><span className="core-overline">{t('YOUR SEAT IS READY')}</span><h1>{t('Join a shared bill')}</h1><p>{t('Scan the invitation QR code from the bill owner.')}</p>
+ return <div className="core-join-page join-invitation-page"><Mark kind="join"/><span className="core-overline"></span><h1>{t('Join a shared bill')}</h1>
   {!scanning&&<button type="button" className="primary full join-scan-primary" onClick={startCamera}><ScanLine size={23}/>{t('Scan invitation QR code')}</button>}
   {scanning&&<section className="join-camera" aria-label={t('Scan invitation QR code')}><video ref={video} playsInline muted autoPlay aria-label={t('Camera preview')}/><div className="join-camera-target" aria-hidden="true"/><p role="status">{t(ready?'Position the QR code inside the frame.':'Opening camera…')}</p><button className="secondary full" type="button" onClick={cancel}><X size={17}/>{t('Cancel scan')}</button></section>}
   {cameraError&&<p role="alert" className="join-camera-error">{t(cameraError)}</p>}

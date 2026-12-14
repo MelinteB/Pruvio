@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import React, {useEffect, useRef, useState} from 'react';
 import {Check, Clock3, ReceiptText, Users, X} from 'lucide-react';
 import {t} from './i18n';
@@ -30,7 +31,7 @@ export function ShareItem({item,people,busy,onApply,currency}) {
       <Users size={16}/> {t('Share item')}
     </button>
     <dialog ref={ref} className="pocket-sheet" aria-label={t('Share item')}>
-      <div className="row between"><strong>{item.name}</strong><button type="button" aria-label={t('Close')} onClick={()=>ref.current.close()}><X size={18}/></button></div>
+      <div className="row between"><Mark kind="split"/><strong>{item.name}</strong><button type="button" aria-label={t('Close')} onClick={()=>ref.current.close()}><X size={18}/></button></div>
       <p>{money(item.total_price,currency)} · {t('Choose at least two people')}</p>
       {people.map(({participant_id:id,display_name:name})=><button type="button" className="person-choice" key={id}
         aria-pressed={selected.includes(id)} onClick={()=>setPicked(selected.includes(id)?selected.filter(v=>v!==id):[...selected,id])}>
@@ -47,7 +48,7 @@ export function Stamps({target,approved,pending,review}) {
   return <div className="stamps">{Array.from({length:target},(_,i)=>{
     const state=i<approved?'Approved':i<approved+pending?(review?'Under review':'Submitted'):'Missing';
     const Icon=state==='Approved'?Check:state==='Under review'?Clock3:ReceiptText;
-    return <span key={i} data-state={state} role="img" aria-label={t(state)} title={t(state)}><Icon size={20}/></span>;
+    return <span key={i+state} data-state={state} role="img" aria-label={t(state)} title={t(state)}><Icon size={20}/></span>;
   })}</div>;
 }
 

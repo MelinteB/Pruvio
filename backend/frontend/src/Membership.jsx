@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import { t, getLanguage } from './i18n';
 import React, { useEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
@@ -18,7 +19,7 @@ function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw ne
 function Meter({title,value,unit}){
   if(!value)return <div className="psub-meter"><strong>{title}</strong><small>{t('Loading usage…')}</small></div>;
   const pct=value.allowance>0?Math.max(0,Math.min(100,100*value.used/value.allowance)):100;
-  return <div className="psub-meter"><div className="psub-row"><strong>{title}</strong><span>{value.used} / {value.allowance}</span></div><progress aria-label={title} max="100" value={pct}/><small className="psub-muted">{value.remaining} {t('remaining')} · {value.extra_pc} {t("PC /")} {unit} {t('after allowance')}</small></div>;
+  return <div className="psub-meter"><div className="psub-row"><strong>{title}</strong><span>{value.used} / {value.allowance}</span></div><progress key={pct} aria-label={title} max="100" value={pct}/><small className="psub-muted">{value.remaining} {t('remaining')} · {value.extra_pc} {t("PC /")} {unit} {t('after allowance')}</small></div>;
 }
 function StripeStatus({billing,available,plans}){
   const pricesReady=['plus','business'].every(k=>plans?.[k]?.stripe_ready);
@@ -75,7 +76,7 @@ export default function Membership(){
 
   return <section id="membership" className="psub" aria-label={t('Subscription & billing')}>
     <header className="psub-hero">
-      <div><span className="psub-eyebrow">{t("PRUVS CORE")}</span><h2>{t('Subscription & billing')}</h2><p>{t('Manage your plan, receipt allowance, payments and invoices in one place.')}</p></div>
+      <div className="membership-heading"><Mark kind="subscription"/><h2>{t('Subscription & billing')}</h2></div>
       <div className="psub-hero-plan"><span className="psub-eyebrow">{t('Your current plan')}</span><strong>{displayName(plan)}</strong><small>{membership?.source==='administrator'?t('Assigned by administration'):membership?.source==='stripe'?t('Paid through Stripe'):t('Free membership')}</small></div>
     </header>
     <nav className="psub-tabs" aria-label={t('Billing workspace')}>

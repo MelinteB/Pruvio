@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import {ScanArt} from './Pocket';
 import { t,getLanguage } from "./i18n";
 import React, { useState, useRef, useEffect } from 'react';
@@ -154,7 +155,7 @@ export function History({home=false,billsOnly=false,children=null}) {
     const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
       {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
     </HomeActivity>;
-    return <HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>;
+    return <HomeWelcome activeBill={data?.bills?.find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children}</HomeWelcome>;
   }
   const visible=merchants;
   const label=home?'Recent receipts':isSplitTab?(tab==='open'?'Open shared bills':'Settled shared bills'):
@@ -163,7 +164,7 @@ export function History({home=false,billsOnly=false,children=null}) {
     {!home&&<Title eyebrow={t("YOUR BILL LIBRARY")}
       title={billsOnly?t('Your shared bills'):t('Your receipts and bills')}
       action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan a receipt')}</Link>}/>}
-    {billsOnly&&!home&&CORE_PROJECTS_ENABLED&&<div className="pruvs-project-entry"><div><strong>{t("Projects")}</strong><p className="muted">{t("Combine receipts and split bills, invite participants, and see everyone's balances.")}</p></div><Link className="primary" to="/projects">{t("Open projects")}</Link></div>}
+    {billsOnly&&!home&&CORE_PROJECTS_ENABLED&&<Link className="resume-project" to="/projects"><Mark kind="projects" small/>{t("Open projects")}<ArrowUpRight size={18}/></Link>}
     {error&&<Message error={error}/>}{actionError&&<Message error={actionError}/>}
     {!home&&<nav className="receipt-status-tabs" aria-label={t("Receipt and bill views" )}>
       {tabs.map(([value,title])=><button key={value} type="button" className={tab===value?'is-active':''}
@@ -345,7 +346,7 @@ export function Upload() {
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
-     <strong>{t("Keep all four corners in view")}</strong>
+     <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
      <label className="primary pruvs-v7150-camera"><Camera size={17}/> {t("Take photo")}<input type="file" accept="image/*" capture="environment" disabled={busy} aria-label={t("Take a receipt photo")} onChange={e=>choose(e.target.files[0])}/></label>
    </div>
    <label className="dropzone pruvs-v7150-dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)choose(e.dataTransfer.files[0])}}>
@@ -353,14 +354,14 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? `Preview · ${file.name}` : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
      <Link to="/projects">{t("Manage")}</Link></section></details>}
    {membership?.usage?.ocr&&<section className="pruvs-v7150-ocr-credits" aria-label={t("AI scanning allowance")}>
      <span className="pruvs-v7150-ocr-label"><Coins size={17}/><strong>{membership.usage.ocr.used}/{membership.usage.ocr.allowance} {t("scans")}</strong><span>· {membership.credits||0} {t("PC")}</span></span>
-     <small>{membership.usage.ocr.remaining>0?`${membership.usage.ocr.remaining} ${t('scans left')}`:t('Monthly allowance used · extra scan 2 PC')}</small>
+     <small>{membership.usage.ocr.remaining>0?`${membership.usage.ocr.remaining} ${t(membership.usage.ocr.remaining===1?'scan left':'scans left')}`:t('Monthly allowance used · extra scan 2 PC')}</small>
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
