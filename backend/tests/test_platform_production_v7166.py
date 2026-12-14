@@ -71,5 +71,8 @@ def test_mounted_core_startup_and_shutdown(monkeypatch,database,missing_column):
         with TestClient(module['app']):
             assert events == ['start']
         assert events == ['start','stop']
+    routes=[route.path for route in module['app'].routes]
+    assert '/business-admin' in routes and '/business-admin/' in routes
+    assert routes.index('/business-admin') < next(i for i,route in enumerate(module['app'].routes) if getattr(route,'name',None)=='pruvs-core')
     normalize = module['postgres_database']
     assert normalize('postgresql://core@db/one') == normalize('postgresql+psycopg://merchant@DB:5432/one')
