@@ -8,7 +8,7 @@ from app.models.split_bill_participant import SplitBillParticipant
 from app.models.split_bill_item_assignment import SplitBillItemAssignment
 from app.models.user import User
 from app.models.push_notification import PushEvent
-from app.services.push_service import enqueue
+from app.services.push_service import enqueue, is_romanian
 
 
 def remove_participant(db, session, actor_id: int, participant_id: int):
@@ -53,7 +53,7 @@ def remove_participant(db, session, actor_id: int, participant_id: int):
     # receipt title, token, owner name, amount or other members' details.
     recipient = db.get(User, person.user_id) if person.user_id else None
     if recipient and recipient.status == 'active':
-        ro = recipient.preferred_language == 'ro'
+        ro = is_romanian(recipient)
         enqueue(db, recipient.id, 'participant_removed',
                 'Acces la nota comună revocat' if ro else 'Shared bill access removed',
                 'Organizatorul te-a eliminat dintr-o notă comună. Nu mai poți accesa nota sau reutiliza invitația.' if ro else

@@ -16,7 +16,8 @@ def test_receipt_highlight_and_prevent_repeat_allocation(data):
     pid=create(data)
     db.add(BillProjectMember(project_id=pid,user_id=member.id,status='joined',joined_at=datetime.utcnow()))
     db.commit()
-    case,_,_=receipts[0]
+    case,session,_=receipts[0]
+    session.status='cancelled';db.commit()
     projects.add_project_items(pid,{'items':[{'kind':'receipt','source_id':case.id}]},(owner,None),db)
     def entry():
         return next(x for x in projects.project_detail(pid,(owner,None),db)['items']

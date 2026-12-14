@@ -590,7 +590,11 @@ def add_project_items(project_id:int,body:dict,identity=Depends(current),db=Depe
                 if any(a.payment_status=='confirmed' and a.user_id!=a.paid_by_user_id for a in old):
                     raise HTTPException(409,'Cannot replace a receipt with a Split Bill after Project payments were confirmed.')
                 if old:db.query(ProjectExpenseShare).filter_by(project_id=project_id,kind='receipt',source_id=matching.case_id).delete(synchronize_session=False)
-        db.add(BillProjectItem(project_id=project_id,added_by_user_id=uid,kind=kind,source_id=sid))
+        link=BillProjectItem(project_id=project_id,added_by_user_id=uid,kind=kind,source_id=sid)
+        db.add(link)
+        if kind=='receipt':
+            matches=receipt_split_candidates(db,link)
+            if len(matches)==1:sessions.append(matches[0])
     # Every registered joined participant is invited, but not silently opted in.
     linked_members={m.user_id for m in db.query(BillProjectMember).filter_by(project_id=project_id).all()}
     invited=set()
