@@ -571,7 +571,20 @@ def invitation(token:str,identity=Depends(current),db=Depends(get_db)):
         raise HTTPException(404,'Invitation not found.')
     owner=db.get(User,s.owner_user_id)
     return {'token':token,'owner':owner.name if owner else 'Pruvs user','source_name':receipt_label(db,s.case_id),
-            'status':s.status,'joined':bool(mine),'is_owner':s.owner_user_id==identity[0].id}
+            'status':s.status,'joined':bool(mine),'is_owner':s.owner_user_id==identity[0].id,
+            'invitation_current':invitation_is_current(s)}
+
+@router.post('/bills/{token}/invite/renew')
+def renew_bill_invitation(token:str,identity=Depends(current),db=Depends(get_db)):
+    # Explicit owner action only. Keep the existing bill token and membership;
+    # do not change allocations or reinstate removed participants.
+    s,_=member(db,token,identity[0].id,owner=True,lock=True)
+    if s.status!='open':raise HTTPException(409,'Only an open bill invitation can be renewed.')
+    from app.react_app.security_rules import invitation_is_current
+    if not invitation_is_current(s):
+        s.expires_at=datetime.utcnow()+timedelta(days=7)
+        db.commit()
+    return {'invitation_current':True}
 
 @router.post('/bills/{token}/join')
 def join(token:str,identity=Depends(current),db=Depends(get_db)):
