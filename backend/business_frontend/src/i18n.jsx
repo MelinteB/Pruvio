@@ -850,6 +850,7 @@ Object.assign(RO,{
 'Online registration and password recovery are currently unavailable.':'Înregistrarea online și recuperarea parolei sunt momentan indisponibile.',
 'Check API connection':'Verifică conexiunea API'
 });
+Object.assign(RO, {"PLATFORM ADMINISTRATION":"ADMINISTRAREA PLATFORMEI","Administrator sign in":"Autentificare administrator","Use your separate platform administrator credentials.":"Folosește datele de autentificare separate ale administratorului platformei.","Secure platform administration · Authorized operators only":"Administrare securizată · Doar operatori autorizați","Back to merchant sign in":"Înapoi la autentificarea comerciantului","Platform administrator sign in":"Autentificare administrator platformă","Loading your workspace…":"Se încarcă spațiul de lucru…","Platform administrator permission required.":"Este necesară permisiunea de administrator al platformei."});
 function translate(language,key,values={}){
   if(typeof key!=='string')return key;
   const message=language==='ro'&&Object.hasOwn(RO,key)?RO[key]:key;
