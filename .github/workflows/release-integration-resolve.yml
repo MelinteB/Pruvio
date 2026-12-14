@@ -1,0 +1,31 @@
+name: Apply reviewed production conflict decisions
+on:
+  push:
+    branches: [release/core-7187-business-integration]
+    paths:
+      - 'docs/release-integration-decisions.json'
+      - '.github/workflows/release-integration-resolve.yml'
+permissions:
+  contents: write
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/release/core-7187-business-integration'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply reviewed hunks in the isolated integration branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "Release verification"
+          git config user.email "release-verification@users.noreply.github.com"
+          git worktree add --detach "$RUNNER_TEMP/resolve-worktree" 830dc9fa08684bc2efe16412556a8dc3cffb3e00
+          git -C "$RUNNER_TEMP/resolve-worktree" -c merge.conflictStyle=diff3 merge --no-commit --no-ff 822d2cd1fa429c633103c92c16e28d29bbbfe8c0 >/dev/null 2>&1 || true
+          git -C "$RUNNER_TEMP/resolve-worktree" rev-parse --verify MERGE_HEAD | grep -Fx '822d2cd1fa429c633103c92c16e28d29bbbfe8c0'
+          python docs/release-integration-resolve.py "$RUNNER_TEMP/resolve-worktree"
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Reconcile explicitly reviewed conflict hunks"
+          git push origin HEAD:refs/heads/release/core-7187-business-integration

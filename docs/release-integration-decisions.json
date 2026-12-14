@@ -1,0 +1,46 @@
+{
+  "backend/app/models/social_identity.py": [
+    "main"
+  ],
+  "backend/app/react_main.py": [
+    "main"
+  ],
+  "backend/app/services/onboarding_otp_service.py": [
+    "main"
+  ],
+  "backend/business/customer_pilot_eligibility_v0614.py": [
+    "stage"
+  ],
+  "backend/business/main.py": [
+    "main",
+    "stage",
+    "main",
+    "main",
+    "stage"
+  ],
+  "backend/business/pilot_v05.py": [
+    "stage",
+    "stage"
+  ],
+  "backend/business/pilot_v06.py": [
+    "stage"
+  ],
+  "backend/business/pilot_v12.py": [
+    "stage",
+    "stage"
+  ],
+  "backend/frontend/src/floating_bill_workspace.test.jsx": [
+    "stage",
+    "stage"
+  ],
+  "backend/frontend/src/join_registration_redirect.test.jsx": [
+    "main"
+  ],
+  "backend/frontend/src/organized_workspace.test.jsx": [
+    "stage",
+    "stage"
+  ],
+  "backend/tests/test_projects_v7143.py": [
+    "stage"
+  ]
+}
