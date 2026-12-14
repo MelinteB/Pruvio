@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from .db import get_db, engine
 from .config import get_settings
 from .merchant_enrollment import router as merchant_enrollment_router
+from .merchant_reviews import router as merchant_reviews_router
 from .password_recovery import router as password_recovery_router
 from .staff_management import router as staff_management_router
 from .models import DELETED_PROGRAM_STATUS, Merchant, Staff, Store, Program, Membership, ReceiptClaim, Reward, Campaign, PurchaseCode, Promotion, utcnow
@@ -32,6 +33,7 @@ app=FastAPI(title='Pruvs Business API',version='0.6.43',docs_url='/docs' if sett
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
+app.include_router(merchant_reviews_router)
 app.include_router(password_recovery_router)
 app.include_router(staff_management_router)
 app.include_router(google_places_router)
@@ -103,6 +105,13 @@ def readiness():
         return {'status':'ready','version':'0.6.43'}
     except Exception:
         return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.43'})
+
+@app.get('/v1/merchant/login-options', include_in_schema=False)
+def merchant_login_options(response: Response):
+    from .login_options import login_options
+    response.headers['Cache-Control'] = 'no-store'
+    return login_options()
+
 
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):

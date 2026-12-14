@@ -231,7 +231,7 @@ function App() {
     if (user) {
       setSavingLanguage(true);
       try {
-        await send('/account', {preferred_language: next, notifications_opt_in: user.notifications_opt_in, marketing_opt_in: user.marketing_opt_in}, 'PATCH');
+        await send('/account', {preferred_language: next}, 'PATCH');
         await refresh();
       } catch {
         setLanguageError(t('Could not save your language. Try again.'));

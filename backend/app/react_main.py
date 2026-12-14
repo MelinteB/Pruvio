@@ -57,7 +57,8 @@ async def lifespan(app):
     # The combined staging schema is provisioned by a dedicated migration
     # operator. Its runtime role must not own tables or create indexes.
     # Production/standalone services retain their original compatibility path.
-    if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() != "true":
+    if not any(os.getenv(flag, "").strip().lower() == "true" for flag in
+               ("PRUVS_PLATFORM_COMBINED_STAGING", "PRUVS_PLATFORM_COMBINED_PRODUCTION")):
         Base.metadata.create_all(bind=engine)
         ensure_compatibility_schema()
     if not (FRONTEND/'index.html').is_file():raise RuntimeError('React build missing. Run npm ci and npm run build in backend/frontend.')

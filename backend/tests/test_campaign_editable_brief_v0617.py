@@ -42,7 +42,7 @@ def test_studio_exposes_editable_predefined_text_before_generation():
     assert 'Campaign copy · review and edit before generating artwork' in src
     assert src.index('id="pruvs-campaign-brief"')<src.index('onClick={generateDraft}')
     assert src.index('Campaign copy · review')<src.index('onClick={generateAIArtwork}')
-    assert 'Program conditions (locked)' in src
+    assert 'Program conditions and location (locked)' in src
     assert '/v1/merchant/promotions/media/upload' in src
     assert 'setMediaUrl(data.media_url)' in src
 

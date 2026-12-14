@@ -3,7 +3,7 @@
 Does not store card data, Stripe secrets, or merchant loyalty points.
 """
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 from app.db.database import Base
 
 
@@ -74,3 +74,13 @@ class PruvsCreditCostConfig(Base):
     report_pc = Column(Integer, nullable=False, default=5)
     version = Column(Integer, nullable=False, default=1)
     updated_by = Column(Integer, nullable=True)
+
+
+class PruvsCheckoutAttempt(Base):
+    __tablename__ = 'pruvs_checkout_attempts'
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    attempt_key = Column(String(64), unique=True, nullable=False)
+    request_json = Column(Text, nullable=False)
+    mode = Column(String(8), nullable=False)
+    session_id = Column(String(160), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)

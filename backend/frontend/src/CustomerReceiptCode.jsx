@@ -54,7 +54,7 @@ export default function CustomerReceiptCode({caseId,programs=[],existingClaim=nu
   },[open,chosen,caseId]);
   if(existingClaim?.status==='pending')return <small role="status">{t("Receipt submitted · awaiting complete package review.")}</small>;
   if(existingClaim?.status==='approved')return <small role="status">{t("Receipt approved · included in your reward.")}</small>;
-  if(existingClaim?.status==='rejected')return <small role="status">Receipt rejected{existingClaim.rejection_reason?' · '+existingClaim.rejection_reason:''}. Choose another saved receipt.</small>;
+  if(existingClaim?.status==='rejected')return <small role="status">{t("Receipt rejected")}{existingClaim.rejection_reason?' · '+existingClaim.rejection_reason:''}{t(". Choose another saved receipt.")}</small>;
   if(!programs.length)return null;
   async function submit(event){
     event.preventDefault();if(!consent||busy||eligibility?.eligible!==true)return;
@@ -78,7 +78,7 @@ export default function CustomerReceiptCode({caseId,programs=[],existingClaim=nu
         {!eligibility&&<p role="status">{t("Checking receipt eligibility…")}</p>}
         {eligibility?.message&&<p role={eligibility.eligible?'status':'alert'}>{eligibility.message}</p>}
         <div className="pruvs-v12-scanned"><ReceiptText size={20}/><div><strong>{t("Receipt photo ready")}</strong><p>{t("We use the original saved image. No additional upload is needed.")}</p></div></div>
-        {LOCATION_TEST_MODE&&<div className="pruvs-v12-location-test"><label>Latitude<input type="number" step="any" required value={latitude} onChange={event=>setLatitude(event.target.value)}/></label><label>Longitude<input type="number" step="any" required value={longitude} onChange={event=>setLongitude(event.target.value)}/></label></div>}
+        {LOCATION_TEST_MODE&&<div className="pruvs-v12-location-test"><label>{t("Latitude")}<input type="number" step="any" required value={latitude} onChange={event=>setLatitude(event.target.value)}/></label><label>{t("Longitude")}<input type="number" step="any" required value={longitude} onChange={event=>setLongitude(event.target.value)}/></label></div>}
         <label className="pruvs-v12-consent"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/><span><strong>{t("I agree to share this receipt with the selected merchant.")}</strong><small>{t("Only the receipt preview, merchant name, date and amount are shared for review.")}</small></span></label>
         <p className="pruvs-v12-notice"><ShieldCheck size={16}/> {t("Your voucher QR is available only after the merchant approves the complete package.")}</p>
         {error&&<p role="alert" className="pruvs-v12-error">{error}</p>}

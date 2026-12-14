@@ -13,6 +13,7 @@ vi.mock('./api', () => ({
   date: () => '9 Oct 2026',
   credential: vi.fn()
 }));
+beforeEach(() => request.mockResolvedValue({providers: []}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();

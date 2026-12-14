@@ -1,0 +1,12 @@
+# Business 0.6.43 production promotion candidate — 2026-12-10
+
+**DO NOT MERGE before the gates below are met.** Production main auto-deploys the combined Core and Business service. This candidate transplants Business API, frontend, dependencies and migration directories from accepted staging commit 3a5f8b35c7ba64e19bfa51521dcd56ec5f5ce710 onto live production Core commit 7b7ef532777932ae7c030653cec3f813f427df53. Production Business config.py is retained to preserve separate BUSINESS_DATABASE_URL routing. No staging entrypoint, database credentials, admin provisioning, or Stripe settings are copied.
+
+## Required before release
+- Take and verify a restorable backup of production logical database pruvs_business (not pruvio or either staging DB). Inspect existing tables, columns, ownership and app grants using a connection to that exact database.
+- Review and apply missing additive Business migrations b13a0623 through b21_0730 from backend/business_migrations/versions using a production-authorized migration role. In particular b21 changes promotion_id nullability and must not run twice. Verify each migration and the mapped schema, and grant least-privilege app access. Never run apply_staging_business_migrations.py against production or alter its guards.
+- Merchant billing.py and subscription_entitlements.py are still staging-only. Implement and test explicit production/live mode, verified live prices and products, merchant-specific live webhook signing, entitlement enforcement, upgrade proration and period-end downgrade, reconciliation, and fiscal invoice handling. Never copy test keys, prices, or sandbox data into production. Preserve current Core live mode.
+- Compare cross-app loyalty contracts and Core UI for new campaign/media, location and reward behaviors. Run backend regression tests, Core and Business frontend builds/tests and production entrypoint tests on this exact candidate. Perform authenticated staging acceptance with production-equivalent configuration and isolated data.
+- Before merging, verify production health and backup, then deploy once using main auto-deploy. Verify /health, /api/v1/release, /business/health, /business/ready and live Stripe readiness without charging a card. Rollback code to the previous production commit if health or smoke tests fail; database migration rollback is separate.
+
+No production deployment or database migration was performed by preparing this branch.

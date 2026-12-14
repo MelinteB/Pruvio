@@ -31,8 +31,9 @@ def test_home_has_optional_offers_and_welcome_actions():
     history=read('frontend/src/Receipts.jsx')
     assert '<History home>{PRUVS_REWARDS_UI_ENABLED&&<PromotionsPreview/>}</History>' in main
     assert 'export function History({home=false,billsOnly=false,children=null})' in history
-    assert history.index('{home&&children}')<history.index('{home&&<HomeWelcome user={user}/>}')
-    assert '{!home&&<Title eyebrow="YOUR BILL LIBRARY"' in history
+    assert '<HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>' in history
+    assert '<HomeActivity data={data}' in history
+    assert '{!home&&<Title eyebrow={t("YOUR BILL LIBRARY")}' in history
     assert '!home&&<small className="muted">' in history
 
 def test_core_tablet_phone_and_small_phone_modes():
@@ -95,6 +96,41 @@ def test_location_aware_loyalty_release_guards_and_navigation():
     badge=css[css.index('.core-experience .brand-membership .membership-plan-badge{'):][:260]
     assert 'display:inline-flex' in badge
     assert 'display:none' not in badge
+
+def test_loyalty_programs_are_grouped_under_locations_in_an_accessible_tree():
+    manager=read('business_frontend/src/ProgramManager.jsx')
+    css=read('business_frontend/src/style.css')
+    assert 'pruvs-program-tree' in manager
+    assert '<details className="pruvs-program-branch"' in manager
+    assert '<summary>' in manager
+    assert 'p.store_id===store.id' in manager
+    assert 'No loyalty programs linked to this location.' in manager
+    assert 'pruvs-program-orphan' in manager
+    assert '@media(max-width:650px)' in css
+    assert '@media(prefers-reduced-motion:reduce)' in css
+
+def test_campaign_studio_and_library_show_the_linked_program_location():
+    api=read('business/main.py')
+    studio=read('business_frontend/src/PromotionConsole.jsx')
+    library=read('business_frontend/src/CampaignLibrary.jsx')
+    preview=read('business_frontend/src/CorePromotionPreview.jsx')
+    assert "store_name=store.name if store else ''" in api
+    assert 'Published loyalty program and location' in studio
+    assert 'currentProgram?.store_name' in studio
+    assert "p.store_name?' · '+p.store_name" in studio
+    assert 'p.store_name,p.store_address' in library
+    assert 'pruvs-campaign-library-location' in library
+    assert 'pruvs-core-preview-location' in preview
+
+
+def test_core_carousel_keeps_small_campaign_sets_at_card_width():
+    carousel = (ROOT / 'frontend/src/CampaignCarousel.jsx').read_text(encoding='utf-8')
+    styles = (ROOT / 'frontend/src/campaign-carousel.css').read_text(encoding='utf-8')
+
+    assert "style={{'--campaigns-visible': shownCount}}" in carousel
+    assert 'repeat(var(--campaigns-visible, 1), minmax(0, 360px))' in styles
+    assert 'justify-content: start' in styles
+
 
 def test_release_metadata_matches_across_bundles():
     assert re.search(r'RELEASE = "7\.1\.\d+"', read('app/reliability.py'))

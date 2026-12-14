@@ -66,6 +66,15 @@ def authenticate_merchant(payload, request, db):
     staff = db.scalar(select(Staff).where(Staff.email == email))
     valid = verify_password(payload.password, staff.password_hash if staff else _DUMMY_HASH)
     merchant = db.get(Merchant, staff.merchant_id) if staff else None
+    if valid and staff and merchant and merchant.status == "pending" and staff.role == "owner" and not staff.active:
+        # Only a verified pending owner who knows the password may see the
+        # approval state. Unknown and unverified accounts keep the same 401.
+        from .password_recovery import _recovery_eligible
+        if _recovery_eligible(db, staff):
+            raise HTTPException(403, {
+                "code": "MERCHANT_PENDING_APPROVAL",
+                "message": "Your merchant account is awaiting approval. Sign-in will be available after approval.",
+            })
     if not valid or not staff or not staff.active or not merchant or merchant.status != "active":
         raise HTTPException(401, "Invalid credentials")
     return {"access_token": encode_merchant_token(staff), "token_type": "bearer", "expires_in": 7200}

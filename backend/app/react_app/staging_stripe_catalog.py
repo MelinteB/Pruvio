@@ -44,19 +44,19 @@ def read(obj,key,default=None):
     return obj.get(key,default) if hasattr(obj,'get') else getattr(obj,key,default)
 
 
-def verify_price(stripe, price_id, application, key, amount, interval='month', interval_count=1, currency='ron'):
+def verify_price(stripe, price_id, application, key, amount, interval='month', interval_count=1, currency='ron', *, live=False):
     if not price_id.startswith('price_'):
         raise ValueError('Missing configured Stripe price')
     price=stripe.v1.prices.retrieve(price_id, {'expand':['product']})
     product=read(price,'product')
     recurring=read(price,'recurring')
     metadata=read(product,'metadata',{})
-    if (read(price,'id')!=price_id or read(price,'livemode') is not False
+    if (read(price,'id')!=price_id or read(price,'livemode') is not live
             or read(price,'active') is not True or read(price,'type')!='recurring'
             or read(price,'currency')!=currency or read(price,'unit_amount')!=amount
             or read(price,'tax_behavior')!='inclusive'
             or read(recurring,'interval')!=interval or read(recurring,'interval_count')!=interval_count
-            or read(product,'active') is not True or read(product,'livemode') is not False
+            or read(product,'active') is not True or read(product,'livemode') is not live
             or read(metadata,'pruvs_app')!=application or read(metadata,'pruvs_plan')!=key):
         raise ValueError('Stripe catalog verification failed')
     return read(product,'id')

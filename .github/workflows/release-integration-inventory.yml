@@ -1,0 +1,33 @@
+name: Production integration conflict inventory
+on:
+  push:
+    branches: [release/core-7187-business-integration]
+    paths:
+      - '.github/workflows/release-integration-inventory.yml'
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inventory actual three-way conflicts
+        shell: bash
+        run: |
+          git config user.name "Release verification"
+          git config user.email "release-verification@users.noreply.github.com"
+          git checkout --detach 830dc9fa08684bc2efe16412556a8dc3cffb3e00
+          mkdir -p "$RUNNER_TEMP/release-conflicts"
+          git merge --no-commit --no-ff 822d2cd1fa429c633103c92c16e28d29bbbfe8c0 > "$RUNNER_TEMP/release-conflicts/merge.log" 2>&1 || true
+          git diff --name-only --diff-filter=U > "$RUNNER_TEMP/release-conflicts/conflicts.txt"
+          git diff --cached --stat > "$RUNNER_TEMP/release-conflicts/clean-merge-stat.txt"
+          cat "$RUNNER_TEMP/release-conflicts/conflicts.txt"
+          git merge --abort || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-conflict-inventory
+          path: ${{ runner.temp }}/release-conflicts/
+          retention-days: 7

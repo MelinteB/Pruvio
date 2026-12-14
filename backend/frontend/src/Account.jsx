@@ -139,7 +139,7 @@ export default function Account() {
             }
           }, contactChallenge ? t("Contact updated.") : t("Verification code requested."))}>{contactChallenge ? t("Confirm change") : t("Send verification code")}</button>{contactChallenge && <button disabled={busy} onClick={() => run(async () => setContactChallenge(await send('/account/contact', contact)), t("New verification code requested."))}>{t("Resend code")}</button>}</Panel>
  </AccountSection>
-<AccountSection id="account-membership" title={t("Subscription & billing")} description={t("Plans, Stripe payments, invoices and credits")}><Membership/></AccountSection>
+<AccountSection id="account-membership" title={t("Subscription & billing")} description={t("Plans, payments, invoices and credits")}><Membership/></AccountSection>
 <AccountSection id="preferences" title={t("Notifications & preferences" )} description={t("Language, push alerts and permissions" )}><Panel title={t("Preferences")}><Field label={t("Language")}><select value={form.preferred_language || 'en'} onChange={e => setForm({
               ...form,
               preferred_language: e.target.value
@@ -189,6 +189,12 @@ export default function Account() {
             });
             await keys.reload();
           }, t("Passkey added."), 'security')}><Fingerprint size={17} /> {t("Add passkey")}</button></Panel>}
+  <Panel title={t('Connected social identities')} id="account-social">
+    {socialProviders.data?.providers?.filter(method => method.enabled && !linkedSocial.data?.accounts?.some(account => account.provider === method.id)).map(method =>
+      <a key={method.id} className="secondary" href={'/api/v1/auth/social/'+encodeURIComponent(method.id)+'/start?mode=link'}>
+        {t('Connect')} {({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok'})[method.id]}
+      </a>)}
+  </Panel>
  </AccountSection>
 <AccountSection id="account-privacy" title={t("Privacy & account deletion")} description={t("Control your personal data")}><Panel title={t("Download your account activity")}>
   <p className="muted">{t("Download a JSON snapshot of your profile, saved receipt items, your bill participation and your payment events. It excludes receipt images and other users’ private details. Keep the downloaded file secure.")}</p>

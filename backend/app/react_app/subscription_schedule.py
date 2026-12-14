@@ -1,6 +1,7 @@
 """Stripe-managed end-of-paid-period downgrades for both staging applications."""
 from datetime import datetime, timezone
 from fastapi import HTTPException
+import os
 import hashlib
 import logging
 from calendar import monthrange
@@ -43,6 +44,10 @@ def metadata_dict(obj):
     raise TypeError('Unsupported Stripe metadata object')
 
 
+def expected_live(application):
+    return application == 'core' and os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').lower() == 'true' and os.getenv('PRUVS_STRIPE_MODE', '').lower() == 'live'
+
+
 def lower_tier(application,current,target):
     return RANKS[application][target]<RANKS[application][current]
 
@@ -51,7 +56,7 @@ def pending_downgrade(stripe,sub,application):
     if not sid:return None
     schedule=stripe.v1.subscription_schedules.retrieve(sid)
     meta=read(schedule,'metadata',{})
-    if (read(schedule,'livemode') is not False or read(schedule,'status')!='active' or ident(read(schedule,'subscription'))!=ident(sub)
+    if (read(schedule,'livemode') is not expected_live(application) or read(schedule,'status')!='active' or ident(read(schedule,'subscription'))!=ident(sub)
         or ident(read(schedule,'customer'))!=ident(read(sub,'customer'))
         or read(meta,'pruvs_downgrade_app')!=application):
         return None
@@ -68,7 +73,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     if confirmed is not True:
         raise HTTPException(422,'Confirm the downgrade and its effective date.')
     items=read(read(sub,'items'),'data',[]) or []
-    if (read(sub,'livemode') is not False or read(sub,'status')!='active' or len(items)!=1
+    if (read(sub,'livemode') is not expected_live(application) or read(sub,'status')!='active' or len(items)!=1
         or read(items[0],'quantity',1)!=1 or read(sub,'schedule') or read(sub,'pending_update')
         or read(sub,'cancel_at_period_end') or read(sub,'cancel_at')):
         raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
@@ -97,7 +102,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
     api=stripe.v1.subscription_schedules
     schedule=api.create({'from_subscription':subscription_id},{'idempotency_key':'pruvs-downgrade-create-'+token})
     schedule_id=ident(schedule)
-    if (not schedule_id or read(schedule,'livemode') is not False
+    if (not schedule_id or read(schedule,'livemode') is not expected_live(application)
         or ident(read(schedule,'subscription'))!=subscription_id or read(schedule,'status')!='active'):
         raise ValueError('Unexpected schedule ownership or state')
     try:

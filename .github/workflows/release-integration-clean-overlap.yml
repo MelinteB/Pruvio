@@ -1,0 +1,40 @@
+name: Reconcile clean production overlap
+on:
+  push:
+    branches: [release/core-7187-business-integration]
+    paths:
+      - '.github/workflows/release-integration-clean-overlap.yml'
+permissions:
+  contents: write
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/release/core-7187-business-integration'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply only conflict-free Git three-way merges to integration branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "Release verification"
+          git config user.email "release-verification@users.noreply.github.com"
+          git worktree add --detach "$RUNNER_TEMP/merge-inventory" 830dc9fa08684bc2efe16412556a8dc3cffb3e00
+          git -C "$RUNNER_TEMP/merge-inventory" merge --no-commit --no-ff 822d2cd1fa429c633103c92c16e28d29bbbfe8c0 || true
+          git -C "$RUNNER_TEMP/merge-inventory" rev-parse --verify MERGE_HEAD | grep -Fx '822d2cd1fa429c633103c92c16e28d29bbbfe8c0'
+          for file in 'backend/app/react_app/bill_projects_v7141.py' 'backend/app/services/admin_dashboard_service.py' 'backend/business_frontend/public/merchant-enroll.html' 'backend/business_frontend/public/merchant-enroll.js' 'backend/frontend/src/workflows.test.jsx' 'backend/tests/test_bill_projects_v7141.py' 'backend/tests/test_campaign_editable_brief_v0617.py' 'backend/tests/test_campaign_library_v0615.py' 'backend/tests/test_participant_i18n_notifications_v7_1_27.py'; do
+            if [ -n "$(git -C "$RUNNER_TEMP/merge-inventory" ls-files -u -- "$file")" ]; then
+              echo "Unexpected conflict: $file"
+              exit 1
+            fi
+            git -C "$RUNNER_TEMP/merge-inventory" show ":0:$file" > "$file"
+            git add -- "$file"
+            sed -i "s|^- \[ \] \`$file\`$|- [x] \`$file\`|" docs/PRODUCTION_INTEGRATION_7187.md
+            echo "Reconciled $file"
+          done
+          git add docs/PRODUCTION_INTEGRATION_7187.md
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Reconcile nine conflict-free overlapping source and test files"
+          git push origin HEAD:refs/heads/release/core-7187-business-integration

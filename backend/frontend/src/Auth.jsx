@@ -16,7 +16,7 @@ export default function Auth({
   mode = 'login'
 }) {
   const {
-    config,
+    config, language, chooseLanguage,
     accept
   } = useApp();
   const navigate = useNavigate();
@@ -114,7 +114,7 @@ export default function Auth({
             const options=await send('/auth/passkey/signup/options',{otp_challenge_id:challenge.challenge_id,code:form.code});
             setPasskeyOptions(options);
           } else {
-            const result=await send('/auth/passkey/signup/start',{...form,username:usernameEdited?form.username:undefined});
+            const result=await send('/auth/passkey/signup/start',{...form,preferred_language:language,username:usernameEdited?form.username:undefined});
             setChallenge(result);
             if(result.delivery?.sent===false)setError('Email delivery failed. Restart enrollment.');
           }
@@ -124,7 +124,7 @@ export default function Auth({
           signed(await send('/auth/social/complete', {
             name:form.name,username:usernameEdited?form.username:undefined,
             phone_number:form.phone_number,
-            phone_country:form.phone_country || 'RO',
+            phone_country:form.phone_country || 'RO',preferred_language:language,
             accepted_terms:form.accepted_terms===true,
             accepted_privacy:form.accepted_privacy===true,
             marketing_opt_in:form.marketing_opt_in===true,
@@ -140,7 +140,7 @@ export default function Auth({
           challenge_id: challenge.challenge_id
         }), true);else {
           // Email verification is independent of browser push support or permission.
-          const result = await send('/auth/register', {...form,username:usernameEdited?form.username:undefined,notifications_opt_in:form.notifications_opt_in === true});
+          const result = await send('/auth/register', {...form,preferred_language:language,username:usernameEdited?form.username:undefined,notifications_opt_in:form.notifications_opt_in === true});
           setChallenge(result);
           if (result.delivery?.sent === false) setError('Email delivery failed. Check the address and use Resend code.');
         }
@@ -192,14 +192,13 @@ export default function Auth({
  {socialNotice && <Message error={socialNotice}/>}
  {params.get('social_error') && <Message error={params.get('social_error')==='existing_account'?'An account already exists. Sign in using your existing method, then connect the provider in Account.':`${({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok'})[params.get('provider')]||'Social'} sign-in did not complete. Please try again or use another sign-in method.`}/>}
  {mode==='register'&&socialPending&&<p><Link to={'/login?social=link&next='+encodeURIComponent(safeNext(returnTo))}>{t("Already have a Pruvs account? Verify your email to connect this provider.")}</Link></p>}
- {socialPending?.can_complete && <Message>Verified {socialPending.provider} email: {socialPending.email}. Complete your Pruvs profile below.</Message>}
+ {socialPending?.can_complete && <Message>{t("Verified")} {socialPending.provider} {t("email:")} {socialPending.email}{t(". Complete your Pruvs profile below.")}</Message>}
  {socialPending?.requires_email_otp && <Message>
-  {socialPending.provider} does not provide a verified email. Complete the usual email and password registration below, then verify the email code to link your social identity.
- </Message>}
+  {socialPending.provider} {t("does not provide a verified email. Complete the usual email and password registration below, then verify the email code to link your social identity.")} </Message>}
  {mode==='register' && config?.passkey_signup && !challenge && !socialPending && <button type="button" className="secondary full" disabled={busy} onClick={()=>{setPasskeySignup(v=>!v);setError('');}}><Fingerprint size={18}/>{passkeySignup?'Use password instead':'Create account with a passkey'}</button>}
- {passkeyOptions ? <button className="primary full" disabled={busy} onClick={()=>run(async()=>{const c=await credential(passkeyOptions.options,true);signed(await send('/auth/passkey/signup/finish',{otp_challenge_id:challenge.challenge_id,challenge_id:passkeyOptions.challenge_id,credential:c}),true);})}>Create passkey and activate account</button> : done ? <Message>{t("Password updated.")} <Link to="/login">{t("Sign in")}</Link></Message> : <form onSubmit={submit}>
+ {passkeyOptions ? <button className="primary full" disabled={busy} onClick={()=>run(async()=>{const c=await credential(passkeyOptions.options,true);signed(await send('/auth/passkey/signup/finish',{otp_challenge_id:challenge.challenge_id,challenge_id:passkeyOptions.challenge_id,credential:c}),true);})}>{t("Create passkey and activate account")}</button> : done ? <Message>{t("Password updated.")} <Link to="/login">{t("Sign in")}</Link></Message> : <form onSubmit={submit}>
  {!challenge && mode === 'login' && <>{input('identifier', t("Username or email"))}{input('password', t("Password"), 'password')}</>}
- {!challenge && mode === 'register' && <>{input('name', t("Full name"))}{input('username', t("Username"))}<p className="muted">{t('Suggested from your full name. You can change it. If already taken, Pruvs adds a number.')}</p>{!socialPending?.can_complete && input('email', t("Email"), 'email')}{<PhoneNumberField phone={form.phone_number || ''} country={form.phone_country || 'RO'} onPhoneChange={value=>set('phone_number',value)} onCountryChange={value=>set('phone_country',value)} />}{!socialPending?.can_complete && !passkeySignup && input('password', t("Password"), 'password')}<Check label={<span>{t("I accept the")} <Link to="/terms" target="_blank">{t("Terms")}</Link></span>} required checked={!!form.accepted_terms} onChange={e => set('accepted_terms', e.target.checked)} /><Check label={<span>{t("I accept the")} <Link to="/privacy" target="_blank">{t("Privacy Notice")}</Link></span>} required checked={!!form.accepted_privacy} onChange={e => set('accepted_privacy', e.target.checked)} /><Check label={t('Receive bill and payment notifications (optional)')} checked={!!form.notifications_opt_in} onChange={e => set('notifications_opt_in', e.target.checked)} /><p className="muted">{t('You can read bill activity in Inbox. Enable device push alerts later in Account, if your browser supports them.')}</p></>}
+ {!challenge && mode === 'register' && <>{input('name', t("Full name"))}{input('username', t("Username"))}<p className="muted">{t('Suggested from your full name. You can change it. If already taken, Pruvs adds a number.')}</p>{!socialPending?.can_complete && input('email', t("Email"), 'email')}{<PhoneNumberField phone={form.phone_number || ''} country={form.phone_country || 'RO'} onPhoneChange={value=>set('phone_number',value)} onCountryChange={value=>{set('phone_country',value); if(value==='RO') chooseLanguage?.('ro')}} />}{!socialPending?.can_complete && !passkeySignup && input('password', t("Password"), 'password')}<Check label={<span>{t("I accept the")} <Link to="/terms" target="_blank">{t("Terms")}</Link></span>} required checked={!!form.accepted_terms} onChange={e => set('accepted_terms', e.target.checked)} /><Check label={<span>{t("I accept the")} <Link to="/privacy" target="_blank">{t("Privacy Notice")}</Link></span>} required checked={!!form.accepted_privacy} onChange={e => set('accepted_privacy', e.target.checked)} /><Check label={t('Receive bill and payment notifications (optional)')} checked={!!form.notifications_opt_in} onChange={e => set('notifications_opt_in', e.target.checked)} /><p className="muted">{t('You can read bill activity in Inbox. Enable device push alerts later in Account, if your browser supports them.')}</p></>}
  {!challenge && mode === 'reset' && input('email', t("Verified email"), 'email')}
  {challenge && <>{input('code', t("Email verification code"))}{mode === 'reset' && input('password', t("New password"), 'password')}</>}
  <button className="primary full" disabled={busy}>{busy ? t("Please wait…") : challenge ? t("Confirm") : mode === 'login' ? t("Sign in") : mode === 'register' ? t("Create account") : t("Send reset code")}<ArrowRight size={17} /></button>
@@ -208,7 +207,7 @@ export default function Auth({
     <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}
       disabled={busy} onChoose={chooseLoginMethod} />}
 
- {challenge && passkeySignup && <button className="text-button" disabled={busy} onClick={()=>{setChallenge(null);setPasskeyOptions(null);setError('');}}>Restart passkey enrollment</button>}
+ {challenge && passkeySignup && <button className="text-button" disabled={busy} onClick={()=>{setChallenge(null);setPasskeyOptions(null);setError('');}}>{t("Restart passkey enrollment")}</button>}
  {challenge && !passkeySignup && <button className="text-button" disabled={busy} onClick={() => run(async () => {
         const r = await send(mode === 'register' ? '/auth/register/resend' : '/auth/reset', {
           email: form.email

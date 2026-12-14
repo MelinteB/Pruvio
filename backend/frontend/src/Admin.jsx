@@ -37,16 +37,16 @@ function AdminSocialAccounts({userId}) {
     finally{setBusy(false);}
   }
   return <section className="admin-social-accounts">
-    <h3>Connected social identities</h3>
-    <p className="muted">Review or revoke sign-in providers. Provider subject identifiers remain private.</p>
+    <h3>{t("Connected social identities")}</h3>
+    <p className="muted">{t("Review or revoke sign-in providers. Provider subject identifiers remain private.")}</p>
     {error&&<Message error={error}/>}
     {notice&&<p role="status">{notice}</p>}
-    {!loading && !(data?.accounts||[]).length&&<p>No linked social accounts.</p>}
+    {!loading && !(data?.accounts||[]).length&&<p>{t("No linked social accounts.")}</p>}
     {(data?.accounts||[]).map(row=><div className="row wrap" key={row.provider}>
       <strong>{row.provider}</strong>
       <small>{row.last_used_at?'Last used '+new Date(row.last_used_at).toLocaleDateString():'Not used yet'}</small>
       <button className="secondary" disabled={busy}
-        onClick={()=>revoke(row.provider)}>Disconnect</button>
+        onClick={()=>revoke(row.provider)}>{t("Disconnect")}</button>
     </div>)}
   </section>;
 }
@@ -67,7 +67,7 @@ function AdminMembership({userId}) {
     finally {setSaving(false)}
   }
   return <section className="admin-membership"><h3>{t("User membership")}</h3>
-    {error&&<Message error={error}/>}{loading?<Spinner/>:<><p>{t("Assigned plan:")} <strong>{corePlanName(data?.plan)}</strong> {t("· Promotional credits:")} <strong>{data?.credits ?? 0} PC</strong></p>
+    {error&&<Message error={error}/>}{loading?<Spinner/>:<><p>{t("Assigned plan:")} <strong>{corePlanName(data?.plan)}</strong> {t("· Promotional credits:")} <strong>{data?.credits ?? 0} {t("PC")}</strong></p>
     <p className="muted">{t("Monthly AI OCR:")} {data?.usage?.ocr?.used ?? '—'} / {data?.usage?.ocr?.allowance ?? '—'} {t("· Reports:")} {data?.usage?.expense_report?.used ?? '—'} / {data?.usage?.expense_report?.allowance ?? '—'}{t(". Online checkout is handled by Stripe if enabled.")}</p>
     <div className="row wrap"><label>{t("Subscription")} <select aria-label={t("Assign user subscription" )} value={plan} onChange={e=>setPlan(e.target.value)}>{['free','plus','business'].map(k=><option key={k} value={k}>{corePlanName(k)}</option>)}</select></label><button className="primary" disabled={saving||plan===data?.plan} onClick={update}>{t("Assign subscription")}</button></div>
     <div className="row wrap"><label>{t("Set Pruvs Credits balance (PC)")} <input type="number" min="0" step="1" value={balance} onChange={e=>setBalance(e.target.value)}/></label><button disabled={saving||String(data?.credits??0)===balance} onClick={async()=>{
@@ -127,7 +127,7 @@ function PlanConfiguration() {
     <button disabled={!!pending} onClick={async()=>{setPending('pc');setNote('');try{await send('/commerce/billing/admin/pc-costs',pcDraft,'PUT');await costs.reload();setNote('PC spending costs updated.');window.dispatchEvent(new Event('pruvs:membership-updated'));}catch(e){setNote(e.message)}finally{setPending('')}}}>{t("Save PC costs")}</button></div>}
     {['free','plus','business'].map(key=>{const item=draft[key],original=data?.[key];if(!item)return null;return <details key={key} open={key==='plus'} className="billing-plan-config"><summary><strong>{corePlanName(key)}</strong> — {original?.price_display} {t("per")} {original?.interval_count>1?original.interval_count+' ':''}{t(original?.interval)}{original?.stripe_ready?' · '+t('Price attached'):''}</summary>
       <div className="form-grid">
-        <Field label={t("Currency")}><select value={item.currency} onChange={e=>set(key,'currency',e.target.value)}><option value="ron">RON</option><option value="eur">EUR</option></select></Field>
+        <Field label={t("Currency")}><select value={item.currency} onChange={e=>set(key,'currency',e.target.value)}><option value="ron">{t("RON")}</option><option value="eur">{t("EUR")}</option></select></Field>
         <Field label={t("Price")+" ("+item.currency.toUpperCase()+")"}><input type="number" step="0.01" min="0" disabled={key==='free'} value={item.price} onChange={e=>set(key,'price',e.target.value)}/></Field>
         <Field label={t("Billing interval" )}><select disabled={key==='free'} value={item.interval} onChange={e=>set(key,'interval',e.target.value)}><option value="month">{t("Month")}</option><option value="year">{t("Year")}</option></select></Field>
         <Field label={t("Every N intervals" )}><input disabled={key==='free'} type="number" min="1" max={item.interval==='year'?3:12} value={item.interval_count} onChange={e=>set(key,'interval_count',e.target.value)}/></Field>
@@ -189,7 +189,7 @@ function InvoiceEmailQueue(){
     {!data?.length?<p>{t("No invoice email records.")}</p>:<ul>{data.map(r=><li key={r.invoice_id}>{r.invoice_id} {t("· User #")}{r.user_id} · {r.state} {t("· Attempts")} {r.attempts}
       <button disabled={busy} onClick={()=>match(r)}>{t('Match Stripe')}</button><button disabled={busy} onClick={()=>showPreview(r)}>{t('Fiscal data preview')}</button>{r.error&&<small>{r.error}</small>}{r.state!=='sent'&&<button disabled={busy||r.attempts>=5} onClick={()=>retry(r)}>{t("Retry email")}</button>}</li>)}</ul>}
     {matching&&<section className="panel"><h3>{t('Matching status')}: {t(matching.status)}</h3><p>{matching.invoice_id}</p><p>{t('Invoice total')}: {matching.invoice_total_minor==null?'—':(matching.invoice_total_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Cash paid')}: {matching.cash_paid_minor==null?'—':(matching.cash_paid_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Customer credit applied')}: {matching.customer_credit_applied_minor==null?'—':(matching.customer_credit_applied_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Customer credit issued')}: {matching.customer_credit_issued_minor==null?'—':(matching.customer_credit_issued_minor/100).toFixed(2)+' '+((matching.currency)||'').toUpperCase()}</p><p>{t('Stripe fee')}: {matching.stripe_fee_minor==null?'—':(matching.stripe_fee_minor/100).toFixed(2)+' '+((matching.settlement_currency||matching.currency)||'').toUpperCase()}</p><p>{t('Stripe net')}: {matching.stripe_net_minor==null?'—':(matching.stripe_net_minor/100).toFixed(2)+' '+((matching.settlement_currency||matching.currency)||'').toUpperCase()}</p><p>{t('Stripe matching is not bank or fiscal reconciliation.')}</p><button type="button" onClick={()=>setMatching(null)}>{t('Close reconciliation')}</button></section>}
-      {preview&&<div className="panel"><h3>Non-fiscal sandbox preview</h3><p>Stripe invoice: {preview.stripe_invoice_id}</p><p>Total: {(preview.total_minor/100).toFixed(2)} {preview.currency?.toUpperCase()}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button type="button" onClick={()=>setPreview(null)}>Close preview</button></div>}
+      {preview&&<div className="panel"><h3>{t("Non-fiscal sandbox preview")}</h3><p>{t("Stripe invoice:")} {preview.stripe_invoice_id}</p><p>{t("Total:")} {(preview.total_minor/100).toFixed(2)} {preview.currency?.toUpperCase()}</p>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}<button type="button" onClick={()=>setPreview(null)}>{t("Close preview")}</button></div>}
   </details>;
 }
 
@@ -206,7 +206,7 @@ function PendingUpgrades() {
     }catch(e){setNotice(e.message)}finally{setBusy(false)}
   }
   return <Panel title={t("Subscription upgrade requests" )}>{error&&<Message error={error}/>}{notice&&<Message>{notice}</Message>}
-    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{corePlanName(row.current_plan)} → {corePlanName(row.requested_plan)} · {row.requested_at.slice(0,16)} UTC</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
+    {!data?.length?<p className="muted">{t("No pending upgrade requests.")}</p>:data.map(row=><div key={row.id} className="list-row"><div className="grow"><strong>{row.name||row.email||'User'} · #{row.user_id}</strong><small>{corePlanName(row.current_plan)} → {corePlanName(row.requested_plan)} · {row.requested_at.slice(0,16)} {t("UTC")}</small></div><button disabled={busy} onClick={()=>act(row,true)}>{t("Assign plan")}</button><button disabled={busy} onClick={()=>act(row,false)}>{t("Decline")}</button></div>)}
   </Panel>;
 }
 

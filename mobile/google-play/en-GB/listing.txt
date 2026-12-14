@@ -1,0 +1,7 @@
+Pruvs Core
+
+Scan receipts, split a bill in RON and share each person’s amount.
+
+Enter a total in RON and the number of people to split a bill offline. Pruvs assigns every ban so the shares add up to the exact total. Share the result using the Android share sheet.
+
+Open your Pruvs Core account to scan receipts, revisit receipt history and manage your account. These features open pruvs.io in a browser and require internet access. The app is available in English and Romanian.

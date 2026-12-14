@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, {useRef, useState} from 'react';
 import {itemSharePreviewGradient} from './participant-colors';
 
@@ -94,6 +95,6 @@ export default function ItemSwipeGesture({
     onContextMenu={e=>{if(active.current?.held)e.preventDefault()}}
     aria-label={item.name+' · Swipe right for more items, left for fewer. Hold for half then all. Double tap to reduce.'}>
       {children}
-      {preview!==null&&<span className="pruvs-v7151-gesture-hint" role="status">{hint} · {preview} of {max}</span>}
+      {preview!==null&&<span className="pruvs-v7151-gesture-hint" role="status">{hint} · {preview} {t("of")} {max}</span>}
     </div>;
 }

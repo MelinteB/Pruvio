@@ -192,7 +192,7 @@ export function History({home=false,billsOnly=false,children=null}) {
               return <details key={entry.id} className="merchant-receipt">
                 <summary className="merchant-receipt-header">
                   <span className="merchant-receipt-icon"><ReceiptText size={17}/></span>
-                  <span className="merchant-main"><strong>{t("Receipt ·")} {historyDate(entry.date)}</strong><small>{entry.bills.length} {t(entry.bills.length===1?'split':'splits')}{!own?' · Shared with you':''}</small></span>
+                  <span className="merchant-main"><strong>{t("Receipt ·")} {historyDate(entry.date)}</strong><small>{entry.bills.length} {t(entry.bills.length===1?'split':'splits')}{!own?' · '+t('Shared with you'):''}</small></span>
                   <span className="merchant-right">
                     {own&&<strong>{money(entry.receipt.receipt_total,entry.receipt.currency)}</strong>}
                     <ChevronDown size={16}/>

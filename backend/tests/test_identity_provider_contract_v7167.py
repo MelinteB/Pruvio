@@ -2,7 +2,7 @@
 import pytest
 from app.react_app import social_auth as social
 
-@pytest.mark.parametrize("provider", ["google", "linkedin", "yahoo", "facebook", "tiktok"])
+@pytest.mark.parametrize("provider", ["google", "linkedin", "yahoo", "facebook", "instagram", "tiktok"])
 def test_short_provider_keys_and_opt_in(monkeypatch, provider):
     prefix = provider.upper()
     id_key = prefix + ("_CLIENT_KEY" if provider == "tiktok" else "_CLIENT_ID")
@@ -15,7 +15,7 @@ def test_short_provider_keys_and_opt_in(monkeypatch, provider):
     monkeypatch.delenv(prefix + "_CLIENT_SECRET")
     assert not social._configured(provider)
 
-@pytest.mark.parametrize("provider", ["instagram", "apple"])
+@pytest.mark.parametrize("provider", ["apple"])
 def test_excluded_providers_fail_closed(monkeypatch, provider):
     prefix = provider.upper()
     monkeypatch.setenv(prefix + "_CLIENT_ID", "test-client")
@@ -88,7 +88,7 @@ def test_yahoo_uses_basic_client_auth(monkeypatch):
     assert "client_id" not in calls[0][1]["data"]
 
 
-@pytest.mark.parametrize("provider", ["google", "linkedin", "yahoo", "facebook", "tiktok"])
+@pytest.mark.parametrize("provider", ["google", "linkedin", "yahoo", "facebook", "instagram", "tiktok"])
 def test_callback_provider_failure_redirects_without_authenticating(monkeypatch, provider):
     import time
     from types import SimpleNamespace

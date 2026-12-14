@@ -204,7 +204,7 @@ def create_or_update_registration_user(
     username: str | None = None, marketing_opt_in: bool = False, password: str | None = None,
     phone_country: str = 'RO',
 ) -> User:
-    phone = normalize_signup_phone(phone_number,phone_country)
+    phone = normalize_signup_phone(phone_number, phone_country)
     normalized_email = normalize_email(email)
     name = " ".join((display_name or "").split())
     if not name:

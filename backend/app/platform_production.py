@@ -6,6 +6,7 @@ startup; Render's reviewed pre-deploy step owns schema changes.
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 
@@ -20,12 +21,17 @@ core_url = os.environ.get("DATABASE_URL", "").strip()
 business_url = os.environ.get("BUSINESS_DATABASE_URL", "").strip()
 if not core_url or not business_url:
     raise RuntimeError("Both Core DATABASE_URL and BUSINESS_DATABASE_URL are required")
-if make_url(core_url).render_as_string(hide_password=True) == make_url(business_url).render_as_string(hide_password=True):
+def postgres_database(url):
+    address = make_url(url)
+    return ((address.host or '').lower(), address.port or 5432, address.database)
+
+if postgres_database(core_url) == postgres_database(business_url):
     raise RuntimeError("Core and Business must use separate logical databases")
 
 # Business owns /business and its own assets. Disable its root UI mount before
 # import so it cannot shadow Core's routes.
 os.environ["PRUVS_BUSINESS_SERVE_UI"] = "false"
+os.environ["PRUVS_PLATFORM_COMBINED_PRODUCTION"] = "true"
 from app.react_main import app as core_app
 from business.main import app as business_app
 from business.ui_host import mount_business_ui
@@ -33,6 +39,27 @@ from business.ui_host import mount_business_ui
 business_dist = Path(__file__).resolve().parents[1] / "business_frontend" / "dist"
 mount_business_ui(business_app, dist_dir=business_dist, enabled=True)
 
-app = FastAPI(title="Pruvs Platform")
+@asynccontextmanager
+async def lifespan(platform):
+    from business.db import Base as BusinessBase, engine as business_engine
+    from sqlalchemy import inspect, text
+    with business_engine().connect() as connection:
+        if connection.scalar(text("SELECT current_database()")) != "pruvs_business":
+            raise RuntimeError("Unexpected production Business database")
+        inspector = inspect(connection)
+        missing = []
+        for name, table in BusinessBase.metadata.tables.items():
+            if not inspector.has_table(name, schema="public"):
+                missing.append(name + " (table)")
+                continue
+            actual = {column["name"] for column in inspector.get_columns(name, schema="public")}
+            missing.extend(name + "." + column for column in sorted(set(table.columns.keys()) - actual))
+        if missing:
+            raise RuntimeError("Production Business migration missing schema: " + ", ".join(missing))
+    async with core_app.router.lifespan_context(core_app):
+        yield
+
+app = FastAPI(title="Pruvs Platform", lifespan=lifespan)
 app.mount("/business", business_app, name="pruvs-business")
 app.mount("/", core_app, name="pruvs-core")
+

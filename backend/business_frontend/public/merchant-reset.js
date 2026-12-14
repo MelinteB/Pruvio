@@ -44,8 +44,11 @@
     const a=$('password').value,b=$('confirm').value;
     if(a!==b){message('Passwords do not match.',true);return;}
     const button=event.target.querySelector('button');button.disabled=true;
-    try {await post('confirm',{token:resetToken,new_password:a});
-      resetToken='';$('confirm-form').hidden=true;message('Password updated. Sign in using your new password.');
+    try {const data=await post('confirm',{token:resetToken,new_password:a});
+      resetToken='';$('confirm-form').hidden=true;
+      message(data.login_available===false
+        ? 'Password updated. Your merchant account is awaiting approval. Sign-in will be available after approval.'
+        : 'Password updated. Sign in using your new password.');
       $('password').value='';$('confirm').value='';
     } catch(ex){message(ex.message,true)}
     finally{button.disabled=false;}

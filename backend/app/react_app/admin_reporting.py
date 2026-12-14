@@ -113,13 +113,13 @@ def activity_summary(db, models, days):
     return {'days': days, 'dates': dates, 'datasets': datasets}
 
 
-def acquisition_rows(invoices, linked_accounts, subscription_id, read, identifier, dt, start):
+def acquisition_rows(invoices, linked_accounts, subscription_id, read, identifier, dt, start, *, live):
     """Match positive paid initial invoices to the known Core customer and subscription."""
     rows = []
     seen = set()
     for invoice in invoices:
         if (read(invoice, 'status') != 'paid' or read(invoice, 'billing_reason') != 'subscription_create'
-                or read(invoice, 'livemode') is not False or read(invoice, 'paid_out_of_band') is True):
+                or read(invoice, 'livemode') is not live or read(invoice, 'paid_out_of_band') is True):
             continue
         amount = read(invoice, 'amount_paid', 0)
         if not isinstance(amount, int) or amount <= 0:

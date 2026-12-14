@@ -64,8 +64,10 @@ def test_combined_staging_validates_full_schema_without_runtime_ddl():
     assert "BusinessBase.metadata.tables" in source
     assert "ix_users_username_key" in source
     assert "MerchantStorePlace.__table__.create(" not in source
-    assert 'if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() != "true":' in core
-    assert core.index('if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING"') < core.index("Base.metadata.create_all(bind=engine)")
+    guard = 'if not any(os.getenv(flag, "").strip().lower() == "true" for flag in'
+    assert guard in core
+    assert '("PRUVS_PLATFORM_COMBINED_STAGING", "PRUVS_PLATFORM_COMBINED_PRODUCTION")):' in core
+    assert core.index(guard) < core.index("Base.metadata.create_all(bind=engine)")
 
 
 def test_loyalty_bridge_uses_fixed_loopback_only_on_combined_staging():
