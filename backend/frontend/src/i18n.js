@@ -1748,3 +1748,5 @@ Object.assign(ro, {
   "No payment profile shared yet.": "Niciun profil de plată partajat momentan.",
   "Copy failed. Select the value manually.": "Copierea a eșuat. Selectează valoarea manual."
 });
+
+Object.assign(ro, {"Payment reminder":"Memento plată","Open payment options":"Deschide opțiunile de plată"});

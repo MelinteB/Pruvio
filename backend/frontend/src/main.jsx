@@ -291,6 +291,6 @@ function App() {
        </div>
      </section>
    </div>}
- </>}{CORE_PROJECTS_ENABLED&&user&&<React.Fragment key={user.id}><ProjectInvitationPrompt userId={user.id}/><ProjectChatAlerts userId={user.id}/></React.Fragment>}</div></Context.Provider>;
+ </>}{user&&<React.Fragment key={user.id}>{CORE_PROJECTS_ENABLED&&<ProjectInvitationPrompt userId={user.id}/>}<ProjectChatAlerts userId={user.id} projectsEnabled={CORE_PROJECTS_ENABLED}/></React.Fragment>}</div></Context.Provider>;
 }
 createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);

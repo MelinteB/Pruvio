@@ -18,6 +18,14 @@ describe('participant payment entry point',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Pay'}));
   expect(screen.getByRole('link',{name:'Open payment link'})).toBeTruthy();
  });
+ it('opens payment options from a reminder without initiating or reporting payment',()=>{
+  const onAction=vi.fn();
+  const {rerender}=render(<ParticipantPayment data={data} mine={mine} focusRequest="reminder-1" onAction={onAction}/>);
+  expect(screen.getByRole('button',{name:'Pay'}).disabled).toBe(true);
+  rerender(<ParticipantPayment data={{...data,status:'settled'}} mine={mine} focusRequest="reminder-1" onAction={onAction}/>);
+  expect(screen.getByRole('link',{name:'Open payment link'})).toBeTruthy();
+  expect(onAction).not.toHaveBeenCalled();
+ });
  it('only reports a chosen method after participant action',()=>{
   const onAction=vi.fn();
   render(<ParticipantPayment data={{...data,status:'settled'}} mine={mine} onAction={onAction}/>);

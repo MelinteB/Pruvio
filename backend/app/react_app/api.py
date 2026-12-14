@@ -733,12 +733,12 @@ def device_subscribe(body:dict,identity=Depends(current),db=Depends(get_db)):
 
 @router.get('/notifications/{event_id}/target')
 def notification_target(event_id:str,identity=Depends(current),db=Depends(get_db)):
-    from app.react_app.inbox import destination,mark,KINDS
+    from app.react_app.inbox import event_destination,mark,KINDS
     e=db.get(PushEvent,event_id);uid=identity[0].id
     if not e or e.user_id!=uid:raise HTTPException(404,'This notification is not available in your Inbox.')
     target='/inbox';message=None
     if e.kind in KINDS:
-        target=destination(db,uid,e.url) or '/inbox'
+        target=event_destination(db,uid,e) or '/inbox'
         mark(db,uid,e)
         if target=='/inbox':message='Message marked read. This bill is no longer available to your account.'
     elif e.url.startswith('/receipt/'):

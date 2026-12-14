@@ -53,20 +53,44 @@ def destination(db,uid,url):
     member=joined_member(db,s.id,uid)
     return '/bill/'+s.token if member else None
 
+def event_destination(db,uid,event):
+    """Resolve the current authorized destination; preserve canonical stored bill URLs."""
+    target=destination(db,uid,event.url)
+    if target and event.kind=='reminder' and target.startswith('/bill/'):
+        return target+'?view=people&payment=1'
+    return target
+
+
 @router.get('/chat-alerts')
 def chat_alerts(identity=Depends(current),db=Depends(get_db)):
-    """Recent unread chat notices for this account, rechecked against membership."""
-    uid=identity[0].id
-    rows=(incoming(db,uid).filter(PushEvent.kind=='project_chat',PushEvent.read_at.is_(None),
+    return _live_alerts(db,identity[0].id,('project_chat',))
+
+
+@router.get('/live-alerts')
+def live_alerts(identity=Depends(current),db=Depends(get_db)):
+    return _live_alerts(db,identity[0].id,('project_chat','reminder','project_reminder'))
+
+
+def _live_alerts(db,uid,kinds):
+    """Unread recent notices scoped to the recipient and current membership."""
+    rows=(incoming(db,uid).filter(PushEvent.kind.in_(kinds),PushEvent.read_at.is_(None),
              PushEvent.created_at>=datetime.utcnow()-timedelta(days=1))
           .outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
           .filter(PruvsInboxRead.event_id.is_(None))
           .order_by(PushEvent.created_at.desc(),PushEvent.id.desc()).limit(50).all())
     alerts=[]
     for event in rows:
-        target=destination(db,uid,event.url)
+        target=event_destination(db,uid,event)
+        if target and event.kind=='reminder':
+            # Do not keep prompting participants who have since reported or
+            # received payment. The original notification remains in Inbox.
+            token=target.split('?')[0].split('/')[-1]
+            session=db.query(SplitBillSession).filter_by(token=token).first()
+            participant=db.query(SplitBillParticipant).filter_by(session_id=session.id,user_id=uid,status='joined').first() if session else None
+            if not participant or participant.role=='owner' or participant.payment_status in ('paid','received'):
+                continue
         if target:
-            alerts.append({'id':event.id,'title':event.title,'body':event.body,'url':target})
+            alerts.append({'id':event.id,'kind':event.kind,'title':event.title,'body':event.body,'url':target})
     return {'alerts':alerts}
 
 @router.get('')

@@ -98,14 +98,15 @@ def enqueue_reminder(db, session, participant, *, reconfirm=False):
     custom = participant.reminder_message or ''
     defaults = ('Please complete your Pruvs split bill.', 'Please complete your Pruvs bill payment.')
     custom = '' if custom in defaults else custom
+    settled = session.status in ('settled','closed')
     if is_romanian(recipient):
         title = f'Memento plată · {name}'
         body = (f'Cota ta pentru {name}: {share}. '
-                + ('Organizatorul îți cere să reconfirmi plata în Pruvs.' if reconfirm else 'Verifică și achită cota ta în Pruvs.'))
+                + ('Verifică selecția. Plata devine disponibilă după închiderea notei.' if not settled else 'Organizatorul îți cere să reconfirmi plata în Pruvs.' if reconfirm else 'Verifică și achită cota ta în Pruvs.'))
     else:
         title = f'Payment reminder · {name}'
         body = (f'Your share for {name}: {share}. '
-                + ('The owner asks you to reconfirm your payment in Pruvs.' if reconfirm else 'Review and pay your share in Pruvs.'))
+                + ('Review your selection. Payment becomes available when the owner closes the bill.' if not settled else 'The owner asks you to reconfirm your payment in Pruvs.' if reconfirm else 'Review and pay your share in Pruvs.'))
     if custom:
         body += ' ' + custom
     enqueue(db, recipient.id, 'reminder', title, body, f'/bill/{session.token}')

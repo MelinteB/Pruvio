@@ -1,10 +1,11 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Wallet,ClipboardCheck,Clock,CheckCircle2,ExternalLink,Copy,RotateCcw} from 'lucide-react';
 import {money} from '../api';
 import {t} from '../i18n';
 
-export default function ParticipantPayment({data,mine,busy,onAction,onCopy}){
+export default function ParticipantPayment({data,mine,busy,onAction,onCopy,focusRequest=''}){
  const [tool,setTool]=useState('');
+ const panelRef=useRef(null);
  const settled=['settled','closed'].includes(data.status);
  const reported=mine?.payment_status==='paid',received=mine?.payment_status==='received';
  const payment=settled?data.owner_payment_details:null;
@@ -12,10 +13,12 @@ export default function ParticipantPayment({data,mine,busy,onAction,onCopy}){
  const linkMethod=payment?.payment_link?'payment_link':'revolut';
  const canReport=settled&&!reported&&!received;
  useEffect(()=>{if(!settled||reported||received)setTool('');},[settled,reported,received]);
+ useEffect(()=>{if(focusRequest&&canReport)setTool('pay');},[focusRequest,canReport]);
+ useEffect(()=>{if(!focusRequest)return;const frame=window.requestAnimationFrame(()=>{panelRef.current?.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});panelRef.current?.focus?.({preventScroll:true});});return()=>window.cancelAnimationFrame(frame);},[focusRequest]);
  if(!mine||mine.role==='owner')return null;
  const state=!settled?'Waiting for the owner to close the bill':received?'Payment confirmed by owner':reported?'Payment reported':'Payment pending';
  const StateIcon=received?CheckCircle2:reported?ClipboardCheck:Clock;
- return <section className="participant-payment-panel" aria-label={t('Your payment')}>
+ return <section id="participant-payment-options" ref={panelRef} tabIndex={-1} className="participant-payment-panel" aria-label={t('Your payment')}>
   <div className="participant-payment-heading"><span className="participant-payment-symbol"><Wallet size={22} aria-hidden="true"/></span><div><h3>{t('Your payment')}</h3><span role="status" className={'participant-payment-state'+(received?' is-received':'')}><StateIcon size={15} aria-hidden="true"/>{t(state)}</span></div><strong>{money(mine.total,data.currency)}</strong></div>
   <div className="participant-payment-actions">
    <button type="button" className="primary" disabled={!settled||busy||received||reported} aria-expanded={tool==='pay'} onClick={()=>setTool(v=>v==='pay'?'':'pay')}><Wallet size={19}/>{t('Pay')}</button>
