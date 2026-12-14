@@ -1,0 +1,36 @@
+/* In-flow seats reserve room for their labels at every viewport. */
+.pruvs-table-panel .pruvs-table-scene {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(72px,auto));align-items:center;justify-items:center;gap:8px;width:100%;height:auto;max-width:540px;padding:12px 4px;box-sizing:border-box;overflow:hidden;isolation:isolate}
+.pruvs-table-panel .pruvs-table-center {position:relative;grid-area:2/2;top:auto;left:auto;transform:none;width:min(100%,122px);height:auto;aspect-ratio:1;border-radius:48%;box-sizing:border-box;min-width:0;text-align:center;padding:5px;animation:table-center-in .4s ease both}
+.pruvs-table-panel .pruvs-table-position {position:relative;grid-row:var(--seat-row);grid-column:var(--seat-col);top:auto;left:auto;transform:none;min-width:0;width:100%;max-width:100%;display:flex;justify-content:center;animation:table-seat-in .46s cubic-bezier(.2,.8,.2,1) var(--arrival-delay,0ms) both}
+.pruvs-table-panel .pruvs-table-person {width:100%;max-width:128px;min-width:0;padding:4px;box-sizing:border-box}
+.pruvs-table-panel .pruvs-table-person strong,.pruvs-table-panel .pruvs-table-person small {max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:center}
+.pruvs-table-panel .pruvs-table-person.is-owner .pruvs-table-face {outline:2px solid #b88628;outline-offset:3px}
+.table-owner-label {display:inline-flex;align-items:center;gap:4px;color:#94620c;font-weight:700;justify-content:center}
+.pruvs-table-panel .pruvs-table-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,106px),1fr))}
+.pruvs-table-panel .pruvs-table-grid .pruvs-table-person {animation:table-seat-in .36s ease both}
+.pruvs-table-panel .pruvs-table-heading {flex-wrap:wrap}
+.bill-journey {border:1px solid #dce7f2;border-radius:18px;padding:clamp(12px,3vw,22px);background:#fff;margin:0 0 16px;min-width:0}
+.bill-journey-title {display:flex;align-items:center;gap:12px;color:#224c85}
+.bill-journey-title h3 {margin:0;color:#16345d;font-size:1.1rem}
+.bill-journey-title small {color:#5d718d}
+.bill-journey-track {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:18px 0}
+.bill-journey-step {position:relative;display:grid;justify-items:center;gap:6px;text-align:center;color:#60718a;font-size:12px;min-width:0;animation:table-center-in .45s ease both}
+.bill-journey-step:not(:last-child)::after {content:"";position:absolute;top:20px;left:calc(50% + 23px);width:calc(100% - 40px);height:2px;background:#dce7f2;z-index:0}
+.bill-journey-step span {display:grid;place-items:center;background:#f0f4f9;border:1px solid #dce7f2;width:40px;height:40px;border-radius:14px;z-index:1}
+.bill-journey-step.is-done span {background:#e5f7ef;border-color:#acd9c3;color:#19734e}
+.bill-journey-step small {overflow-wrap:anywhere}
+.bill-journey-people {display:grid;gap:8px}
+.bill-journey-person {display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid #e1e9f4;border-radius:14px;min-width:0;animation:table-seat-in .42s ease var(--arrival-delay,0ms) both}
+.bill-journey-person.is-owner {background:#fff9ec;border-color:#e6c982}
+.bill-journey-face {width:38px;height:38px;display:grid;place-items:center;background:#e7effb;color:#254d86;border-radius:50%;font-weight:750}
+.bill-journey-person-main {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.bill-journey-person-main .table-owner-label {justify-content:flex-start}
+.bill-journey-task {display:flex;align-items:center;gap:6px;color:#516581;font-size:12px;line-height:1.35}
+.bill-journey-task svg {flex:none}
+.bill-journey-amount {font-size:13px;text-align:right;max-width:100%;overflow-wrap:anywhere}
+.bill-journey-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.bill-journey-actions button {display:inline-flex;align-items:center;gap:6px}
+@keyframes table-seat-in {from {opacity:0;transform:translateY(12px) scale(.93)} to {opacity:1;transform:translateY(0) scale(1)}}
+@keyframes table-center-in {from {opacity:0;scale:.94} to {opacity:1;scale:1}}
+@media(max-width:420px) {.pruvs-table-panel .pruvs-table-scene {gap:3px;padding:8px 0}.pruvs-table-panel .pruvs-table-center strong {font-size:11px}.pruvs-table-panel .pruvs-table-center small {font-size:9px}.pruvs-table-panel .pruvs-table-center svg {width:18px}.pruvs-table-panel .pruvs-table-person {padding:2px}.pruvs-table-panel .pruvs-table-person small {font-size:10px}.bill-journey-person {grid-template-columns:32px minmax(0,1fr) auto;gap:7px;padding:8px}.bill-journey-face {width:30px;height:30px;font-size:12px}}
+@media(prefers-reduced-motion:reduce) {.pruvs-table-panel .pruvs-table-position,.pruvs-table-panel .pruvs-table-center,.pruvs-table-panel .pruvs-table-grid .pruvs-table-person,.bill-journey-step,.bill-journey-person {animation:none!important}}
