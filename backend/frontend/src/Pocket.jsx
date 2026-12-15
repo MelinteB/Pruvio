@@ -6,14 +6,13 @@ import {money} from './api';
 
 export function ScanArt({busy=false}) {
   return <svg className={'scan-art'+(busy?' reading':'')} viewBox="0 0 160 148" fill="none" aria-hidden="true">
-    <circle cx="80" cy="74" r="67" fill="#438aff" opacity=".22"/>
-    <g transform="rotate(10 80 74)">
-      <path d="M43 23H117V125L108 119 99 125 90 119 81 125 72 119 63 125 54 119 43 125Z" fill="white"/>
-      <path d="M57 61H99M57 73H91M57 85H103M57 99H69" stroke="#9ebcfc" strokeWidth="5" strokeLinecap="round"/>
-      <path d="M57 41H73M85 99H102" stroke="#1857db" strokeWidth="7" strokeLinecap="round"/>
+    <path className="paper-back" d="M37 24H114V132H37Z" fill="var(--tint)"/>
+    <path className="paper-front" d="M46 16H122V122L112 117L102 122L92 117L82 122L72 117L62 122L54 117L46 122Z" stroke="var(--action)" strokeWidth="2" fill="var(--surface)"/>
+    <g stroke="var(--action)" strokeWidth="3" strokeLinecap="round">
+      {['M17 38V14H34','M132 14H146V38','M17 107V132H31','M132 132H146V107'].map((d,i)=><path className="scan-corner" key={d} d={d} pathLength="1" style={{'--order':i}}/>)}
+      <path className="scan-rows" d="M59 37H89 M59 54H106 M59 67H97 M59 80H106 M59 99H69 M89 99H106"/>
+      <path className="scan-line" d="M26 75H137" strokeWidth="2"/>
     </g>
-    <path d="M22 44V26Q22 18 30 18H48M112 18H130Q138 18 138 26V44M22 104V122Q22 130 30 130H48M112 130H130Q138 130 138 122V104" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
-    <path className="beam" d="M14 75H146" stroke="#26e9bd" strokeWidth="5" strokeLinecap="round"/>
   </svg>;
 }
 

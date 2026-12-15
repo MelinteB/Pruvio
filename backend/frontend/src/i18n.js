@@ -1873,3 +1873,12 @@ Object.assign(ro,{
  'Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.':'Ștergi definitiv bonul, datele extrase și copia din cloud, dacă există? Acțiunea este ireversibilă.',
  'The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.':'Originalul este disponibil doar pe dispozitivul folosit la scanare. Ștergerea datelor browserului poate elimina copia locală.'
 });
+
+Object.assign(ro,{
+ 'Expand page':'Extinde pagina','Collapse all':'Restrânge tot','Clear filters':'Șterge filtrele',
+ 'PDF ready':'PDF pregătit','Received · owner confirmed':'Primire confirmată de organizator',
+ 'Payment not reported':'Plată neraportată','Payment reported':'Plată raportată',
+ 'Bill ownership':'Origine','Bill visibility':'Vizibilitate','Bill status':'Stare',
+ 'Bill workspace':'Note comune','bill':'notă','bills':'note'
+});
+Object.assign(ro,{'Confirmed':'Confirmată','Unreported':'Neraportată'});

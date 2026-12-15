@@ -351,7 +351,7 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
 
 @router.get('/bill-management')
 def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all',
-                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20):
+                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20, layout:str="flat", group_key:str=""):
     """Operational bills only. Authorize and page before calculating allocations."""
     from sqlalchemy import and_, func
     from app.models.history_visibility import HistoryVisibility
@@ -375,6 +375,9 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
     elif origin=='received':
         query=query.filter(or_(S.owner_user_id!=uid,S.owner_user_id.is_(None)))
     search=merchant.strip().casefold()[:180]
+    if layout == 'groups':
+        from app.react_app.bill_library import merchants
+        return merchants(db, query, uid, ' '.join(search.split()), offset, group_key, page_size)
     if search:
         case_ids=[row[0] for row in query.with_entities(S.case_id).distinct().all()]
         matches=[]
@@ -387,6 +390,9 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
     count=query.count()
     page=query.order_by(S.created_at.desc().nullslast(),S.id.desc()).offset(offset).limit(page_size).all()
     labels=receipt_labels(db,[s.case_id for s,_ in page])
+    if layout == 'compact':
+        from app.react_app.bill_library import rows as compact_rows
+        return dict(bills=compact_rows(db, [s for s, _ in page], uid, labels),count=count,page_size=page_size)
     rows=[]
     for session,note in page:
         details=bills.get_split_bill_session_summary(db,session,ensure_translations=False)
@@ -405,7 +411,7 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
 
 
 @router.get('/home-activity')
-def home_activity(identity=Depends(current), db=Depends(get_db)):
+def home_activity(identity=Depends(current), db=Depends(get_db), compact:bool=False):
     """Bound Home to three open bills and three receipt previews."""
     from sqlalchemy import and_,func
     from app.models.history_visibility import HistoryVisibility
@@ -414,6 +420,10 @@ def home_activity(identity=Depends(current), db=Depends(get_db)):
     recent=(db.query(Case).outerjoin(H,and_(H.user_id==uid,H.kind=='receipt',H.source_id==Case.id))
             .filter(Case.user_id==uid,func.coalesce(H.state,'active')=='active')
             .order_by(Case.created_at.desc().nullslast(),Case.id.desc()).limit(3).all())
+    if compact:
+        from app.react_app.bill_library import previews
+        active=bill_management(offset=0,status='open',identity=identity,db=db,page_size=3,layout='compact')
+        return dict(receipts=list(previews(db,recent).values()),bills=active['bills'])
     previews=[]
     for case in recent:
         info=receipts.get_receipt_view(db,case.id,user_id=uid,ensure_translations=False)
@@ -424,7 +434,7 @@ def home_activity(identity=Depends(current), db=Depends(get_db)):
 
 
 @router.get('/history')
-def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str=''):
+def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str='',compact:bool=False):
     from app.models.history_visibility import HistoryVisibility
     from app.react_app.receipt_labels import receipt_labels
     if view not in ('active','archived','removed'):raise ValueError('Unknown history view.')
@@ -434,7 +444,16 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
     def include(kind,source_id):return (states.get((kind,source_id)).state if (kind,source_id) in states else 'active')==view
     case_query=db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc())
     selected=[c for c in case_query.all() if include('receipt',c.id)] if not split_status else []
-    visible_bills=[b for b in bills.list_split_bill_sessions_for_user(db,uid,None) if include('bill',b['session_id']) and (not split_status or b['status']==split_status)]
+    if compact:
+        from app.react_app.bill_library import previews, rows
+        S,P=SplitBillSession,SplitBillParticipant
+        sessions=db.query(S).filter(db.query(P.id).filter(P.session_id==S.id,P.user_id==uid,
+                    P.status=='joined').exists()).order_by(S.created_at.desc(),S.id.desc()).all()
+        candidates=[dict(case_id=s.case_id,session_id=s.id,
+                         status='settled' if s.status in ('closed','settled') else s.status) for s in sessions]
+    else:
+        candidates=bills.list_split_bill_sessions_for_user(db,uid,None)
+    visible_bills=[b for b in candidates if include('bill',b['session_id']) and (not split_status or b['status']==split_status)]
     case_ids={c.id for c in selected}|{b['case_id'] for b in visible_bills}
     case_by_id={c.id:c for c in selected}
     missing=list(case_ids-set(case_by_id))
@@ -480,17 +499,23 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
     group_by_case={row.case_id:row.group_id for row in db.query(ReceiptGroupMembership)
                    .filter(ReceiptGroupMembership.case_id.in_(list(page_ids))).all()}
     cases=[c for c in selected if c.id in page_ids]
-    receipt_rows=[{**receipts.get_receipt_view(db,c.id,user_id=uid,ensure_translations=False),
+    if compact:
+        cards=previews(db,cases)
+    receipt_rows=[{**(cards[c.id] if compact else receipts.get_receipt_view(db,c.id,user_id=uid,ensure_translations=False)),
                    'history_note':states.get(('receipt',c.id)).note if ('receipt',c.id) in states else '',
                    'scan_date':c.created_at.isoformat() if c.created_at else None,
                    'group_id':group_by_case.get(c.id)} for c in cases]
     names=receipt_labels(db,{b['case_id'] for b in visible_bills if b['case_id'] in page_ids})
+    page_bills=visible_bills
+    if compact:
+        allowed={b['session_id'] for b in visible_bills if b['case_id'] in page_ids}
+        page_bills=rows(db,[s for s in sessions if s.id in allowed],uid,names)
     bill_rows=[{**b,'source_name':names[b['case_id']],
                 'source_owned':case_by_id[b['case_id']].user_id==uid,
                 'group_id':group_by_case.get(b['case_id']) if case_by_id[b['case_id']].user_id==uid else None,
                 'scan_date':case_by_id[b['case_id']].created_at.isoformat() if case_by_id[b['case_id']].created_at else None,
                 'history_note':states.get(('bill',b['session_id'])).note if ('bill',b['session_id']) in states else ''}
-               for b in visible_bills if b['case_id'] in page_ids]
+               for b in page_bills if b['case_id'] in page_ids]
     return {'receipts':receipt_rows,'receipt_count':len(selected),'bills':bill_rows,
             'group_count':len(ordered),'group_order':ordered[offset:offset+30],
             'bill_counts':{'open':sum(b['status']=='open' for b in visible_bills),

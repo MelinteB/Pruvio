@@ -1,7 +1,7 @@
 let identity={user:null,csrf:''};
 let lastFailureRequestId='';
 export function getLastFailureRequestId(){return lastFailureRequestId;}
-export function setIdentity(value){identity=value||{user:null,csrf:''};}
+export function setIdentity(value){inFlight.clear();identity=value||{user:null,csrf:''};}
 export function headers(){return {'X-Pruvs-Client':'react','X-CSRF-Token':identity.csrf||'','X-Pruvs-User':String(identity.user?.id||'')};}
 function responseErrorMessage(data,fallback){
  const detail=data?.detail;
@@ -18,7 +18,24 @@ function responseErrorMessage(data,fallback){
  if(typeof data?.message==='string'&&data.message.trim())return data.message;
  return fallback;
 }
-export async function request(path,options={}){
+// Coalesce simultaneous identical read requests. No response survives completion,
+// account changes or writes. Never share a cancellable request or voucher credentials.
+const inFlight=new Map();
+export function request(path,options={}){
+ const read=(!options.method||options.method==='GET');
+ if(!read)inFlight.clear();
+ if(!read||Object.keys(options).length||!/^\/(home-activity|bill-management|history|loyalty\/promotions|expenses\/companies|commerce\/status)(?:\?|$)/.test(path))
+   return performRequest(path,options);
+ const key=identity.user?.id+' '+path;
+ if(!inFlight.has(key)){
+   const pending=performRequest(path,options).finally(()=>{
+     if(inFlight.get(key)===pending)inFlight.delete(key);
+   });
+   inFlight.set(key,pending);
+ }
+ return inFlight.get(key);
+}
+async function performRequest(path,options){
  const response=await fetch(path.startsWith('/notifications-api')?path:'/api/v1'+path,{credentials:'same-origin',cache:'no-store',...options,headers:{...headers(),...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...options.headers}});
  if(!response.ok){let data;try{data=await response.json()}catch{};const detail=data?.detail;const e=new Error(responseErrorMessage(data,'Request failed. Please try again.'));e.status=response.status;e.code=detail?.code;e.detail=detail;e.requestId=response.headers.get('X-Pruvs-Request-ID')||'';if(e.requestId)lastFailureRequestId=e.requestId;throw e;}
  return response.status===204?null:response.json();

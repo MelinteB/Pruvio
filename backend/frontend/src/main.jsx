@@ -149,9 +149,11 @@ function App() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v='+CLIENT_RELEASE, {
       scope: '/'
     }).catch(() => {});
+    const pauseMotion=()=>document.querySelector('.core-experience')?.toggleAttribute('data-paused',document.hidden);
+    document.addEventListener('visibilitychange',pauseMotion);pauseMotion();
     const focus = () => refresh().catch(() => {});
     window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
+    return () => {window.removeEventListener('focus', focus);document.removeEventListener('visibilitychange',pauseMotion)};
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
