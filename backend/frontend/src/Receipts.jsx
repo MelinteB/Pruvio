@@ -210,7 +210,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
         {t(showRemoved?'Show archived':'Manage removed')}
       </button>}
     </div>
-    {error&&<><Message error={error}/><button onClick={reload}>{t('Try again')}</button></>}
+    {error&&<><Message error={error}/><button onClick={reload}>{t('Retry')}</button></>}
     {actionError&&<Message error={actionError}/>}
     {loading?<Spinner/>:data&&!error&&<>
       <section className="library-list" aria-label={t('Receipts')} key={origin+tab+merchant+offset}>
