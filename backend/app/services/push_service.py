@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from app.db.database import SessionLocal
@@ -35,7 +35,7 @@ def grant_for(db, token):
     if not token or len(token) > 200:
         return None
     grant = db.get(PushGrant, digest(token))
-    if not grant or not grant.active or grant.expires_at <= datetime.utcnow():
+    if not grant or not grant.active or grant.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
         return None
     return grant if active_user(db, grant.user_id) else None
 
@@ -46,7 +46,7 @@ def create_grant(user_id):
         if not active_user(db, user_id):
             raise ValueError('Sign in with an active account.')
         db.add(PushGrant(token_hash=digest(token), user_id=user_id,
-                         expires_at=datetime.utcnow() + timedelta(days=30)))
+                         expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30)))
         db.commit()
     return token
 
@@ -118,7 +118,7 @@ def register_device(db, grant, subscription, label):
     row.subscription = json.dumps(subscription)
     row.label = label[:120]
     row.active = True
-    row.updated_at = datetime.utcnow()
+    row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     # PRUVS_6122_DEVICE_OPT_IN: enabling browser push is explicit user consent.
     # This allows a user who initially unchecked signup consent to opt in later.
     user = db.get(User, grant.user_id)
@@ -140,8 +140,8 @@ def enqueue(db, user_id, kind, title, body, url='/history', *, device_id=None, c
     event = PushEvent(id=str(uuid.uuid4()), user_id=user_id, kind=kind,
                       title=title[:120], body=body[:500], url=url[:500],
                       device_id=device_id, confirmation=confirmation,
-                      available_at=when or datetime.utcnow(),
-                      expires_at=(when or datetime.utcnow()) + timedelta(days=1))
+                      available_at=when or datetime.now(timezone.utc).replace(tzinfo=None),
+                      expires_at=(when or datetime.now(timezone.utc).replace(tzinfo=None)) + timedelta(days=1))
     db.add(event)
     db.flush()
     return event
@@ -151,7 +151,7 @@ def test_device(db, grant, device_id):
     device = db.get(PushDevice, device_id)
     if not device or device.user_id != grant.user_id or device.grant_hash != grant.token_hash or not device.active:
         raise ValueError('Enable notifications on this device first.')
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     if device.last_test_at and now - device.last_test_at < timedelta(seconds=30):
         raise ValueError('Wait 30 seconds before sending another test.')
     code = secrets.token_urlsafe(32)
@@ -169,9 +169,9 @@ def test_device(db, grant, device_id):
 def confirm_test(db, grant, code):
     device = db.query(PushDevice).filter_by(user_id=grant.user_id, grant_hash=grant.token_hash,
                                            test_hash=digest(code), active=True).first()
-    if not device or not device.test_expires_at or device.test_expires_at < datetime.utcnow():
+    if not device or not device.test_expires_at or device.test_expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
         raise ValueError('Test expired or belongs to a different login. Send a new test.')
-    device.confirmed_at = datetime.utcnow()
+    device.confirmed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     device.test_hash = None
     db.commit()
     return device
