@@ -69,7 +69,7 @@ def checked_url(raw, app=False):
 
 
 def connect(url):
-    return psycopg.connect(url.render_as_string(hide_password=False), autocommit=True, connect_timeout=10)
+    return psycopg.connect(url.render_as_string(hide_password=False), autocommit=True, connect_timeout=10, options='-c lock_timeout=5000 -c statement_timeout=30000')
 
 
 def identity(conn):

@@ -3,7 +3,7 @@
 Keep checks server-side: numeric IDs, tokens and request bodies never grant
 access by themselves. Tests use real ORM sessions and cross-user fixtures.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from app.models.split_bill_session import SplitBillSession
@@ -33,5 +33,5 @@ def require_bill_access(db, token: str, user_id: int, *, owner=False, lock=False
 
 def invitation_is_current(session: SplitBillSession, *, now=None) -> bool:
     """Seven-day invitations expire; existing members may still view the bill."""
-    now = now or datetime.utcnow()
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     return bool(session and (session.expires_at is None or session.expires_at > now))

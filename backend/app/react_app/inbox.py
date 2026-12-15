@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import re
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import Column,Integer,String,DateTime,and_,or_,exists
@@ -33,7 +33,7 @@ def unread_count(identity=Depends(current),db=Depends(get_db)):
 
 def mark(db,uid,e):
     if db.get(PruvsInboxRead,(uid,e.id)) is None:db.add(PruvsInboxRead(user_id=uid,event_id=e.id))
-    e.read_at=datetime.utcnow()
+    e.read_at=datetime.now(timezone.utc).replace(tzinfo=None)
 
 def destination(db,uid,url):
     project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=(settlement|chat)',url or '')
@@ -76,7 +76,7 @@ def live_alerts(identity=Depends(current),db=Depends(get_db)):
 def _live_alerts(db,uid,kinds):
     """Unread recent notices scoped to the recipient and current membership."""
     rows=(incoming(db,uid).filter(PushEvent.kind.in_(kinds),PushEvent.read_at.is_(None),
-             PushEvent.created_at>=datetime.utcnow()-timedelta(days=1))
+             PushEvent.created_at>=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(days=1))
           .outerjoin(PruvsInboxRead,and_(PruvsInboxRead.user_id==uid,PruvsInboxRead.event_id==PushEvent.id))
           .filter(PruvsInboxRead.event_id.is_(None))
           .order_by(PushEvent.created_at.desc(),PushEvent.id.desc()).limit(50).all())
