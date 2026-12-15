@@ -3,9 +3,8 @@ import React,{useId} from 'react';
 // Continuous curved optical surface, with shaded faces and fine glass ribs.
 // No WebGL, video, network assets or running animation loop.
 const rib=(f)=>'M '+(7+21*f)+' '+(65+24*f)+' C '+(28+10*f)+' '+(-30+57*f)+' '+(65+10*f)+' '+(130-14*f)+' '+(109+22*f)+' '+(46+22*f)+' S '+(171+9*f)+' '+(2+29*f)+' '+(194-6*f)+' '+(25+24*f);
-const surface='M7 65 C28 -30 65 130 109 46 S171 2 194 25 L188 49 C180 31 153 38 131 68 C75 116 38 27 28 89 Z';
 // The closed face follows both original cubic edges in opposite directions.
-const face='M7 65 C28 -30 65 130 109 46 S171 2 194 25 L188 49 C180 31 153 38 131 68 C75 116 38 27 28 89 Z';
+const face='M7 65 C28 -30 65 130 109 46 S171 2 194 25 L188 49 C180 31 187 20 131 68 C75 116 38 27 28 89 Z';
 const ribs=Array.from({length:44},(_,i)=>rib(i/43));
 export default function GlassRibbon(){
  const id=useId();
@@ -22,7 +21,7 @@ export default function GlassRibbon(){
   </defs>
   <ellipse cx="104" cy="99" rx="91" ry="12" fill={'url(#'+key('shadow')+')'}/>
   <g className="glass-object">
-   <path d={surface} fill={'url(#'+key('glass')+')'} stroke="#76adff" strokeWidth=".55"/>
+   <path d={face} fill={'url(#'+key('glass')+')'} stroke="#76adff" strokeWidth=".55"/>
    <path d={face} fill={'url(#'+key('light')+')'}/>
    <g clipPath={'url(#'+key('clip')+')'} stroke={'url(#'+key('ribs')+')'}>{ribs.map((d,i)=><path key={i} d={d} strokeWidth=".48" opacity={i%4===0?.85:.58}/>)}</g>
    <path d={rib(0)} stroke="#e2f5ff" strokeWidth="1.15"/>
