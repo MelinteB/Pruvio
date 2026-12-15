@@ -1,6 +1,6 @@
 import React from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {Context} from './common';
 import Account from './Account';
@@ -65,4 +65,29 @@ it('renders layered independent motion pieces and unique local gradient ids',asy
  const ids=[...container.querySelectorAll('linearGradient')].map(e=>e.id);
  expect(new Set(ids).size).toBe(ids.length);
  expect(container.querySelector('.motion-spark')).toBeNull();
+});
+
+
+it('signals real campaign media readiness and retains one canvas for portrait artwork',async()=>{
+ const {Feature}=await import('./PromotionsPreview');
+ const ready=vi.fn();
+ const p={id:1,program_id:2,merchant_name:'Cafe',headline:'Offer',media_url:'https://example.com/portrait.png',media_type:'image/png',currency:'RON',stamps_required:2};
+ const {container}=render(<MemoryRouter><Feature campaign={p} onRead={()=>{}} onReady={ready}/></MemoryRouter>);
+ const feature=container.querySelector('.home-feature');
+ expect(feature.dataset.mediaState).toBe('loading');
+ expect(ready).not.toHaveBeenCalled();
+ const image=feature.querySelector('img');
+ Object.defineProperty(image,'naturalWidth',{value:300});
+ Object.defineProperty(image,'naturalHeight',{value:600});
+ fireEvent.load(image);
+ await waitFor(()=>expect(ready).toHaveBeenCalled());
+ expect(feature.dataset.mediaState).toBe('ready');
+ expect(feature.hasAttribute('data-contained')).toBe(false);
+});
+it('does not strand the welcome ribbon on missing campaign artwork',async()=>{
+ const {Feature}=await import('./PromotionsPreview');
+ const ready=vi.fn();
+ const {container}=render(<MemoryRouter><Feature campaign={{id:1,program_id:2,merchant_name:'Cafe',headline:'Offer',currency:'RON',stamps_required:2}} onRead={()=>{}} onReady={ready}/></MemoryRouter>);
+ await waitFor(()=>expect(ready).toHaveBeenCalled());
+ expect(container.querySelector('.home-feature').dataset.mediaState).toBe('fallback');
 });

@@ -12,6 +12,7 @@ import OfferLocation from './OfferLocation.jsx';
 export default function PromotionsPreview(){
   const [items,setItems]=useState([]);
   const [state,setState]=useState('loading');
+  const [firstMediaReady,setFirstMediaReady]=useState(false);
   const requestVersion=useRef(0);
   const lastRefresh=useRef(0);
   async function refresh(){
@@ -74,12 +75,13 @@ export default function PromotionsPreview(){
     <p>{t('Merchant campaigns are temporarily unavailable. Your rewards and receipts are unaffected.')}</p>
     <button type="button" onClick={refresh}>{t('Retry campaigns')}</button>
   </section>;
-  if(state==='loading'||!items.length)return null;
-  return <section ref={region} className="home-discovery" aria-label={t('Featured campaigns')}>
+  if(state==='loading')return <span className="home-campaign-loading" role="status" aria-label={t('Loading…')}/>;
+  if(!items.length)return null;
+  return <section ref={region} className="home-discovery" data-campaign-phase={firstMediaReady?"ready":"loading"} aria-label={t('Featured campaigns')}>
     <header className="home-campaign-heading sr-pocket"><h2>{t('Featured campaigns')}</h2></header>
     <CampaignCarousel key={chosen?.key||'featured'} campaigns={items} spotlight freeze={reading||browsing}
       initialCampaignId={chosen?.id} label={t('Merchant loyalty promotions')}
-      renderCampaign={p=><Feature campaign={p} onRead={setReading}/>}/>
+      renderCampaign={p=><Feature campaign={p} onRead={setReading} onReady={()=>setFirstMediaReady(true)}/>}/>
     <nav className="discovery-nav" aria-label={t('Browse campaigns')}>
       <button type="button" aria-label={t('Browse campaigns')} aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse')}</button>
       <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
@@ -122,23 +124,29 @@ function distance(p,origin){
     Math.cos(origin.latitude*rad)*Math.cos(p.store_latitude*rad)*Math.sin((p.store_longitude-origin.longitude)*rad/2)**2;
   return 12742*Math.asin(Math.sqrt(Math.min(1,a)));
 }
-export function Feature({campaign:p,onRead}){
+export function Feature({campaign:p,onRead,onReady}){
   const [failed,setFailed]=useState(false);
-  const [contained,setContained]=useState(false);
-  function fitArtwork({target}){
-    const width=target.naturalWidth||target.videoWidth;
-    const height=target.naturalHeight||target.videoHeight;
-    if(width&&height)setContained(width/height<=1.08||width/height>2.65);
-  }
+  const [ready,setReady]=useState(false);
+  const failedUrls=useRef(new Set());
   const media=campaignMediaAssets(p,p.gallery).filter(a=>/^https:\/\//i.test(a.media_url));
+  const signature=media.map(a=>a.media_url+'|'+a.media_type).join('\n');
+  const notify=useRef(onReady);notify.current=onReady;
+  useEffect(()=>{setFailed(false);setReady(false);failedUrls.current.clear()},[signature]);
   useEffect(()=>()=>onRead(false),[onRead]);
+  useEffect(()=>{
+    if(ready||failed||!media.length)notify.current?.();
+  },[ready,failed,media.length]);
+  function mediaFailed(event){
+    failedUrls.current.add(event.target?.currentSrc||event.target?.src||media[0]?.media_url);
+    if(media.length===1||failedUrls.current.size>=media.length)setFailed(true);
+  }
   const amount=n=>(Number(n)/100).toFixed(2)+' '+p.currency;
-  return <article className="home-feature" data-contained={contained||undefined}>
-    <div className="home-feature-art" onLoadCapture={fitArtwork} onLoadedMetadataCapture={fitArtwork}>
+  return <article className="home-feature" data-media-state={ready?'ready':failed||!media.length?'fallback':'loading'}>
+    <div className="home-feature-art">
     {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
-      <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
-      media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t}
-      onMediaError={()=>{if(media.length===1)setFailed(true)}}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
+      <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onLoad={()=>setReady(true)} onError={mediaFailed}/></div>:
+      media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t} onMediaReady={()=>setReady(true)}
+      onMediaError={mediaFailed}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
     <div className="feature-copy">
       <span className="feature-merchant"><MapPin size={15}/>{p.store_name||p.merchant_name}</span>
