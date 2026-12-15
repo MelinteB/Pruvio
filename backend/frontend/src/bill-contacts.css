@@ -1,0 +1,12 @@
+#main-content .mobile-contact-details summary{cursor:pointer;min-height:44px;padding-block:12px}
+#main-content .mobile-contact-details .bill-message-list{grid-template-columns:minmax(0,1fr);margin:4px 0 16px}
+#main-content .mobile-contact-details .bill-contact-row{align-items:stretch;flex-direction:column;gap:10px}
+.contact-empty{padding:16px;background:var(--soft);border-radius:16px;color:var(--ink)}
+.contact-empty p{margin:0 0 10px}
+.contact-empty p:last-child{margin:0}
+.contact-person,.contact-actions{display:flex;align-items:center;gap:8px;min-width:0}
+.contact-actions{flex-wrap:wrap}
+#main-content .contact-actions>*{flex:1 1 auto;min-height:44px;justify-content:center;white-space:normal}
+#main-content .contact-empty button{min-height:44px;max-width:100%;white-space:normal}
+.contact-fallback,.contact-fallback textarea{display:block;width:100%;min-width:0;overflow-wrap:anywhere}
+#main-content .mobile-contact-details [role=status]{color:var(--positive)}

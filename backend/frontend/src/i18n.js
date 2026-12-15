@@ -1828,3 +1828,11 @@ Object.assign(ro,{
  'Limit reached. Create a separate report for additional expenses.':'Ai atins limita. Creează un decont separat pentru restul cheltuielilor.'
 });
 Object.assign(ro,{'Open Pruvs Core':'Deschide Pruvs Core','Reference amount':'Sumă de referință','Reference rate':'Curs de referință','Rate source':'Sursa cursului','Rate date':'Data cursului','Report ID':'ID decont'});
+Object.assign(ro,{
+ 'No one else has joined this bill yet.':'Încă nu s-a alăturat nimeni acestei note.',
+ 'There are no other participants on this bill.':'Nu există alți participanți la această notă.',
+ 'Increase people count':'Mărește numărul de persoane',
+ 'Choose the recipient in WhatsApp or copy the message.':'Alege destinatarul în WhatsApp sau copiază mesajul.',
+ 'Current share':'Partea curentă','Hi':'Salut','Here is our shared bill on Pruvs.':'Aici găsești nota noastră pe Pruvs.'
+});
+Object.assign(ro,{'Switch back to item selection before changing participants.':'Revino la selectarea produselor înainte de a modifica participanții.'});
