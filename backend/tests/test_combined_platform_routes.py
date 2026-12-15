@@ -755,3 +755,10 @@ def test_bill_management_only_joined_and_pages_before_summary(monkeypatch):
         assert load(status='settled')['count']==1
         assert load(view='archived')['count']==1
         assert load(merchant='missing')['count']==0
+
+        calls.clear()
+        monkeypatch.setattr(api.receipts,'get_receipt_view',lambda db,id,**kw:dict(case_id=id,merchant_name='Cafe',receipt_total=20,currency='RON',items=[1]))
+        preview=api.home_activity(identity=(SimpleNamespace(id=1),),db=db)
+        assert len(preview['receipts'])==3 and len(preview['bills'])==3 and len(calls)==3
+        assert 'items' not in preview['receipts'][0]
+        assert all(b['status']=='open' for b in preview['bills'])

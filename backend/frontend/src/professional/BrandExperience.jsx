@@ -47,8 +47,7 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
         </div>
         {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
-      <ScanArt/>
-      {children}
+      <div className="welcome-campaign-slot"><ScanArt/>{children}</div>
     </div>
   </section>
   {activity}

@@ -4,7 +4,7 @@
 .bill-merchant{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden;animation:bill-merchant-enter 200ms cubic-bezier(.22,1,.36,1) both}
 .bill-merchant>header{display:flex;align-items:center;gap:12px;padding:14px 16px}
 .bill-merchant>header h2{flex:1;margin:0;font-size:1.04rem;overflow-wrap:anywhere}
-.bill-merchant>header small,.bill-manager-row small{color:var(--muted)}
+.bill-merchant>header small,.bill-manager-row small{color:var(--dim)}
 .bill-merchant-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--surface);color:var(--action)}
 .bill-manager-row{padding:14px 16px;border-top:1px solid var(--line);display:grid;gap:8px;min-width:0}
 .bill-manager-link{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto;gap:10px;align-items:center;color:inherit;text-decoration:none}

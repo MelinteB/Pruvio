@@ -120,3 +120,31 @@
  #main-content .receipt-heading{grid-template-columns:auto minmax(0,1fr) minmax(0,auto)}
  #main-content .receipt-heading>strong{grid-column:3;max-width:12ch;font-size:1.35rem}
 }
+
+/* Home and merchant offers share one light surface, not overlapping panels. */
+#main-content .intro-shell{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:stretch;gap:16px;padding:clamp(14px,2.4cqw,26px);background:var(--surface);border:1px solid var(--line);overflow:visible}
+#main-content .welcome-copy{padding:clamp(6px,1.8cqw,24px);gap:18px;align-content:center}
+#main-content .welcome-copy h1{font-size:clamp(1.65rem,3.8cqw,2.8rem);color:var(--ink)}
+#main-content .welcome-copy .welcome-scan{background:var(--action);color:var(--surface)}
+#main-content .welcome-campaign-slot{display:grid;min-width:0;align-items:center}
+#main-content .welcome-campaign-slot>.scan-art{margin:auto;max-width:180px;color:var(--action)}
+#main-content .welcome-campaign-slot:has(.home-discovery,.home-unavailable)>.scan-art{display:none}
+#main-content .welcome-campaign-slot .home-discovery{display:grid;gap:8px;min-width:0}
+#main-content .welcome-campaign-slot .campaign-carousel{border-radius:16px;overflow:hidden}
+#main-content .welcome-campaign-slot .home-feature{min-height:clamp(280px,35cqw,390px);border-radius:16px;overflow:hidden;background:var(--ocean)}
+#main-content .welcome-campaign-slot .home-feature>.pruvs-campaign-media-carousel{left:0;mask-image:none;animation:none}
+#main-content .welcome-campaign-slot .feature-copy{padding:88px 18px 18px;animation-delay:0ms}
+#main-content .welcome-campaign-slot .feature-copy:before{left:0;mask-image:none}
+#main-content .welcome-campaign-slot .feature-copy h3{font-size:clamp(1.25rem,2.6cqw,2rem)}
+#main-content .welcome-campaign-slot .discovery-nav{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:13px}
+#main-content .welcome-campaign-slot .discovery-nav :is(a,button){color:var(--ink);font-size:.82rem;padding:6px;min-height:44px}
+#main-content .welcome-campaign-slot .discovery-nav :is(a,button):hover{background:var(--soft)}
+#main-content .welcome-campaign-slot .discovery-nav a:last-child{color:var(--action);margin-left:auto}
+#main-content .welcome-campaign-slot .campaign-browser{background:var(--paper);padding:10px;border-radius:13px;color:var(--ink)}
+#main-content .welcome-campaign-slot .campaign-browser p{color:var(--ink)}
+#main-content .welcome-campaign-slot .campaign-results button{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+#main-content .welcome-campaign-slot .campaign-results small{color:var(--dim)}
+#main-content .welcome-campaign-slot .home-unavailable{color:var(--ink);padding:12px}
+#main-content .welcome-campaign-slot .home-unavailable p{color:var(--ink)}
+@container(max-width:740px){#main-content .intro-shell{grid-template-columns:minmax(0,1fr);gap:12px}#main-content .welcome-copy{padding:4px;gap:12px}#main-content .welcome-campaign-slot .home-feature{min-height:300px}#main-content .welcome-campaign-slot .feature-copy{padding:90px 16px 16px}#main-content .welcome-campaign-slot:not(:has(.home-discovery,.home-unavailable))>.scan-art{display:none}}
+@media(prefers-reduced-motion:no-preference){#main-content .welcome-campaign-slot .home-feature img{animation:none}}

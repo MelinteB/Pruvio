@@ -17,7 +17,7 @@ export function groupBillRows(rows){
   }
   return [...groups.values()];
 }
-const formatDate=value=>value?new Intl.DateTimeFormat(getLanguage()==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'short',year:'numeric'}).format(new Date(value)):'—';
+const formatDate=value=>{const date=new Date(value||'');return Number.isNaN(date.getTime())?'—':new Intl.DateTimeFormat(getLanguage()==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'short',year:'numeric'}).format(date)};
 
 export default function BillsManager(){
   const [view,setView]=useState('active'),[status,setStatus]=useState('all'),[origin,setOrigin]=useState('all');

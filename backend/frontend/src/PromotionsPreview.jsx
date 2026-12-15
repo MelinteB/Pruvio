@@ -13,7 +13,9 @@ export default function PromotionsPreview(){
   const [items,setItems]=useState([]);
   const [state,setState]=useState('loading');
   const requestVersion=useRef(0);
+  const lastRefresh=useRef(0);
   async function refresh(){
+    lastRefresh.current=Date.now();
     const version=++requestVersion.current;
     try{
       const data=await request('/loyalty/promotions');
@@ -29,7 +31,7 @@ export default function PromotionsPreview(){
     refresh();
     // Refresh visibility whenever customers return to Core. Unpublished
     // campaigns disappear without requiring a hard browser reload.
-    const onFocus=()=>{if(!document.hidden)refresh()};
+    const onFocus=()=>{if(!document.hidden&&Date.now()-lastRefresh.current>=30000)refresh()};
     window.addEventListener('focus',onFocus);
     document.addEventListener('visibilitychange',onFocus);
     return()=>{
@@ -126,7 +128,7 @@ function Feature({campaign:p,onRead}){
   const amount=n=>(Number(n)/100).toFixed(2)+' '+p.currency;
   return <article className="home-feature">
     {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
-      <div className="pruvs-campaign-media-carousel"><img className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
+      <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t}
       onMediaError={()=>{if(media.length===1)setFailed(true)}}/>:<Gift className="feature-mark" size={170} aria-hidden="true"/>}
     <div className="feature-copy">

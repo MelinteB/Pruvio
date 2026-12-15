@@ -99,3 +99,27 @@
 #main-content .auth-card form{clear:both}
 #main-content .pj-intro>.motion-mark{float:right}
 #main-content .pj-intro{display:flow-root}
+
+/* Purpose-specific, lightweight vector motion. */
+.motion-back,.motion-trace{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ .motion-mark .motion-ticket{animation:mark-lift 320ms cubic-bezier(.22,1,.36,1) both}
+ .motion-mark .motion-back{animation:mark-depth 360ms cubic-bezier(.22,1,.36,1) both}
+ .motion-mark .motion-trace{stroke-dasharray:60;animation:mark-trace 440ms 30ms ease-out both}
+ .motion-mark[data-motion=scan] .motion-ticket{animation-name:mark-scan}
+ .motion-mark[data-motion=split] .motion-ticket{animation-name:mark-split}
+ .motion-mark[data-motion=document] .motion-ticket{animation-name:mark-document}
+ .motion-mark[data-motion=reward] .motion-ticket{animation-name:mark-reward}
+ .motion-mark[data-motion=secure] .motion-ticket{animation-name:mark-secure}
+ .motion-mark[data-motion=signal] .motion-ticket{animation-name:mark-signal}
+ .motion-placeholder i{animation-duration:1.6s}
+}
+@keyframes mark-lift{from{opacity:0;transform:translateY(5px) scale(.96)}}
+@keyframes mark-depth{from{opacity:0;transform:translate(5px,4px)}}
+@keyframes mark-trace{from{opacity:0;stroke-dashoffset:60}to{stroke-dashoffset:0}}
+@keyframes mark-scan{from{opacity:0;transform:translateX(-5px) scale(.96)}}
+@keyframes mark-split{from{opacity:0;transform:translate(5px,-3px)}}
+@keyframes mark-document{from{opacity:0;transform:translateY(8px)}}
+@keyframes mark-reward{from{opacity:0;transform:scale(.88)}}
+@keyframes mark-secure{from{opacity:0;transform:scale(.96) translateY(-4px)}}
+@keyframes mark-signal{from{opacity:0;transform:translateX(7px)}}

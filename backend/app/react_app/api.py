@@ -351,13 +351,15 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
 
 @router.get('/bill-management')
 def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all',
-                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db)):
+                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20):
     """Operational bills only. Authorize and page before calculating allocations."""
     from sqlalchemy import and_, func
     from app.models.history_visibility import HistoryVisibility
     from app.react_app.receipt_labels import receipt_labels
     if view not in ('active','archived','removed') or status not in ('all','open','settled') or origin not in ('all','mine','received'):
         raise HTTPException(422,'Invalid bill filter.')
+    if not 1<=page_size<=20:
+        raise HTTPException(422,'Invalid bill page size.')
     uid=identity[0].id
     S,P,H=SplitBillSession,SplitBillParticipant,HistoryVisibility
     joined=db.query(P.id).filter(P.session_id==S.id,P.user_id==uid,P.status=='joined').exists()
@@ -380,10 +382,10 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
             labels=receipt_labels(db,case_ids[start:start+200])
             matches.extend(cid for cid,label in labels.items() if search in label.casefold())
         if not matches:
-            return {'bills':[],'count':0,'page_size':20}
+            return {'bills':[],'count':0,'page_size':page_size}
         query=query.filter(S.case_id.in_(matches))
     count=query.count()
-    page=query.order_by(S.created_at.desc().nullslast(),S.id.desc()).offset(offset).limit(20).all()
+    page=query.order_by(S.created_at.desc().nullslast(),S.id.desc()).offset(offset).limit(page_size).all()
     labels=receipt_labels(db,[s.case_id for s,_ in page])
     rows=[]
     for session,note in page:
@@ -399,7 +401,26 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
                      'joined_participants_count':details['joined_participants_count'],
                      'expected_participants_count':session.expected_participants_count,
                      'history_note':note or ''})
-    return {'bills':rows,'count':count,'page_size':20}
+    return {'bills':rows,'count':count,'page_size':page_size}
+
+
+@router.get('/home-activity')
+def home_activity(identity=Depends(current), db=Depends(get_db)):
+    """Bound Home to three open bills and three receipt previews."""
+    from sqlalchemy import and_,func
+    from app.models.history_visibility import HistoryVisibility
+    uid=identity[0].id
+    H=HistoryVisibility
+    recent=(db.query(Case).outerjoin(H,and_(H.user_id==uid,H.kind=='receipt',H.source_id==Case.id))
+            .filter(Case.user_id==uid,func.coalesce(H.state,'active')=='active')
+            .order_by(Case.created_at.desc().nullslast(),Case.id.desc()).limit(3).all())
+    previews=[]
+    for case in recent:
+        info=receipts.get_receipt_view(db,case.id,user_id=uid,ensure_translations=False)
+        previews.append({key:info.get(key) for key in ('case_id','merchant_name','receipt_total','currency','status')})
+        previews[-1].update(case_id=case.id,scan_date=case.created_at.isoformat() if case.created_at else None)
+    active=bill_management(offset=0,status='open',identity=identity,db=db,page_size=3)
+    return {'receipts':previews,'bills':active['bills']}
 
 
 @router.get('/history')

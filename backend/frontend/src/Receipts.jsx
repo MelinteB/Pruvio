@@ -121,11 +121,12 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   const historyView=tab==='archived'?(showRemoved?'removed':'archived'):'active';
   const isSplitTab=tab==='open'||tab==='settled';
   const {data,reload,error,loading}=useLoad(
-    ()=>request('/history?offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
+    ()=>request(home?'/home-activity':'/history?offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
   );
   useEffect(()=>{
     if(!home)return;
-    const refreshVisible=()=>{if(!document.hidden)reload();};
+    let lastRefresh=Date.now();
+    const refreshVisible=()=>{if(!document.hidden&&Date.now()-lastRefresh>=30000){lastRefresh=Date.now();reload()}};
     window.addEventListener('focus',refreshVisible);
     document.addEventListener('visibilitychange',refreshVisible);
     return()=>{window.removeEventListener('focus',refreshVisible);document.removeEventListener('visibilitychange',refreshVisible);};

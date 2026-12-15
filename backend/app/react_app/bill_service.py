@@ -964,7 +964,7 @@ def list_split_bill_sessions_for_user(
     rows = (
         db.query(SplitBillParticipant, SplitBillSession)
         .join(SplitBillSession, SplitBillSession.id == SplitBillParticipant.session_id)
-        .filter(SplitBillParticipant.user_id == user_id)
+        .filter(SplitBillParticipant.user_id == user_id, SplitBillParticipant.status == 'joined')
         .order_by(SplitBillSession.created_at.desc())
         .limit(limit)
         .all()
@@ -976,7 +976,7 @@ def list_split_bill_sessions_for_user(
         if session.id in seen_session_ids:
             continue
         seen_session_ids.add(session.id)
-        summary = get_split_bill_session_summary(db, session)
+        summary = get_split_bill_session_summary(db, session, ensure_translations=False)
         current = next(
             (row for row in summary["participants"] if row["participant_id"] == participant.id),
             None,
