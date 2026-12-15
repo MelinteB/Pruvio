@@ -13,7 +13,7 @@ const options={
 };
 const defaults={status:'all',origin:'all',view:'active',merchant:'',offset:0,expanded:{}};
 const visits=new Map();
-const date=value=>value?new Intl.DateTimeFormat(getLanguage()==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'short',year:'2-digit'}).format(new Date(value)):'—';
+const date=value=>{const parsed=new Date(value||'');return Number.isNaN(parsed.getTime())?'—':new Intl.DateTimeFormat(getLanguage()==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'short',year:'2-digit'}).format(parsed)};
 const url=params=>'/bill-management?'+new URLSearchParams({layout:'groups',...params});
 
 function Filters({state,change}){
@@ -36,7 +36,7 @@ function Filters({state,change}){
   return <>
     <div className="bm-tools">
       <input type="search" maxLength={180} placeholder={t('Search merchants')} aria-label={t('Search merchants')} value={query} onChange={e=>setQuery(e.target.value)}/>
-      <div className="bm-wide">{fields()}</div>
+      <div className="bm-wide" aria-label={t('Filters')}>{fields()}</div>
       <button className="bm-filter" aria-haspopup="dialog" onClick={()=>dialog.current.showModal()}><SlidersHorizontal size={17}/>{t('Filters')}{active.length?' · '+active.length:''}</button>
       {(active.length>0||query)&&<button aria-label={t('Clear filters')} title={t('Clear filters')} onClick={clear}><X size={18}/></button>}
     </div>
@@ -157,7 +157,7 @@ function Workspace({visit}){
             <span>{Object.entries(g.totals).map(([currency,value])=><strong key={currency}>{money(value,currency)}</strong>)}</span>
             <ChevronDown size={17}/>
           </button></h2>
-          <div id={'group-'+g.key} hidden={!open}>{open&&<Records params={params} group={g} refresh={reload} offset={expanded[g.key]} go={n=>expand({...expanded,[g.key]:n})}/>}</div>
+          <div className="bm-group-content" id={'group-'+g.key} hidden={!open}>{open&&<Records params={params} group={g} refresh={reload} offset={expanded[g.key]} go={n=>expand({...expanded,[g.key]:n})}/>}</div>
         </section>
       })}
       {!groups.length&&<Empty>{t('No bills match these filters.')} <Link to="/upload">{t('Scan to create a bill')}</Link></Empty>}

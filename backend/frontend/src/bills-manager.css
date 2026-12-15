@@ -66,3 +66,17 @@
  .bm-merchant{animation:stack-in var(--view) var(--ease)}
  @keyframes stack-in{from{transform:translateY(-5px);opacity:.45}}
 }
+
+/* Preserve dense rows while keeping keyboard and touch targets usable. */
+#main-content .bill-manager .page-title{margin-bottom:12px}
+#main-content .bm-tools{margin:0 0 4px;gap:6px}
+#main-content .bm-merchant h2 button{min-height:44px}
+#main-content .bm-link{font-variant-numeric:tabular-nums}
+.bm-link>span,.bm-link>strong{min-width:0}
+.bm-link>strong,.bm-merchant h2 strong{overflow-wrap:anywhere}
+.bm-group-content[hidden]{display:none}
+@media(prefers-reduced-motion:no-preference){
+ .bm-merchant{animation:none}
+ .bm-group-content:not([hidden])>.bm-records{animation:bm-expand 200ms cubic-bezier(.22,1,.36,1) both}
+}
+@keyframes bm-expand{from{opacity:.4;transform:translateY(-3px)}to{opacity:1;transform:none}}

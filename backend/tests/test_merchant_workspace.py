@@ -92,3 +92,23 @@ def test_workspace_only_reports_owner_confirmation_after_acknowledgement(library
     assert not payment_confirmation.acknowledge(db,session,2,2)
     assert payment_confirmation.acknowledge(db,session,2,2,reverse=True)
     assert status()=='paid'
+
+
+def test_merchant_labels_select_latest_only(library,monkeypatch):
+    from app.react_app import receipt_labels as labels
+    db=library
+    for i in range(6):
+        db.add(ExternalOCRRequest(case_id=1,document_id=1,reason='test',
+               external_result_json=json.dumps(dict(merchant_name=f'Updated {i}'))))
+    db.commit()
+    parsed=[]
+    original=labels._parse_ocr_metadata
+    def parse(row):
+        parsed.append(row.id)
+        return original(row)
+    monkeypatch.setattr(labels,'_parse_ocr_metadata',parse)
+    result=labels.receipt_labels(db,[1,2,999])
+    assert result[1]=='Updated 5'
+    assert result[2]=='CAFE NORD'
+    assert result[999]=='Receipt #999'
+    assert len(parsed)==2

@@ -38,3 +38,13 @@ it('gives key workspaces different silhouettes',()=>{
  const {container}=render(<>{kinds.map(k=><Mark key={k} kind={k}/>)}</>);
  expect(new Set([...container.querySelectorAll('.form-base')].map(p=>p.getAttribute('d'))).size).toBe(kinds.length);
 });
+
+
+it('distinguishes account settings, voucher and verification motion without decorative stars',()=>{
+ const kinds=['account-profile','account-contact','account-payments','account-membership','voucher','notifications','preferences','companies','account-support','otp','reset'];
+ const {container}=render(<>{kinds.map(k=><Mark key={k} kind={k}/>)}</>);
+ const scenes=[...container.querySelectorAll('.motion-mark')].map(e=>e.dataset.scene);
+ expect(new Set(scenes).size).toBe(kinds.length);
+ expect(scenes.every(Boolean)).toBe(true);
+ expect(container.querySelector('.motion-spark')).toBeNull();
+});
