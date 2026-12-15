@@ -184,7 +184,7 @@ async def upload_campaign_logo(file:UploadFile=File(...),staff:Staff=Depends(mer
             picture.save(buffer,format='PNG',optimize=True)
     except (ValueError,OSError,Image.DecompressionBombError):
         raise HTTPException(422,'This logo cannot be processed') from None
-    key=f'campaigns/{staff.merchant_id}/renders/{uuid4().hex}.png'
+    key=f'campaigns/{staff.merchant_id}/logos/{uuid4().hex}.png'
     register_media(db,staff.merchant_id,key,'logo')
     client,cfg=storage()
     return put(client,cfg,key,buffer.getvalue(),'image/png')

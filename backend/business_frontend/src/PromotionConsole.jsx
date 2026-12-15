@@ -495,7 +495,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
             {number:2,title:t('Photos'),summary:t(gallery.length?'{count} of 5 added':'Optional',{count:gallery.length})},
             {number:3,title:t('AI copy'),summary:t(hasValidCopy?'Ready to review':'Generate and edit')},
             {number:4,title:t('Test and save'),summary:t('Preview before saving')},
-          ].map(step=><button type="button" key={step.number} className={`${studioStep===step.number?'is-current ':''}${studioStep>step.number?'is-done':''}`} disabled={step.number>studioStep||aiBusy||assetBusy} aria-current={studioStep===step.number?'step':undefined} onClick={()=>{setStudioStep(step.number);setError('');}}><span>0{step.number}</span><b>{step.title}</b><small>{step.summary}</small></button>)}
+          ].map(step=><button type="button" key={step.number} className={`${studioStep===step.number?'is-current ':''}${studioStep>step.number?'is-done':''}`} disabled={step.number>studioStep||aiBusy||assetBusy||logoBusy} aria-current={studioStep===step.number?'step':undefined} onClick={()=>{setStudioStep(step.number);setError('');}}><span>0{step.number}</span><b>{step.title}</b><small>{step.summary}</small></button>)}
         </div>
         {aiProgress&&<div className="pruvs-ai-progress" role="status" aria-live="polite">
           <div className="pruvs-ai-progress-copy"><b>{aiProgress.label}</b><span>{aiProgress.percent}%</span></div>

@@ -24,7 +24,7 @@ from business.media_v067 import storage  # noqa: E402
 
 
 MANAGED_KEY = re.compile(
-    r'^campaigns/[^/]+/(?:sources|renders)/[a-f0-9]{32}\.(?:jpg|png|gif|mp4)$'
+    r'^campaigns/[^/]+/(?:sources|renders|logos)/[a-f0-9]{32}\.(?:jpg|png|gif|mp4)$'
 )
 
 
