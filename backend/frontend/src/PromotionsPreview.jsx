@@ -76,6 +76,7 @@ export default function PromotionsPreview(){
   </section>;
   if(state==='loading'||!items.length)return null;
   return <section ref={region} className="home-discovery" aria-label={t('Featured campaigns')}>
+    <header className="home-campaign-heading"><h2>{t('Featured campaigns')}</h2><Link to="/rewards">{t('Explore rewards')}<ArrowUpRight size={16}/></Link></header>
     <CampaignCarousel key={chosen?.key||'featured'} campaigns={items} spotlight freeze={reading||browsing}
       initialCampaignId={chosen?.id} label={t('Merchant loyalty promotions')}
       renderCampaign={p=><Feature campaign={p} onRead={setReading}/>}/>
@@ -84,7 +85,6 @@ export default function PromotionsPreview(){
       <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
       <Link to="/rewards" state={{openMap:true}}><Map size={18}/>{t('Map')}</Link>
       <Link to="/rewards?tab=wallet"><Wallet size={18}/>{t('My wallet')}</Link>
-      <Link to="/rewards"><Compass size={18}/>{t('Explore rewards')}<ArrowUpRight size={14}/></Link>
     </nav>
     {browsing&&<div className="campaign-browser">
       <div className="campaign-search">
@@ -121,16 +121,18 @@ function distance(p,origin){
     Math.cos(origin.latitude*rad)*Math.cos(p.store_latitude*rad)*Math.sin((p.store_longitude-origin.longitude)*rad/2)**2;
   return 12742*Math.asin(Math.sqrt(Math.min(1,a)));
 }
-function Feature({campaign:p,onRead}){
+export function Feature({campaign:p,onRead}){
   const [failed,setFailed]=useState(false);
   const media=campaignMediaAssets(p,p.gallery).filter(a=>/^https:\/\//i.test(a.media_url));
   useEffect(()=>()=>onRead(false),[onRead]);
   const amount=n=>(Number(n)/100).toFixed(2)+' '+p.currency;
   return <article className="home-feature">
+    <div className="home-feature-art">
     {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
       <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t}
-      onMediaError={()=>{if(media.length===1)setFailed(true)}}/>:<Gift className="feature-mark" size={170} aria-hidden="true"/>}
+      onMediaError={()=>{if(media.length===1)setFailed(true)}}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
+    </div>
     <div className="feature-copy">
       <span className="feature-merchant"><MapPin size={15}/>{p.store_name||p.merchant_name}</span>
       <h3>{p.headline}</h3>

@@ -36,7 +36,7 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
     target.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
   }
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||t('there');
-  return <div className="home-overview-layout"><section className="welcome-stage" aria-label={t('Pruvs Home')}>
+  return <div className="home-overview-layout"><section className="welcome-stage home-dashboard-v2" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
         <h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1>
@@ -47,7 +47,7 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
         </div>
         {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
-      <div className="welcome-campaign-slot"><ScanArt/>{children}</div>
+      {children&&<div className="welcome-campaign-slot">{children}</div>}
     </div>
   </section>
   {activity}
