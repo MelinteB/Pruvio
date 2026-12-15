@@ -115,3 +115,37 @@ def test_staging_checkout_migration_is_additive_and_runs_before_business():
     assert "attempt_key VARCHAR(64) NOT NULL UNIQUE" in ddl
     startup = (root / "scripts/apply_staging_business_migrations.py").read_text()
     assert startup.index("    migrate_core_checkout()") < startup.index("    engine, business_role, using_temporary_owner = _database_engine()")
+
+def test_core_staging_logo_schema_checks_and_migration_is_additive():
+    module = _core_checkout_migration_module()
+
+    class Result:
+        def __init__(self, value):
+            self.value = value
+
+        def fetchone(self):
+            return self.value
+
+    class Connection:
+        def __init__(self, column, grant=True):
+            self.column = column
+            self.grant = grant
+
+        def execute(self, query, params=None):
+            if "information_schema.columns" in query:
+                return Result(self.column)
+            if "has_column_privilege" in query:
+                return Result((self.grant,))
+            assert "SELECT logo_data" in query
+            return Result(None)
+
+    assert not module.logo_ready(Connection(None))
+    assert module.logo_ready(Connection(("text", "YES")))
+    module.verify_logo(Connection(("text", "YES")))
+    with pytest.raises(RuntimeError, match="missing"):
+        module.verify_logo(Connection(None))
+    with pytest.raises(RuntimeError, match="incompatible"):
+        module.logo_ready(Connection(("integer", "YES")))
+    with pytest.raises(RuntimeError, match="grants"):
+        module.verify_logo(Connection(("text", "YES"), False))
+    assert "ADD COLUMN IF NOT EXISTS logo_data TEXT" in module.LOGO_DDL.read_text()

@@ -1,4 +1,4 @@
-"""Install the missing additive Core checkout table before combined staging starts.
+"""Install missing additive Core checkout and expense logo schema before combined staging starts.
 
 No production URL is accepted. Never run from an HTTP request or ASGI lifespan.
 An optional temporary staging Core owner credential can be used when the
@@ -15,6 +15,34 @@ APP_ROLE = "pruvs_core_stage"
 HOST = "dpg-dacoe2rm8hqs73binaq0-a"
 TABLE = "public.pruvs_checkout_attempts"
 DDL = Path(__file__).resolve().parents[1] / "migrations" / "c1_checkout_attempts_20261210.sql"
+
+
+LOGO_DDL = Path(__file__).resolve().parents[1] / "migrations" / "c1_expense_logo_7190.sql"
+
+
+def logo_ready(conn):
+    column = conn.execute(
+        "SELECT data_type, is_nullable FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name='pruvs_expense_companies' "
+        "AND column_name='logo_data'"
+    ).fetchone()
+    if column is None:
+        return False
+    if tuple(column) != ("text", "YES"):
+        raise RuntimeError("Core staging expense company logo column has incompatible definition")
+    return True
+
+
+def verify_logo(conn):
+    if not logo_ready(conn):
+        raise RuntimeError("Core staging expense company logo column is missing")
+    conn.execute("SELECT logo_data FROM public.pruvs_expense_companies LIMIT 0")
+    for privilege in ("SELECT", "INSERT", "UPDATE"):
+        if not conn.execute(
+            "SELECT has_column_privilege(current_user, 'public.pruvs_expense_companies', 'logo_data', %s)",
+            (privilege,)
+        ).fetchone()[0]:
+            raise RuntimeError("Core staging expense company logo column is missing application grants")
 
 
 def checked_url(raw, app=False):
@@ -69,9 +97,13 @@ def run():
         app_id = identity(app_conn)
         if app_id[:2] != (DATABASE, APP_ROLE):
             raise RuntimeError("Unexpected Core staging connection identity")
-        if app_conn.execute("SELECT to_regclass(%s) IS NOT NULL", (TABLE,)).fetchone()[0]:
+        checkout_exists = app_conn.execute("SELECT to_regclass(%s) IS NOT NULL", (TABLE,)).fetchone()[0]
+        if checkout_exists:
             verify(app_conn)
             print("Core staging checkout attempts schema already verified.", flush=True)
+        if checkout_exists and logo_ready(app_conn):
+            verify_logo(app_conn)
+            print("Core staging expense company logo schema already verified.", flush=True)
             return
         owner_url = checked_url(owner_raw) if owner_raw else app_url
         if (owner_url.host.lower(), owner_url.port or 5432) != (app_url.host.lower(), app_url.port or 5432):
@@ -86,17 +118,34 @@ def run():
                 conn.execute("SET LOCAL statement_timeout TO '30s'")
                 if not conn.execute("SELECT pg_try_advisory_xact_lock(76114621, 7183)").fetchone()[0]:
                     raise RuntimeError("Another Core staging migration is running")
-                allowed = conn.execute(
-                    "SELECT has_schema_privilege(current_user, 'public', 'CREATE') AND "
-                    "has_table_privilege(current_user, 'public.users', 'REFERENCES')"
-                ).fetchone()[0]
-                if not allowed:
-                    raise RuntimeError("Core staging checkout migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL")
-                conn.execute(DDL.read_text(encoding="utf-8"))
-                if owner_id[1] != APP_ROLE:
-                    conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.pruvs_checkout_attempts TO {}").format(sql.Identifier(APP_ROLE)))
+                if not checkout_exists:
+                    allowed = conn.execute(
+                        "SELECT has_schema_privilege(current_user, 'public', 'CREATE') AND "
+                        "has_table_privilege(current_user, 'public.users', 'REFERENCES')"
+                    ).fetchone()[0]
+                    if not allowed:
+                        raise RuntimeError("Core staging checkout migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL")
+                    conn.execute(DDL.read_text(encoding="utf-8"))
+                    if owner_id[1] != APP_ROLE:
+                        conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.pruvs_checkout_attempts TO {}").format(sql.Identifier(APP_ROLE)))
+                if not logo_ready(conn):
+                    ownership = conn.execute(
+                        "SELECT pg_has_role(current_user, c.relowner, 'USAGE') "
+                        "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                        "WHERE n.nspname='public' AND c.relname='pruvs_expense_companies'"
+                    ).fetchone()
+                    if ownership is None:
+                        raise RuntimeError("Core staging expense company table is missing")
+                    if not ownership[0]:
+                        raise RuntimeError("Core staging expense logo migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL")
+                    try:
+                        conn.execute(LOGO_DDL.read_text(encoding="utf-8"))
+                    except psycopg.errors.InsufficientPrivilege:
+                        raise RuntimeError("Core staging expense logo migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL") from None
         verify(app_conn)
+        verify_logo(app_conn)
     print("Core staging checkout attempts migration applied and verified.", flush=True)
+    print("Core staging expense company logo migration applied and verified.", flush=True)
 
 
 if __name__ == "__main__":
