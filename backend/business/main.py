@@ -719,7 +719,14 @@ def confirm_redemption_code(payload:RedemptionSaleIn,staff:Staff=Depends(merchan
 
 def redemption_json(db,row):
     claim=db.get(ReceiptClaim,row.source_claim_id) if row.source_claim_id else None
+    program=db.get(Program,row.program_id)
+    merchant=db.get(Merchant,row.merchant_id)
+    store=db.get(Store,program.store_id) if program else None
     return {'id':row.id,'reward_id':row.reward_id,'program_id':row.program_id,
+            'merchant_name':merchant.name if merchant else None,
+            'program_title':program.title if program else None,
+            'program_store_name':store.name if store else None,
+            'program_store_address':store.address if store else None,
             'source_receipt_ref':claim.external_receipt_id if claim else None,
             'sale_reference':row.sale_reference,'sale_amount_minor':row.sale_amount_minor,
             'discount_minor':row.discount_minor,'currency':row.currency,
