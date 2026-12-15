@@ -349,6 +349,59 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
     response.delete_cookie(CSRF_COOKIE,path='/')
     return {'ok':True}
 
+@router.get('/bill-management')
+def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all',
+                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db)):
+    """Operational bills only. Authorize and page before calculating allocations."""
+    from sqlalchemy import and_, func
+    from app.models.history_visibility import HistoryVisibility
+    from app.react_app.receipt_labels import receipt_labels
+    if view not in ('active','archived','removed') or status not in ('all','open','settled') or origin not in ('all','mine','received'):
+        raise HTTPException(422,'Invalid bill filter.')
+    uid=identity[0].id
+    S,P,H=SplitBillSession,SplitBillParticipant,HistoryVisibility
+    joined=db.query(P.id).filter(P.session_id==S.id,P.user_id==uid,P.status=='joined').exists()
+    query=(db.query(S,H.note).join(Case,Case.id==S.case_id)
+           .outerjoin(H,and_(H.user_id==uid,H.kind=='bill',H.source_id==S.id))
+           .filter(joined,func.coalesce(H.state,'active')==view))
+    if status=='open':
+        query=query.filter(S.status=='open')
+    elif status=='settled':
+        query=query.filter(S.status.in_(('settled','closed')))
+    if origin=='mine':
+        query=query.filter(S.owner_user_id==uid)
+    elif origin=='received':
+        query=query.filter(or_(S.owner_user_id!=uid,S.owner_user_id.is_(None)))
+    search=merchant.strip().casefold()[:180]
+    if search:
+        case_ids=[row[0] for row in query.with_entities(S.case_id).distinct().all()]
+        matches=[]
+        for start in range(0,len(case_ids),200):
+            labels=receipt_labels(db,case_ids[start:start+200])
+            matches.extend(cid for cid,label in labels.items() if search in label.casefold())
+        if not matches:
+            return {'bills':[],'count':0,'page_size':20}
+        query=query.filter(S.case_id.in_(matches))
+    count=query.count()
+    page=query.order_by(S.created_at.desc().nullslast(),S.id.desc()).offset(offset).limit(20).all()
+    labels=receipt_labels(db,[s.case_id for s,_ in page])
+    rows=[]
+    for session,note in page:
+        details=bills.get_split_bill_session_summary(db,session,ensure_translations=False)
+        own=next((p for p in details['participants'] if p.get('user_id')==uid),{})
+        rows.append({'session_id':session.id,'case_id':session.case_id,'token':session.token,
+                     'source_name':labels[session.case_id], 'created_at':session.created_at,
+                     'status':'settled' if session.status in ('settled','closed') else session.status,
+                     'role':'owner' if session.owner_user_id==uid else 'participant',
+                     'currency':details['currency'],'bill_total':details['bill_total'],
+                     'remaining_total':details['remaining_total'],'my_total':own.get('total',0),
+                     'payment_status':own.get('payment_status','unpaid'),
+                     'joined_participants_count':details['joined_participants_count'],
+                     'expected_participants_count':session.expected_participants_count,
+                     'history_note':note or ''})
+    return {'bills':rows,'count':count,'page_size':20}
+
+
 @router.get('/history')
 def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str=''):
     from app.models.history_visibility import HistoryVisibility

@@ -62,7 +62,7 @@ const libraryVisits=new Map();
 export function History(props){
   const location=useLocation();
   const {user}=useApp();
-  const visit=user.id+':'+location.pathname+':'+location.key;
+  const visit=user.id+':history-v2:'+location.pathname+':'+location.key;
   return <Library key={visit} visit={visit} {...props}/>;
 }
 function Library({home=false,billsOnly=false,children=null,visit}) {
@@ -144,7 +144,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
     if(!loading&&data&&saved.y){window.scrollTo(0,saved.y);saved.y=0}
     if(!loading&&data&&offset&&offset>=data.group_count)setOffset(Math.max(0,offset-30));
   },[data,loading,offset,saved]);
-  const tabs=[['receipts','All'],['open','Open'],['settled','Closed'],['archived','Archived']];
+  const tabs=[['receipts','All'],['archived','Archived']];
   const onTab=(value)=>{setTab(value);setOffset(0);setShowRemoved(false)};
   async function organize(kind,id,state,note){
     setActionError('');
@@ -195,8 +195,8 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   const visible=data?.group_order?data.group_order.map(id=>byId.get(id)).filter(Boolean):
     [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   return <>
-    <Title title={t('Receipt library')} action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan')}</Link>}/>
-    <Segments label="Receipt origin" options={[['all','All'],['mine','My scans'],['received','Shared with me']]} value={origin}
+    <Title title={t('Receipt history')} action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan')}</Link>}/>
+    <p className="muted">{t("Your chronological record of scans and shared receipts. Manage live splits in Bills.")}</p><Segments label="Receipt origin" options={[['all','All'],['mine','My scans'],['received','Shared with me']]} value={origin}
       select={value=>{setOrigin(value);setOffset(0)}}/>
     <div className="library-tools">
       <input type="search" maxLength={180} placeholder={t('Search merchants')} aria-label={t('Search merchants')} value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -231,9 +231,9 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
                       <span className="merchant-main"><strong>{t("Split ·")} {historyDate(b.created_at||b.scan_date||entry.date)}</strong><small>{t(b.role==='owner'?'Created by you':'Shared with you')} · {money(b.my_total,b.currency)}</small></span>
                       <Badge>{t(b.status==='settled'?'Closed':b.status)}</Badge><ArrowUpRight size={17}/>
                     </Link>
-                    {b.status==='open'&&b.token&&<button type="button" className="secondary pruvs-invite-merchant-action" onClick={() => setInviteSplit({ token:b.token, name:entry.merchantName })}><UserRoundPlus size={16}/> {t("Invite people")}</button>}
+                    
                     {b.history_note&&<p className="muted">{b.history_note}</p>}
-                    <div className="pruvs-v7150-record-actions">{controls('bill',b.session_id,b.history_note)}</div>
+                    <Link className="secondary" to="/bills">{t('Manage bills')}</Link>
                   </div>):<p className="muted">{t("No splits for this receipt in this view.")}</p>}
           </ReceiptRow>
         })}
