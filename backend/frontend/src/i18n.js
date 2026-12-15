@@ -1804,3 +1804,27 @@ Object.assign(ro,{
  'Receipt preview':'Previzualizare bon','Loyalty program':'Program de fidelitate'
 });
 Object.assign(ro,{'member ·':'membru ·','bill':'notă','needs review':'necesită verificare','Shared with you':'Partajat cu tine'});
+Object.assign(ro,{
+ 'Companies & logos':'Companii și sigle','Company logo':'Sigla companiei','Upload logo':'Încarcă sigla',
+ 'Replace logo':'Înlocuiește sigla','Remove logo':'Elimină sigla',
+ 'Changes apply to new reports only.':'Modificările se aplică doar deconturilor noi.',
+ 'Optional · PNG, JPEG or WebP · 2 MB max':'Opțional · PNG, JPEG sau WebP · maximum 2 MB',
+ 'Choose a valid, non-animated PNG, JPEG or WebP logo up to 2 MB and 12 megapixels.':'Alege o siglă PNG, JPEG sau WebP fără animație, de maximum 2 MB și 12 megapixeli.',
+ 'Delete this company and its trip profiles? Saved reports will stay available.':'Ștergi compania și modelele ei de deplasare? Deconturile salvate rămân disponibile.',
+ 'Enter the company name.':'Introdu numele companiei.',
+ 'Changing the dates clears your selected expenses and edits. Continue?':'Schimbarea perioadei va șterge selecțiile și modificările cheltuielilor. Continui?',
+ 'Replace existing selections for matching receipts?':'Înlocuiești selecțiile existente pentru bonurile corespunzătoare?',
+ 'Enter a positive claim within the available amount.':'Introdu o sumă pozitivă care nu depășește valoarea disponibilă.',
+ 'VAT cannot exceed the claim. Use up to two decimals.':'TVA nu poate depăși suma decontată. Folosește cel mult două zecimale.',
+ 'Choose an expense date.':'Alege data cheltuielii.','Check the advance amount.':'Verifică valoarea avansului.',
+ 'Advance currency must match an employee-paid expense currency.':'Moneda avansului trebuie să corespundă unei cheltuieli plătite de angajat.',
+ 'Return date must follow departure date.':'Data întoarcerii nu poate fi anterioară plecării.',
+ '3. Review and generate':'3. Verifică și generează','Company paid':'Plătit de companie','VAT included':'TVA inclus',
+ 'Return to company':'De restituit companiei','Enter a report title.':'Introdu titlul decontului.',
+ 'Complete the required trip fields.':'Completează câmpurile obligatorii ale deplasării.',
+ 'Select at least one expense.':'Selectează cel puțin o cheltuială.',
+ 'Spend credits for this report':'Folosește credite pentru acest decont',
+ 'Monthly allowance used. View plans and credits.':'Ai epuizat limita lunară. Vezi abonamentele și creditele.',
+ 'Limit reached. Create a separate report for additional expenses.':'Ai atins limita. Creează un decont separat pentru restul cheltuielilor.'
+});
+Object.assign(ro,{'Open Pruvs Core':'Deschide Pruvs Core','Reference amount':'Sumă de referință','Reference rate':'Curs de referință','Rate source':'Sursa cursului','Rate date':'Data cursului','Report ID':'ID decont'});

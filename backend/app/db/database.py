@@ -41,6 +41,11 @@ def ensure_compatibility_schema() -> None:
     table_names = set(inspector.get_table_names())
     migrations: list[str] = []
 
+    if "pruvs_expense_companies" in table_names:
+        fields = inspector.get_columns("pruvs_expense_companies")
+        if not any(field["name"] == "logo_data" for field in fields):
+            migrations.append("ALTER TABLE pruvs_expense_companies ADD COLUMN logo_data TEXT")
+
     if "users" in table_names:
         cols = {c["name"] for c in inspector.get_columns("users")}
         wanted = {

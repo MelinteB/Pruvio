@@ -1,4 +1,4 @@
-"""Install the two additive Core 7.1.83 migrations as the existing users table owner."""
+"""Install additive Core migrations as the existing users table owner."""
 import argparse
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ def migrate(connection, expected_database):
         connection.execute("SET LOCAL search_path TO public, pg_catalog")
         connection.execute("SET LOCAL lock_timeout TO '5s'")
         connection.execute("SET LOCAL statement_timeout TO '30s'")
-        for filename in FILES:
+        for filename in (*FILES, "c1_expense_logo_7190.sql"):
             connection.execute((MIGRATIONS / filename).read_text(encoding="utf-8"))
         connection.execute("SELECT id, user_id, provider, subject, display_name, connected_at, last_used_at FROM pruvs_social_accounts LIMIT 0")
         connection.execute("SELECT user_id, attempt_key, request_json, mode, session_id, created_at FROM pruvs_checkout_attempts LIMIT 0")
@@ -35,7 +35,7 @@ if __name__ == "__main__":
     url = url.replace("postgresql+psycopg://", "postgresql://", 1)
     with psycopg.connect(url, autocommit=True) as conn:
         migrate(conn, args.expected_database)
-    print("Both Core migrations committed.")
+    print("Core migrations committed.")
     if args.expected_database == "pruvio" and os.getenv("APP_ENV", "").strip().lower() == "production":
         from apply_business_0643_production import run
         run()

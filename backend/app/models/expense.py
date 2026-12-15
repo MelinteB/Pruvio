@@ -9,6 +9,7 @@ class ExpenseCompany(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
     name = Column(String(180), nullable=False)
+    logo_data = Column(Text, nullable=True)
     tax_id = Column(String(80), nullable=False, default='')
     registration_number = Column(String(80), nullable=False, default='')
     vat_number = Column(String(80), nullable=False, default='')

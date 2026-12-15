@@ -15,6 +15,7 @@ from app.models.history_visibility import HistoryVisibility
 from app.models.split_bill_participant import SplitBillParticipant
 from app.models.split_bill_session import SplitBillSession
 from app.react_app.auth import current
+from app.react_app.expense_logo import normalize_logo
 from app.react_app.bill_service import get_split_bill_session_summary
 from app.services.standalone_app_service import get_receipt_view
 
@@ -55,7 +56,7 @@ def amount(value, *, positive=True):
 
 
 def format_company(row):
-    return {'id': row.id, **{field: getattr(row, field) for field in COMPANY}}
+    return {'id': row.id, 'logo_data': row.logo_data, **{field: getattr(row, field) for field in COMPANY}}
 
 
 @router.get('/companies')
@@ -66,7 +67,11 @@ def companies(identity=Depends(current), db=Depends(get_db)):
 def company_input(body):
     if not isinstance(body, dict):
         raise ValueError('Invalid company details.')
-    return {key: clean(body.get(key, ''), LENGTHS[key], required=key == 'name') for key in COMPANY}
+    fields = {key: clean(body.get(key, ''), LENGTHS[key], required=key == 'name') for key in COMPANY}
+    # Older clients omit the field. Only explicit removal clears an existing logo.
+    if 'logo_data' in body:
+        fields['logo_data'] = normalize_logo(body['logo_data'])
+    return fields
 
 
 @router.post('/companies')
@@ -298,6 +303,7 @@ def details_input(body):
                 raise ValueError('Use a valid date in YYYY-MM-DD format.') from None
     if result['departure_date'] and result['return_date'] and result['return_date'] < result['departure_date']:
         raise ValueError('Return date must follow departure date.')
+    result['advance_currency'] = result['advance_currency'].upper()
     advance = amount(result['advance_amount'] or '0', positive=False)
     if advance and not re.fullmatch('[A-Z]{3}', result['advance_currency']):
         raise ValueError('Select the currency for the company advance.')
@@ -308,6 +314,8 @@ def details_input(body):
 @router.post('/reports')
 def create_report(request: Request, body: dict, identity=Depends(current), db=Depends(get_db)):
     uid = identity[0].id
+    if type(body.get('company_id')) is not int:
+        raise ValueError('Choose a company profile from your account.')
     profile = db.query(ExpenseCompany).filter_by(id=body.get('company_id'), user_id=uid).first()
     if not profile:
         raise ValueError('Choose a company profile from your account.')
@@ -330,6 +338,8 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
         if not isinstance(item, dict) or type(item.get('source_id')) is not int:
             raise ValueError('Invalid expense source.')
         kind, source_id = item.get('kind'), item['source_id']
+        if kind not in ('receipt', 'bill'):
+            raise ValueError('Unknown expense source.')
         if (kind, source_id) in unique:
             raise ValueError('The same bill was selected more than once.')
         unique.add((kind, source_id))
@@ -338,7 +348,7 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
             raise ValueError('Choose the full receipt or one personal split share for each receipt, not both.')
         cases.add(current['case_id'])
         category = item.get('category')
-        if category not in CATEGORIES:
+        if not isinstance(category, str) or category not in CATEGORIES:
             raise ValueError('Select a category for every expense.')
         claimed = amount(item.get('claimed_amount'))
         if claimed > Decimal(current['available_amount']):
@@ -426,7 +436,7 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
 @router.get('/reports')
 def reports(identity=Depends(current), db=Depends(get_db)):
     return [{'id': r.id, 'title': r.title, 'created_at': r.created_at.isoformat()}
-            for r in db.query(ExpenseReport).filter_by(user_id=identity[0].id)
+            for r in db.query(ExpenseReport.id, ExpenseReport.title, ExpenseReport.created_at).filter_by(user_id=identity[0].id)
             .order_by(ExpenseReport.created_at.desc(), ExpenseReport.id.desc()).limit(100).all()]
 
 
