@@ -1,3 +1,4 @@
+import {ScreenMark, Placeholder} from "./Motion";
 import { t } from "./i18n";
 import React, { createContext, useContext, useState, useEffect, useId } from 'react';
 import { LoaderCircle, AlertCircle, CheckCircle2, X } from 'lucide-react';
@@ -41,7 +42,7 @@ function userFriendlyError(value){
     return t("We couldn't connect to Pruvs right now. Check your internet connection and try again.");
   if(/^(request|operation) failed(?:\\s*\\(\\d{3}\\))?$|^api failed$/.test(lower))
     return t("We couldn't complete this request right now. Try again in a moment. If it continues, contact support.");
-  if(/internal server error|\\bhttp 5\\d\\d\\b/.test(lower))
+  if(/unexpected token.*json|not valid json|traceback (most recent call last)|sqlalchemy\.|service unavailable|internal server error|\\bhttp 5\\d\\d\\b/.test(lower))
     return t("Something went wrong on our side. Please try again in a moment. If it continues, contact support.");
   return text;
 }
@@ -58,7 +59,7 @@ export function Message({
   </div>;
 }
 export function Spinner() {
-  return <div className="loading"><LoaderCircle className="spin" /> {t("Loading…")}</div>;
+  return <div className="loading" role="status"><Placeholder/> {t("Loading…")}</div>;
 }
 export function Field({
   label,
@@ -83,12 +84,12 @@ export function Badge({
   return <span className={'badge ' + (children === 'open' ? 'blue' : children === 'settled' || children === 'active' ? 'green' : '')}>{children}</span>;
 }
 export function Title({
-  eyebrow,
+  kind, eyebrow,
   title,
   children,
   action
 }) {
-  return <div className="page-title"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{children && <p>{children}</p>}</div>{action}</div>;
+  return <div className="page-title"><div><div className="eyebrow">{eyebrow}</div><div className="motion-heading"><ScreenMark kind={kind}/><h1>{title}</h1></div>{children && <p>{children}</p>}</div>{action}</div>;
 }
 export function Panel({
   title,
@@ -104,7 +105,7 @@ export function Action({
   ...props
 }) {
   const [busy, setBusy] = useState(false);
-  return <button {...props} disabled={props.disabled || busy} className={className} onClick={async e => {
+  return <button {...props} aria-busy={busy} disabled={props.disabled || busy} className={className} onClick={async e => {
     if (busy) return;
     setBusy(true);
     try {
@@ -117,5 +118,5 @@ export function Action({
 export function Empty({
   children
 }) {
-  return <div className="empty">{children}</div>;
+  return <div className="empty"><ScreenMark/>{children}</div>;
 }

@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import { t } from "./i18n";
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -172,7 +173,7 @@ export default function Auth({
   if(linkMode)return <div className="auth-layout">
     <div className="auth-story"><span className="eyebrow">{t("STAY IN CONTROL")}</span><h1>{t("One account. More ways to sign in.")}</h1><p>{t("Keep your existing receipts, shared bills, projects and rewards. Verify your Pruvs email before connecting another sign-in method.")}</p></div>
     <section className="panel auth-card">
-      <div className="eyebrow">{t("WELCOME TO PRUVS")}</div><h1>{t("Connect to your existing account")}</h1>
+      <Mark kind={challenge?"otp":mode}/><h1>{t("Connect to your existing account")}</h1>
       <p className="muted">{t("Confirm the email on your existing Pruvs account to connect")} {({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok',apple:'Apple',instagram:'Instagram'})[socialPending?.provider]||t('your sign-in provider')}.</p>
       {error&&<Message error={error}/>}
       {socialNotice&&<Message error={socialNotice}/>}
@@ -187,7 +188,7 @@ export default function Auth({
       <div className="auth-links"><Link to={'/login?next='+encodeURIComponent(safeNext(returnTo))}>{t("Use your existing sign-in method")}</Link>{socialPending&&!socialPending.existing_only&&<Link to={'/register?social=pending&next='+encodeURIComponent(safeNext(returnTo))}>{t("Create account instead")}</Link>}</div>
     </section></div>;
   return <div className="auth-layout"><div className="auth-story"><span className="eyebrow">{t("LESS MATH. MORE MOMENTS.")}</span><h1>{t("Good company.")} <br /> {t("Fair shares.")}</h1><p>{t("From the first scan to the last payment, keep every shared bill clear.")}</p><div className="story-card"><ScanLine /><div><strong>{t("Scan once")}</strong><p>{t("Keep the original receipt and review every item.")}</p></div></div><div className="story-card"><Users /><div><strong>{t("Split together")}</strong><p>{t("Everyone picks their items. Totals stay in sync.")}</p></div></div><div className="story-card"><ShieldCheck /><div><strong>{t("Stay in control")}</strong><p>{t("Your account, your history, your notification choices.")}</p></div></div></div>
- <section className="panel auth-card"><div className="eyebrow">{t("WELCOME TO PRUVS")}</div><h1>{mode === 'register' ? t("Create your account") : mode === 'reset' ? t("Reset your password") : t("Welcome back")}</h1><p className="muted">{challenge ? t("Enter the code sent to your email.") : mode === 'login' ? t("Your receipts and shared moments, in one place.") : t("Use an email address you can verify.")}</p>
+ <section className="panel auth-card"><Mark kind={challenge?"otp":mode}/><h1>{mode === 'register' ? t("Create your account") : mode === 'reset' ? t("Reset your password") : t("Welcome back")}</h1><p className="muted">{challenge ? t("Enter the code sent to your email.") : mode === 'login' ? null : t("Use an email address you can verify.")}</p>
  {error && <Message error={error} />}
  {socialNotice && <Message error={socialNotice}/>}
  {params.get('social_error') && <Message error={params.get('social_error')==='existing_account'?'An account already exists. Sign in using your existing method, then connect the provider in Account.':`${({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok'})[params.get('provider')]||'Social'} sign-in did not complete. Please try again or use another sign-in method.`}/>}

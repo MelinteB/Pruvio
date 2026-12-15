@@ -1,0 +1,56 @@
+.company-mark,.logo-editor,.company-line,.expense-review header,.expense-review dl>div{display:flex;align-items:center;gap:12px;min-width:0}
+.company-mark{flex:1;overflow-wrap:anywhere}
+.company-mark small,.logo-editor small{display:block;color:var(--dim);margin:4px 0}
+.company-mark img,.report-logo,.logo-sample img{object-fit:contain;object-position:left center;max-width:100%}
+.company-mark img{width:72px;height:40px}
+.company-line,.logo-editor,.expense-review header{flex-wrap:wrap;justify-content:space-between}
+.company-line{padding:14px 0;border-bottom:1px solid var(--line)}
+.company-line .company-mark{flex-basis:210px}
+.logo-editor{border:1px dashed #adbee1;background:var(--paper);border-radius:16px;padding:14px;justify-content:flex-start}
+.logo-editor>div:last-child{flex:1 1 176px}
+.logo-sample{display:grid;place-items:center;background:white;width:114px;height:70px;color:var(--action);border-radius:12px}
+.logo-sample img{max-height:70px;object-position:center}
+.expense-companies input[hidden]{display:none!important}
+.expense-companies button,.expense-review button{min-height:44px}
+.expense-print>.report-logo{display:block;width:178px;height:68px;margin-bottom:12px}
+.expense-review{background:var(--paper);padding:16px;border:1px solid var(--line);border-radius:var(--curve);margin:12px 0}
+.expense-review dl{margin:12px 0 0;padding:14px;background:white;border-radius:14px}
+.expense-review dl>div{justify-content:space-between;flex-wrap:wrap;margin:5px 0;font-size:.9rem;gap:4px}
+.expense-review dd{font-weight:700;margin:0;overflow-wrap:anywhere}
+.expense-review dl>div:last-child{border-top:1px solid var(--line);padding-top:10px;font-size:1rem;color:var(--positive)}
+.expense-review .return-balance{color:var(--warning)!important}
+.expense-review .company-mark{flex-basis:170px}
+.expense-warning{color:var(--warning);background:#fff5da;padding:12px;border-radius:12px}
+#main-content .expense-branch:has(input:checked){border-color:var(--action)}
+#main-content .expense-branch :is(h3,small,strong){overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){.expense-fields,.expense-review dl,.logo-sample img{animation:reveal-section var(--view) var(--ease)}}
+@media print{.expense-print>.report-logo{width:46mm;height:16mm;break-after:avoid}}
+.expense-print .report-brand{display:flex;justify-content:flex-end;align-items:center;margin:20px 0 0 auto;padding-top:10px;border-top:1px solid var(--line);break-inside:avoid;text-decoration:none;color:var(--ink);font-weight:500;gap:8px}
+.report-brand span{font-size:12px;line-height:1.5;text-align:right}
+.report-brand img{display:block;width:104px;height:auto;margin-left:auto}
+#main-content .report-brand svg{width:104px;height:104px;flex:none;background:white;animation:none}
+@media print{#main-content .report-brand svg{width:25mm;height:25mm}.report-brand img{width:26mm}.report-brand span{font-size:8pt}}
+@media print{
+ html:has(.expense-print),body:has(.expense-print),body:has(.expense-print) #root,
+ .app.core-experience:has(.expense-print),.app.core-experience #main-content:has(.expense-print){
+   display:block!important;min-height:0!important;height:auto!important;padding:0!important;margin:0!important;background:white!important;overflow:visible!important
+ }
+ .app.core-experience:has(.expense-print)>:not(main),#main-content:has(.expense-print)>:not(.expense-print),
+ #main-content .expense-print .no-print{display:none!important}
+ #main-content .expense-print *{animation:none!important;transition:none!important}
+ #main-content .expense-print .panel{border:0;box-shadow:none;padding:5pt 0;margin:0 0 3pt;break-inside:auto}
+ #main-content .expense-print .two-column{display:grid;grid-template-columns:1fr 1fr;gap:12pt}
+ #main-content .expense-print .page-title{margin:0 0 4pt;min-height:0;display:block}
+ #main-content .expense-print h1{font-size:16pt;margin:0}
+ #main-content .expense-print h2{font-size:11pt;margin:0 0 3pt;break-after:avoid}
+ #main-content .expense-print :is(p,small,strong,span){font-size:8pt;line-height:1.35;margin:1pt 0}
+ #main-content .expense-print .table-scroll{display:block!important;overflow:visible!important;margin:0}
+ #main-content .expense-print table{display:table!important;width:100%;min-width:0!important;table-layout:fixed}
+ #main-content .expense-print :is(th,td){font-size:7.5pt;line-height:1.3;padding:3pt;white-space:normal;overflow-wrap:anywhere}
+ #main-content .expense-print .signatures{display:flex;justify-content:space-between;margin:9pt 0;break-inside:avoid}
+ #main-content .expense-print .report-brand{margin-top:5pt;padding-top:2pt}
+ #main-content .expense-print .report-logo{margin-bottom:3pt}
+}
+@media print{
+ body:has(#main-content .expense-print) #root .app.core-experience nav.mobile-nav.core-mobile-nav.core-v7161-nav{display:none!important;visibility:hidden!important}
+}

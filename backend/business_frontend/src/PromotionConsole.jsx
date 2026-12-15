@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {useBusinessLanguage} from './i18n.jsx';
 import {Megaphone, Ticket, CheckCircle2, Sparkles, ImagePlus, Film, WandSparkles} from 'lucide-react';
 import InlineError from './InlineError.jsx';
+import {canGenerateGalleryPicture,importGalleryPhotos} from './campaignGalleryFlow.js';
 import './promotion-console.css';
 import './promo-v06.css';
 import {QRCodeSVG} from 'qrcode.react';
@@ -154,6 +155,23 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       setNotice(result.source_image_used?'AI copy uses your uploaded picture as its subject. Review and edit before generating artwork.':'AI copy generated. Review and edit before saving; publishing remains manual.');
     }catch(e){setError(e.message)}finally{setAiBusy(false);finishAIProgress()}
   }
+  async function generateGalleryPicture(){
+    if(!canGenerateGalleryPicture({count:gallery.length,programId,draftPreview,headline,busy:busy||assetBusy||aiBusy||websiteBusy,artworkReady:aiReadiness?.artwork_ready}))return;
+    setAssetBusy(true);beginAIProgress(t('Creating campaign artwork…'));setError('');setNotice('');
+    try{
+      const generated=await call('/v1/merchant/promotions/ai-artwork',token,{
+        program_id:programId,headline:headline.trim(),visual_brief:draftPreview.visual_brief
+      });
+      if(!generated.media_key||!generated.media_url||generated.media_type!=='image/jpeg')
+        throw new Error('AI did not return a saved campaign picture.');
+      const items=[...gallery,generated];
+      setGallery(items);setMediaUrl(items[0].media_url);setMediaType('image/jpeg');
+      setArtworkKey('');setRenderedKey('');setImageOrigin('upload');setRenderedSignature('');
+      setLocalMediaPreview('');setUploadPending(false);setMediaPreviewError(false);
+      setNotice(t('AI picture added · {count} of 5. Review your gallery before saving.',{count:items.length}));
+    }catch(e){setError(e.message||'AI image generation failed.')}
+    finally{setAssetBusy(false);finishAIProgress()}
+  }
   async function generateAIArtwork(){
     if(imageOrigin==='upload'){
       setError('Your uploaded picture is the campaign foundation. Use Generate branded artwork to keep that picture.');return;
@@ -231,6 +249,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     setSelectedWebsiteImages([...selectedWebsiteImages,url]);
   }
   async function importWebsiteImage(candidate){
+    if(!candidate)return;
     setWebsiteBusy(true);setError('');
     try{const asset=await call('/v1/merchant/promotions/media/import-website-image',token,{website_url:websiteUrl,image_url:candidate.url});
       if(creativeFormat==='gallery'){if(gallery.length>=5)throw Error('Maximum five campaign pictures.');applyGallery([...gallery,asset]);}
@@ -246,10 +265,14 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     if(selected.length>capacity){setError(`Select no more than ${capacity} additional photo${capacity===1?'':'s'}; campaign galleries allow five.`);return;}
     setWebsiteBusy(true);setError('');
     try{
-      const result=await call('/v1/merchant/promotions/media/import-website-images',token,{website_url:websiteUrl,image_urls:selected.map(x=>x.url)});
-      applyGallery([...gallery,...(result.assets||[])]);
-      setSelectedWebsiteImages([]);
-      setNotice(`${result.imported_count||0} website photos imported together. You can still reorder or remove them.`);
+      let items=[...gallery];
+      const result=await importGalleryPhotos(selected,candidate=>call('/v1/merchant/promotions/media/import-website-image',token,{website_url:websiteUrl,image_url:candidate.url}),(asset,candidate)=>{
+        items=[...items,asset];applyGallery(items);
+        setSelectedWebsiteImages(previous=>previous.filter(url=>url!==candidate.url));
+        setWebsiteCandidates(previous=>previous.filter(photo=>photo.url!==candidate.url));
+      });
+      if(result.imported.length)setNotice(t('{count} website photos imported. Review or reorder them before saving.',{count:result.imported.length}));
+      if(result.failed.length)setError(t('Some website photos could not be imported. Try another photo or upload a JPEG, PNG or WebP from your device. Your successful imports and campaign text are kept.'));
     }catch(e){setError(e.message||'Selected website photos could not be imported.');}
     finally{setWebsiteBusy(false)}
   }
@@ -475,7 +498,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
           <label>{t('Campaign goal')}<input value={goal} minLength={8} maxLength={300} onChange={e=>setGoal(e.target.value)}/></label>
           <label>{t('Target audience')}<input value={audience} maxLength={140} onChange={e=>setAudience(e.target.value)}/></label>
           <label>{t('Brand tone')}<select value={tone} onChange={e=>setTone(e.target.value)}><option value="friendly">{t('Friendly')}</option><option value="premium">{t('Premium')}</option><option value="playful">{t('Playful')}</option><option value="professional">{t('Professional')}</option></select></label>
-          <label>{t('Creative format')}<select value={creativeFormat} onChange={e=>{if(e.target.value!==creativeFormat){if((e.target.value==='gallery')!==(creativeFormat==='gallery')){if((gallery.length||mediaUrl)&&!window.confirm(t('Changing gallery mode removes the selected artwork. Continue?')))return;resetMedia();}setCreativeFormat(e.target.value);}}}><option value="gallery">{t('Multi-picture gallery')}</option><option value="png">{t('Branded image')}</option><option value="gif">{t('Animated GIF (3 seconds)')}</option><option value="mp4">{t('Short video MP4 (3 seconds)')}</option></select></label>
+          <label>{t('Creative format')}<select value={creativeFormat} onChange={e=>{if(e.target.value!==creativeFormat){if((e.target.value==='gallery')!==(creativeFormat==='gallery')){if((gallery.length||mediaUrl)&&!window.confirm(t('Changing gallery mode removes the selected artwork. Continue?')))return;resetMedia();}setSelectedWebsiteImages([]);setCreativeFormat(e.target.value);}}}><option value="gallery">{t('Multi-picture gallery')}</option><option value="png">{t('Branded image')}</option><option value="gif">{t('Animated GIF (3 seconds)')}</option><option value="mp4">{t('Short video MP4 (3 seconds)')}</option></select></label>
           <label>{t('Watermark text')}<input value={watermark} maxLength={70} onChange={e=>setWatermark(e.target.value)}/></label>
         </div>
         {currentProgram&&<div className="pruvs-ai-criteria"><strong>{t('Program conditions (locked)')}</strong><small>{programDisplayName(currentProgram)} · {t('Minimum {minimum} RON · {count} verified purchases → {reward} RON reward',{minimum:(currentProgram.min_purchase_minor/100).toFixed(2),count:currentProgram.stamps_required,reward:(currentProgram.reward_minor/100).toFixed(2)})}</small></div>}
@@ -493,21 +516,21 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
           </form>
           {websiteCandidates.length>0&&<>
             {creativeFormat!=='gallery'&&<p className="helper">{t('To select and import multiple photos, choose Multi-picture gallery above.')}</p>}
-            {creativeFormat==='gallery'&&<div className="pruvs-website-import-actions">
-              <small>{t('{selected} selected · {remaining} gallery spaces left',{selected:selectedWebsiteImages.length,remaining:Math.max(0,5-gallery.length)})}</small>
-              <button type="button" className="btn primary" disabled={websiteBusy||assetBusy||!selectedWebsiteImages.length||selectedWebsiteImages.length>5-gallery.length} onClick={importSelectedWebsiteImages}>
-                {websiteBusy?t('Adding photos…'):t('Add all selected photos ({count})',{count:selectedWebsiteImages.length})}
-              </button>
-            </div>}
             <div className="pruvs-ai-grid" aria-label={t('Restaurant website photo options')}>
               {websiteCandidates.map((candidate,index)=><article className="panel" key={candidate.url}>
                 <img src={candidate.url} alt={t('Website photo option')+' '+(index+1)} style={{width:'100%',maxHeight:140,objectFit:'cover'}} loading="lazy"/>
                 <small>{candidate.host}</small>
-                {creativeFormat==='gallery'?<label className="pruvs-website-image-choice">
-                  <input type="checkbox" checked={selectedWebsiteImages.includes(candidate.url)} disabled={websiteBusy||assetBusy||(!selectedWebsiteImages.includes(candidate.url)&&gallery.length+selectedWebsiteImages.length>=5)} onChange={()=>toggleWebsiteImage(candidate.url)}/>
+                <label className="pruvs-website-image-choice">
+                  <input type={creativeFormat==='gallery'?'checkbox':'radio'} name={creativeFormat==='gallery'?undefined:'website-photo'} checked={selectedWebsiteImages.includes(candidate.url)} disabled={websiteBusy||assetBusy||(creativeFormat==='gallery'&&!selectedWebsiteImages.includes(candidate.url)&&gallery.length+selectedWebsiteImages.length>=5)} onChange={()=>creativeFormat==='gallery'?toggleWebsiteImage(candidate.url):setSelectedWebsiteImages([candidate.url])}/>
                   {t('Select photo')}
-                </label>:<button type="button" className="btn outline" disabled={websiteBusy||assetBusy} onClick={()=>importWebsiteImage(candidate)}>{t('Import photo')}</button>}
+                </label>
               </article>)}
+            </div>
+            <div className="pruvs-website-import-actions">
+              <small aria-live="polite">{creativeFormat==='gallery'?t('{selected} selected · {remaining} gallery spaces left',{selected:selectedWebsiteImages.length,remaining:Math.max(0,5-gallery.length)}):t('{count} photo selected',{count:Math.min(1,selectedWebsiteImages.length)})}</small>
+              <button type="button" className="btn primary" disabled={websiteBusy||assetBusy||aiBusy||!selectedWebsiteImages.length||(creativeFormat==='gallery'&&selectedWebsiteImages.length>5-gallery.length)} onClick={()=>creativeFormat==='gallery'?importSelectedWebsiteImages():importWebsiteImage(websiteCandidates.find(candidate=>candidate.url===selectedWebsiteImages[0]))}>
+                {t(websiteBusy?'Adding photos…':creativeFormat==='gallery'?'Import selected photos ({count})':'Import selected photo',{count:selectedWebsiteImages.length})}
+              </button>
             </div>
           </>}
                      {imageOrigin==='upload'&&<small role="status">{t(creativeFormat==='gallery'?'The first picture is the cover. AI uses all selected pictures.':'The uploaded picture is the main visual for this campaign.')}</small>}
@@ -550,11 +573,11 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         <div className="pruvs-ai-actions"><button type="button" className="btn primary" disabled={!programId||uploadPending||mediaPreviewError||aiBusy||assetBusy||busy||aiReadiness?.copy_ready===false} onClick={generateDraft}><WandSparkles size={17}/>{t(aiBusy?'Creating AI draft…':'Generate AI copy')}</button></div>
         </>}
         {studioStep===4&&<>
-        <div className="pruvs-ai-actions">{imageOrigin==='upload'?<p className="pruvs-ai-photo-note" role="status">{t('Your uploaded picture will be used in the campaign creative.')}</p>:<button type="button" className="btn primary" disabled={creativeFormat==='gallery'||!programId||!draftPreview||!headline.trim()||assetBusy||aiBusy||busy||aiReadiness?.artwork_ready===false} onClick={generateAIArtwork}><Sparkles size={17}/>{t(assetBusy?'Creating artwork…':creativeFormat==='png'?'Generate AI image (no photo)':'Generate AI source + {format}',{format:creativeFormat.toUpperCase()})}</button>}
+        {creativeFormat==='gallery'?<div className="pruvs-ai-actions"><button type="button" className="btn primary" disabled={!canGenerateGalleryPicture({count:gallery.length,programId,draftPreview,headline,busy:busy||assetBusy||aiBusy||websiteBusy,artworkReady:aiReadiness?.artwork_ready})} onClick={generateGalleryPicture}><Sparkles size={17}/>{t(assetBusy?'Creating artwork…':'Generate AI gallery picture · {count} of 5',{count:gallery.length})}</button><button type="button" className="btn outline" disabled={assetBusy||aiBusy||websiteBusy} onClick={()=>{setStudioStep(2);setError('');}}><ImagePlus size={17}/>{t('Add or manage photos')}</button><p className="helper">{t(gallery.length>=5?'Gallery is full. Remove a picture to add another.':!draftPreview?'Generate AI copy in step 3 before creating artwork.':aiReadiness?.artwork_ready===false?'AI artwork is unavailable. Upload photos or save the campaign without pictures.':'Generate one AI picture at a time, or use your own photos. You can also save without pictures.')}</p></div>:<div className="pruvs-ai-actions">{imageOrigin==='upload'?<p className="pruvs-ai-photo-note" role="status">{t('Your uploaded picture will be used in the campaign creative.')}</p>:<button type="button" className="btn primary" disabled={creativeFormat==='gallery'||!programId||!draftPreview||!headline.trim()||assetBusy||aiBusy||busy||aiReadiness?.artwork_ready===false} onClick={generateAIArtwork}><Sparkles size={17}/>{t(assetBusy?'Creating artwork…':creativeFormat==='png'?'Generate AI image (no photo)':'Generate AI source + {format}',{format:creativeFormat.toUpperCase()})}</button>}
           <button type="button" className="btn outline" disabled={creativeFormat==='gallery'||!artworkKey||assetBusy||!headline.trim()} onClick={renderArtwork}><Film size={17}/>{assetBusy?t('Processing artwork…'):t('Generate {format} artwork',{format:creativeFormat.toUpperCase()})}</button>
-        </div>
+        </div>}
         {draftPreview&&<div className="pruvs-ai-preview"><strong>{t('AI copy preview')}</strong><p><b>{draftPreview.cta}</b> · {draftPreview.visual_brief}</p>{draftPreview.motion_storyboard&&<small>{t('Suggested motion: {motion}',{motion:draftPreview.motion_storyboard})}</small>}</div>}
-        <p className="helper">{t(creativeFormat==='png'?'The selected output is a still image. Choose GIF or MP4 to create a short moving campaign.':'AI creates the source picture; Pruvs then turns it into the selected three-second {format} with subtle motion.',{format:creativeFormat.toUpperCase()})}</p>
+        <p className="helper">{t(creativeFormat==='gallery'?'Gallery photos appear in the customer carousel. Add up to five pictures.':creativeFormat==='png'?'The selected output is a still image. Choose GIF or MP4 to create a short moving campaign.':'AI creates the source picture; Pruvs then turns it into the selected three-second {format} with subtle motion.',{format:creativeFormat.toUpperCase()})}</p>
         {mediaNeedsRendering&&<p className="helper" role="status">{t('Saving this promotion will generate the {format} creative automatically.',{format:creativeFormat.toUpperCase()})}</p>}
         {mediaUrl&&!artworkKey&&mediaType!==targetMediaType&&<p className="helper">{t("To change this saved campaign's format, upload its original picture again.")}</p>}
         <p className="helper">{t('Review and approve the message and selected format before publishing.')}</p>

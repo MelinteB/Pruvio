@@ -1,3 +1,6 @@
+import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
+import {SlidersHorizontal} from 'lucide-react';
+import {Mark} from './Motion';
 import {ScanArt} from './Pocket';
 import { t,getLanguage } from "./i18n";
 import React, { useState, useRef, useEffect } from 'react';
@@ -9,7 +12,7 @@ import CropEditor, {cropToImagePixels} from './CropEditor';
 import { ReceiptPaper } from './ReceiptPaper';
 import { HomeWelcome, ProcessingStatus } from './professional/BrandExperience';
 import HomeActivity from './professional/HomeActivity';
-import { CaptureGuide, ReceiptReviewGuide } from './professional/CorePages';
+import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
 import {saveLocalReceipt,deleteLocalReceipt,downloadLocalReceipt,getLocalReceipt} from './localReceipts';
 const CORE_V7140 = import.meta.env.VITE_PRUVS_CORE_V7140_ENABLED === 'true';
@@ -54,15 +57,33 @@ function WalletLink(){
     <strong>{ready||progress.stamps+' / '+progress.stamps_required}</strong><ArrowUpRight size={17}/></Link>;
 }
 
-export function History({home=false,billsOnly=false,children=null}) {
+// Scope transient search and scroll to a single browser entry and signed-in user.
+const libraryVisits=new Map();
+export function History(props){
+  const location=useLocation();
   const {user}=useApp();
-  const [offset,setOffset]=useState(0);
-  const [tab,setTab]=useState(billsOnly?'open':'receipts');
-  const [showRemoved,setShowRemoved]=useState(false);
+  const visit=user.id+':'+location.pathname+':'+location.key;
+  return <Library key={visit} visit={visit} {...props}/>;
+}
+function Library({home=false,billsOnly=false,children=null,visit}) {
+  const saved=useRef(libraryVisits.get(visit)||{}).current;
+  const [origin,setOrigin]=useState(saved.origin||'all');
+  const [query,setQuery]=useState(saved.query||'');
+  const [merchant,setMerchant]=useState(query);
+  const [advanced,setAdvanced]=useState(saved.advanced||false);
+  useEffect(()=>{
+    if(merchant===query)return;
+    const timer=setTimeout(()=>{setOffset(0);setMerchant(query)},350);
+    return ()=>clearTimeout(timer);
+  },[query,merchant]);
+  const {user}=useApp();
+  const [offset,setOffset]=useState(saved.offset||0);
+  const [tab,setTab]=useState(saved.tab||'receipts');
+  const [showRemoved,setShowRemoved]=useState(saved.showRemoved||false);
   const [actionError,setActionError]=useState('');
   const [inviteSplit,setInviteSplit]=useState(null);
   const [groups,setGroups]=useState([]);
-  const [selectedGroup,setSelectedGroup]=useState('all');
+  const [selectedGroup,setSelectedGroup]=useState(saved.selectedGroup||'all');
   async function refreshGroups(){
     if(!CORE_V7140||home)return;
     const result=await request('/receipt-groups');
@@ -100,7 +121,7 @@ export function History({home=false,billsOnly=false,children=null}) {
   const historyView=tab==='archived'?(showRemoved?'removed':'archived'):'active';
   const isSplitTab=tab==='open'||tab==='settled';
   const {data,reload,error,loading}=useLoad(
-    ()=>request('/history?offset='+offset+'&view='+historyView+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup]
+    ()=>request('/history?offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
   );
   useEffect(()=>{
     if(!home)return;
@@ -109,7 +130,21 @@ export function History({home=false,billsOnly=false,children=null}) {
     document.addEventListener('visibilitychange',refreshVisible);
     return()=>{window.removeEventListener('focus',refreshVisible);document.removeEventListener('visibilitychange',refreshVisible);};
   },[home,user?.id]);
-  const tabs=[['receipts','Receipts'],['open','Open'],['settled','Settled'],['archived','Archived']];
+  useEffect(()=>{
+    if(home)return;
+    const remember=()=>{
+      if(libraryVisits.size>=20&&!libraryVisits.has(visit))libraryVisits.delete(libraryVisits.keys().next().value);
+      libraryVisits.set(visit,{offset,tab,showRemoved,origin,query:merchant,advanced,selectedGroup,y:window.scrollY});
+    };
+    remember();
+    window.addEventListener('scroll',remember,{passive:true});
+    return ()=>window.removeEventListener('scroll',remember);
+  },[visit,offset,tab,showRemoved,origin,merchant,advanced,selectedGroup,home]);
+  useEffect(()=>{
+    if(!loading&&data&&saved.y){window.scrollTo(0,saved.y);saved.y=0}
+    if(!loading&&data&&offset&&offset>=data.group_count)setOffset(Math.max(0,offset-30));
+  },[data,loading,offset,saved]);
+  const tabs=[['receipts','All'],['open','Open'],['settled','Closed'],['archived','Archived']];
   const onTab=(value)=>{setTab(value);setOffset(0);setShowRemoved(false)};
   async function organize(kind,id,state,note){
     setActionError('');
@@ -117,7 +152,7 @@ export function History({home=false,billsOnly=false,children=null}) {
     catch(e){setActionError(e.message)}
   }
   async function eraseReceipt(id){
-    if(!window.confirm('Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.'))return;
+    if(!window.confirm(t('Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.')))return;
     setActionError('');
     try{await request('/receipts/'+id,{method:'DELETE'});await deleteLocalReceipt(user.id,id).catch(()=>{});await reload()}
     catch(e){setActionError(e.message)}
@@ -154,51 +189,34 @@ export function History({home=false,billsOnly=false,children=null}) {
     const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
       {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
     </HomeActivity>;
-    return <HomeWelcome user={user} activity={activity}>{children}</HomeWelcome>;
+    return <HomeWelcome activeBill={data?.bills?.find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children}</HomeWelcome>;
   }
-  const visible=merchants;
-  const label=home?'Recent receipts':isSplitTab?(tab==='open'?'Open shared bills':'Settled shared bills'):
-    tab==='archived'?(showRemoved?'Removed records':'Archived records'):'Receipts';
+  const byId=new Map(merchants.flatMap(m=>m.receipts.map(entry=>[entry.id,entry])));
+  const visible=data?.group_order?data.group_order.map(id=>byId.get(id)).filter(Boolean):
+    [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   return <>
-    {!home&&<Title eyebrow={t("YOUR BILL LIBRARY")}
-      title={billsOnly?t('Your shared bills'):t('Your receipts and bills')}
-      action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan a receipt')}</Link>}/>}
-    {billsOnly&&!home&&CORE_PROJECTS_ENABLED&&<div className="pruvs-project-entry"><div><strong>{t("Projects")}</strong><p className="muted">{t("Combine receipts and split bills, invite participants, and see everyone's balances.")}</p></div><Link className="primary" to="/projects">{t("Open projects")}</Link></div>}
-    {error&&<Message error={error}/>}{actionError&&<Message error={actionError}/>}
-    {!home&&<nav className="receipt-status-tabs" aria-label={t("Receipt and bill views" )}>
-      {tabs.map(([value,title])=><button key={value} type="button" className={tab===value?'is-active':''}
-        aria-current={tab===value?'page':undefined} onClick={()=>onTab(value)}>{t(title)}</button>)}
-    </nav>}
-    {tab==='archived'&&!home&&<div className="row wrap receipt-archive-options">
-      <span className="muted">{t("Archived receipts and bills can be restored at any time.")}</span>
-      <button type="button" className={showRemoved?'secondary is-active':'secondary'} onClick={()=>{setShowRemoved(v=>!v);setOffset(0)}}>
-        {showRemoved?'Show archived':'Manage removed'}
+    <Title title={t('Receipt library')} action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan')}</Link>}/>
+    <Segments label="Receipt origin" options={[['all','All'],['mine','My scans'],['received','Shared with me']]} value={origin}
+      select={value=>{setOrigin(value);setOffset(0)}}/>
+    <div className="library-tools">
+      <input type="search" maxLength={180} placeholder={t('Search merchants')} aria-label={t('Search merchants')} value={query} onChange={e=>setQuery(e.target.value)}/>
+      <button type="button" aria-expanded={advanced} aria-controls="library-options" onClick={()=>setAdvanced(!advanced)}>
+        <SlidersHorizontal size={17}/>{t(tab==='receipts'?'Filters':showRemoved?'Removed':tabs.find(([id])=>id===tab)[1])}
       </button>
-    </div>}
-    <div className="section-heading"><h2>{t(label)}</h2></div>
-    {loading?<Spinner/>:data&&<>
-      <div className="merchant-tree" aria-label={t("Merchants and receipts" )}>
-        {visible.map(merchant=><details key={merchant.key} className="merchant-group panel">
-          <summary className="merchant-header">
-            <span className="icon-tile"><ReceiptText size={20}/></span>
-            <span className="merchant-main"><strong>{merchant.name}</strong><small>{merchant.receipts.length} {t(merchant.receipts.length===1?'receipt':'receipts')} {t("· Latest scan")} {historyDate(merchant.date)}</small></span>
-            <span className="merchant-right"><span className="merchant-count">{merchant.receipts.reduce((n,e)=>n+e.bills.length,0)} {t("splits")}</span><ChevronDown size={18}/></span>
-          </summary>
-          <div className="merchant-receipts">
-            {merchant.receipts.map(entry=>{
-              const own=!!entry.receipt;
-              const owned=own||!!entry.bills[0]?.source_owned;
-              
-              return <details key={entry.id} className="merchant-receipt">
-                <summary className="merchant-receipt-header">
-                  <span className="merchant-receipt-icon"><ReceiptText size={17}/></span>
-                  <span className="merchant-main"><strong>{t("Receipt ·")} {historyDate(entry.date)}</strong><small>{entry.bills.length} {t(entry.bills.length===1?'split':'splits')}{!own?' · '+t('Shared with you'):''}</small></span>
-                  <span className="merchant-right">
-                    {own&&<strong>{money(entry.receipt.receipt_total,entry.receipt.currency)}</strong>}
-                    <ChevronDown size={16}/>
-                  </span>
-                </summary>
-                <div className="merchant-receipt-content">
+    </div>
+    <div id="library-options" hidden={!advanced}>
+      <Segments label="Receipt and bill views" options={tabs} value={tab} select={onTab}/>
+      {tab==='archived'&&<button type="button" className="secondary" onClick={()=>{setShowRemoved(v=>!v);setOffset(0)}}>
+        {t(showRemoved?'Show archived':'Manage removed')}
+      </button>}
+    </div>
+    {error&&<><Message error={error}/><button onClick={reload}>{t('Try again')}</button></>}
+    {actionError&&<Message error={actionError}/>}
+    {loading?<Spinner/>:data&&!error&&<>
+      <section className="library-list" aria-label={t('Receipts')} key={origin+tab+merchant+offset}>
+        {visible.map(entry=>{
+          const owned=!!entry.receipt||entry.bills.some(b=>b.source_owned);
+          return <ReceiptRow key={entry.id} entry={entry} formatDate={historyDate} preferBill={isSplitTab}>
                   <div className="pruvs-v7150-record-actions" aria-label={t("Receipt actions")}>
                     {owned&&<Link className="secondary" to={'/receipt/'+entry.id}><ExternalLink size={14}/> {t("View")}</Link>}
                     {owned&&import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<Link className="secondary" to={'/rewards?tab=receipts&case='+entry.id}><Coins size={14}/> {t("Earn")}</Link>}
@@ -210,24 +228,21 @@ export function History({home=false,billsOnly=false,children=null}) {
                   {entry.bills.length?entry.bills.map(b=><div key={b.session_id} className="merchant-split">
                     <Link to={'/bill/'+b.token} className="merchant-split-link">
                       <span className="icon-tile"><Users size={17}/></span>
-                      <span className="merchant-main"><strong>{t("Split ·")} {historyDate(b.created_at||b.scan_date||entry.date)}</strong><small>{b.role==='owner'?'Created by you':'Shared with you'} · {money(b.my_total,b.currency)}</small></span>
-                      <Badge>{t(b.status)}</Badge><ArrowUpRight size={17}/>
+                      <span className="merchant-main"><strong>{t("Split ·")} {historyDate(b.created_at||b.scan_date||entry.date)}</strong><small>{t(b.role==='owner'?'Created by you':'Shared with you')} · {money(b.my_total,b.currency)}</small></span>
+                      <Badge>{t(b.status==='settled'?'Closed':b.status)}</Badge><ArrowUpRight size={17}/>
                     </Link>
-                    {b.status==='open'&&b.token&&<button type="button" className="secondary pruvs-invite-merchant-action" onClick={() => setInviteSplit({ token:b.token, name:merchant.name })}><UserRoundPlus size={16}/> {t("Invite people")}</button>}
+                    {b.status==='open'&&b.token&&<button type="button" className="secondary pruvs-invite-merchant-action" onClick={() => setInviteSplit({ token:b.token, name:entry.merchantName })}><UserRoundPlus size={16}/> {t("Invite people")}</button>}
                     {b.history_note&&<p className="muted">{b.history_note}</p>}
                     <div className="pruvs-v7150-record-actions">{controls('bill',b.session_id,b.history_note)}</div>
                   </div>):<p className="muted">{t("No splits for this receipt in this view.")}</p>}
-                </div>
-              </details>;
-            })}
-          </div>
-        </details>)}
-      </div>
-      <InviteDialog open={!!inviteSplit} onClose={() => setInviteSplit(null)} shareUrl={inviteSplit ? `${window.location.origin}/join/${encodeURIComponent(inviteSplit.token)}` : ''} billName={inviteSplit?.name || 'Shared bill'} onCopied={async value => { try { await navigator.clipboard.writeText(value); } catch { setActionError('Copy is unavailable. Select the link and copy it manually.'); } }}/>
+          </ReceiptRow>
+        })}
+      </section>
+      <InviteDialog open={!!inviteSplit} onClose={() => setInviteSplit(null)} shareUrl={inviteSplit ? `${window.location.origin}/join/${encodeURIComponent(inviteSplit.token)}` : ''} billName={inviteSplit?.name || 'Shared bill'} onCopied={async value => { try { await navigator.clipboard.writeText(value); } catch { setActionError(t('Copy is unavailable. Select the link and copy it manually.')); } }}/>
       {!visible.length&&<Empty>{t(tab==='open'?'No open splits.':tab==='settled'?'No settled splits.':'No receipts in this view.')} {home&&<Link to="/upload">{t("Scan your first receipt")}</Link>}</Empty>}
-      {home&&merchants.length>5&&<Link className="core-view-all" to="/bills">{t("View all merchants")} <ArrowUpRight size={16}/></Link>}
       {!home&&data.group_count>30&&<div className="row pager"><button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-30))}>{t("Previous")}</button><span>{data.group_count?offset+1:0}–{Math.min(offset+30,data.group_count)} {t("of")} {data.group_count}</span><button disabled={offset+30>=data.group_count} onClick={()=>setOffset(offset+30)}>{t("Next")}</button></div>}
     </>}
+    {billsOnly&&CORE_PROJECTS_ENABLED&&<Link className="resume-project" to="/projects"><Mark kind="projects" small/>{t("Open projects")}<ArrowUpRight size={18}/></Link>}
   </>;
 }
 export function Upload() {
@@ -345,7 +360,7 @@ export function Upload() {
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
-     <strong>{t("Keep all four corners in view")}</strong>
+     <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
      <label className="primary pruvs-v7150-camera"><Camera size={17}/> {t("Take photo")}<input type="file" accept="image/*" capture="environment" disabled={busy} aria-label={t("Take a receipt photo")} onChange={e=>choose(e.target.files[0])}/></label>
    </div>
    <label className="dropzone pruvs-v7150-dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)choose(e.dataTransfer.files[0])}}>
@@ -353,14 +368,14 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? `Preview · ${file.name}` : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
      <Link to="/projects">{t("Manage")}</Link></section></details>}
    {membership?.usage?.ocr&&<section className="pruvs-v7150-ocr-credits" aria-label={t("AI scanning allowance")}>
      <span className="pruvs-v7150-ocr-label"><Coins size={17}/><strong>{membership.usage.ocr.used}/{membership.usage.ocr.allowance} {t("scans")}</strong><span>· {membership.credits||0} {t("PC")}</span></span>
-     <small>{membership.usage.ocr.remaining>0?`${membership.usage.ocr.remaining} ${t('scans left')}`:t('Monthly allowance used · extra scan 2 PC')}</small>
+     <small>{membership.usage.ocr.remaining>0?`${membership.usage.ocr.remaining} ${t(membership.usage.ocr.remaining===1?'scan left':'scans left')}`:t('Monthly allowance used · extra scan 2 PC')}</small>
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
@@ -382,6 +397,15 @@ export function Receipt() {
     loading,
     reload
   } = useLoad(() => request('/receipts/' + id), [id]);
+  const [view,setView]=useState('overview');
+  const [split,setSplit]=useState(null);
+  const token=r?.active_split?.token;
+  useEffect(()=>{
+    let active=true;
+    setSplit(null);
+    if(token)request('/bills/'+encodeURIComponent(token)).then(data=>{if(active&&data.case_id===r.case_id)setSplit(data)}).catch(()=>{});
+    return ()=>{active=false};
+  },[token]);
   const [localAvailable,setLocalAvailable]=useState(false);
   React.useEffect(()=>{let alive=true;if(user?.id&&id)getLocalReceipt(user.id,id).then(v=>{if(alive)setLocalAvailable(!!v)}).catch(()=>{});return()=>{alive=false}},[user?.id,id]);
   const [people, setPeople] = useState(2),
@@ -415,10 +439,30 @@ export function Receipt() {
   if (loading) return <Spinner />;
   if (error) return <Message error={error} />;
   if (!r) return null;
-  return <><Title eyebrow={t("RECEIPT REVIEW" )} title={r.merchant_name} action={r.storage_mode==='local'?<button className="secondary" disabled={!localAvailable} onClick={()=>downloadLocalReceipt(user.id,id).catch(e=>setError(e.message))}>{t('Download saved copy')}</button>:r.original_available&&<a className="secondary" href={'/api/v1/receipts/' + id + '/original'} target="_blank" rel="noreferrer">{t("Download saved copy")}</a>}>{r.original_filename} · {t(r.status.replaceAll('_', ' '))}</Title>{location.state?.restored_original?<Message>{t('This receipt was already saved. Your uploaded copy restored the missing document without OCR.')}</Message>:location.state?.duplicate&&<Message error={t('This receipt is already saved. We opened the existing receipt and did not send it to OCR again.')} />}{r.storage_mode==='local'&&!localAvailable&&<Message error="The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy."/>}{!r.original_available&&r.storage_mode!=='local'&&<Panel title={t('Document copy missing')}><p>{t('The saved receipt details remain, but its image or PDF is missing from storage. Choose your copy of this receipt to restore the download without OCR.')}</p><label className="secondary">{busy?t('Restoring…'):t('Restore saved document')} <input aria-label={t('Restore saved document')} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>{restore(e.target.files[0]);e.target.value=''}} /></label></Panel>}{actionError && <Message error={actionError} />}
- <ReceiptReviewGuide matched={Math.abs(r.receipt_total-r.calculated_total)<=.02} currency={r.currency}/>
+  const mine=split?.participants?.find(person=>person.participant_id===split.my_participant_id);
+  const download=r.storage_mode==='local'?<button className="secondary" disabled={!localAvailable} onClick={()=>downloadLocalReceipt(user.id,id).catch(e=>setError(e.message))}>{t('Download saved copy')}</button>:r.original_available&&<a className="secondary" href={'/api/v1/receipts/' + id + '/original'} target="_blank" rel="noreferrer">{t("Download saved copy")}</a>;
+  return <div className="receipt-focus">
+    <header className="receipt-heading">
+      <span className="library-icon"><ReceiptText aria-hidden="true"/></span>
+      <div><h1>{r.merchant_name==='Receipt'?t('Receipt'):r.merchant_name}</h1>
+      <small>{t('My scan')}{r.scan_date&&' · '+historyDate(r.scan_date)}{r.has_split&&' · '+t('Shared')}</small></div>
+      <strong>{money(r.receipt_total,r.currency)}</strong>
+    </header>
+    <Segments label="Receipt" options={[['overview','Overview'],['items','Items'],['original','Original']]} value={view} select={setView}/>
+    {location.state?.restored_original?<Message>{t('This receipt was already saved. Your uploaded copy restored the missing document without OCR.')}</Message>:location.state?.duplicate&&<Message error={t('This receipt is already saved. We opened the existing receipt and did not send it to OCR again.')} />}{r.storage_mode==='local'&&!localAvailable&&<Message error={t('The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.')}/>}{!r.original_available&&r.storage_mode!=='local'&&<Panel title={t('Document copy missing')}><p>{t('The saved receipt details remain, but its image or PDF is missing from storage. Choose your copy of this receipt to restore the download without OCR.')}</p><label className="secondary">{busy?t('Restoring…'):t('Restore saved document')} <input aria-label={t('Restore saved document')} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>{restore(e.target.files[0]);e.target.value=''}} /></label></Panel>}{actionError && <Message error={actionError} />}
+ <div className="receipt-pane" key={view}>
+ {view==='original'?<Original receipt={r} uid={user.id} id={id}>{download}</Original>:view==='items'?<>
+   <ReceiptPaper receipt={r} split={split}/>
+   {token&&<Link className="primary" to={'/bill/'+encodeURIComponent(token)}>{t('Continue existing split')}</Link>}
+ </>:<>
+ <div className="receipt-meta"><button onClick={()=>setView('items')}>{t('Items')} · {r.items.length} <ArrowUpRight size={16}/></button>
+ <span>{t(r.status==='needs_review'?'Check receipt':r.status.replaceAll('_',' '))}</span></div>
+ {split&&mine&&<section className="receipt-share">
+   <strong>{t('Your share')} · {money(mine.total,split.currency)}</strong>
+   <p><Users size={16}/> {split.participants.map(p=>p.display_name).join(' · ')}</p>
+ </section>}
  {Math.abs(r.receipt_total - r.calculated_total) > .02 && <Message error={t("The extracted items do not match the receipt total. Review the original receipt before splitting.")} />}
- <ReceiptPaper receipt={r} />
+
  {!/^[A-Z]{3}$/.test(r.currency) && r.items.length > 0 && <Panel title={t("Confirm the currency")}><p>{t("The receipt currency could not be identified.")}</p><select value={currency} onChange={e => setCurrency(e.target.value)}>{Object.entries(config?.currencies || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select><button disabled={busy} onClick={() => run(async () => {
         await send('/receipts/' + id + '/currency', {
           currency
@@ -426,7 +470,7 @@ export function Receipt() {
         await reload();
       })}>{t("Save currency")}</button></Panel>}
  {r.active_split?.token ? <Panel title={t('Shared bill in progress')}>
-   <p className="muted">{t("This receipt already has an open split. Continue that session to keep all participant selections and balances together.")}</p>
+  
    <Link className="primary" to={'/bill/'+encodeURIComponent(r.active_split.token)}>{t("Continue existing split")} <ArrowUpRight size={17}/></Link>
  </Panel> : <Panel title={t("Share this bill" )}><p>{t("Include yourself in the total number of people.")}</p><div className="people-action party"><div className="party-size">
   <button type="button" aria-label={t('Remove a person')} disabled={busy||people<=1} onClick={()=>setPeople(people-1)}><Minus size={18}/></button>
@@ -437,5 +481,5 @@ export function Receipt() {
             people
           });
           nav('/bill/' + s.token + (people>1?'?view=people':''));
-        })}>{t("Start split bill")} <ArrowUpRight size={17} /></button></div></Panel> }</>;
+        })}>{t("Start split bill")} <ArrowUpRight size={17} /></button></div></Panel> }</>}</div></div>;
 }

@@ -23,7 +23,8 @@ from .models_v067 import DiscountRedemption
 from .google_places_v0618 import router as google_places_router, linked_place_id, validate_store_place
 from .models_v0618 import MerchantStorePlace
 from .security import merchant_actor, customer_actor, verify_password, encode_merchant_token, decode
-from .login_security import authenticate_merchant
+from .login_security import authenticate_merchant, authenticate_platform_admin
+from .admin_identity import is_internal_admin_email
 from . import management_v0624 as management
 from .campaign_availability import campaign_availability, campaign_accepts_new_activity
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
@@ -116,6 +117,18 @@ def merchant_login_options(response: Response):
 @app.post('/v1/merchant/login')
 def login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
     return authenticate_merchant(payload, request, db)
+
+@app.post('/v1/platform/admin/login')
+def platform_admin_login(payload:LoginIn, request:Request, db:Session=Depends(get_db)):
+    return authenticate_platform_admin(payload, request, db)
+
+@app.get('/v1/platform/admin/me')
+def platform_admin_me(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    from .pilot_enrollment_v0612 import require_platform_admin
+    require_platform_admin(staff)
+    m=db.get(Merchant,staff.merchant_id)
+    return {'merchant_id':m.id,'merchant_name':m.name,'role':staff.role,
+            'email':None if is_internal_admin_email(staff.email) else staff.email}
 
 @app.get('/v1/merchant/me')
 def me(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):

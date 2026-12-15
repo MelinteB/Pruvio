@@ -1,0 +1,35 @@
+import React from 'react';
+import {afterEach,expect,it,vi} from 'vitest';
+import {cleanup,render,screen} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {Context} from './common';
+import Account from './Account';
+import {setLanguage} from './i18n';
+import {HomeWelcome} from './professional/BrandExperience';
+import {Stamps} from './Pocket';
+
+vi.mock('./api',async()=>({...await vi.importActual('./api'),
+ request:vi.fn(async path=>path==='/auth/social/providers'?
+ {providers:[{id:'google',enabled:true},{id:'linkedin',enabled:false},{id:'yahoo',enabled:true}]}:
+ path==='/auth/social/accounts'?{accounts:[{provider:'yahoo',connected_at:'2026-01-02'}]}:[])
+}));
+afterEach(()=>{cleanup();setLanguage('en')});
+
+it('renders Account with live provider options, skips disabled and linked providers',async()=>{
+ setLanguage('ro');
+ render(<MemoryRouter initialEntries={['/account#account-social']}><Context.Provider value={{user:{id:5,name:'Ana'},config:{}}}><Account/></Context.Provider></MemoryRouter>);
+ const link=await screen.findByRole('link',{name:'Conectează Google'});
+ expect(link.getAttribute('href')).toBe('/api/v1/auth/social/google/start?mode=link');
+ expect(screen.queryByText(/LinkedIn|Conectează Yahoo/)).toBeNull();
+ expect(screen.getByText('Deconectează')).toBeTruthy();
+});
+it('keeps scan visible alongside a resumable bill',()=>{
+ render(<MemoryRouter><HomeWelcome user={{name:'Ana'}} activeBill={{source_name:'Lunch',token:'a/b'}}/></MemoryRouter>);
+ expect(screen.getByText(/Continue split/).closest('a').getAttribute('href')).toBe('/bill/a%2Fb');
+ expect(screen.getByRole('link',{name:/Scan a receipt/})).toBeTruthy();
+});
+it('keeps pending receipts distinct from merchant approval',()=>{
+ render(<Stamps approved={1} pending={2} target={3} review/>);
+ expect(screen.getAllByLabelText('Approved')).toHaveLength(1);
+ expect(screen.getAllByLabelText('Under review')).toHaveLength(2);
+});

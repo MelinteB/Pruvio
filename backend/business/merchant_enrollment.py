@@ -110,7 +110,8 @@ class SignupData(BaseModel):
     @classmethod
     def email_format(cls, value: str) -> str:
         value = value.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+        from .admin_identity import is_internal_admin_email
+        if is_internal_admin_email(value) or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
             raise ValueError("Invalid email address")
         return value
 

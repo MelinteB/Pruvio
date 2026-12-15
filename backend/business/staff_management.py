@@ -83,6 +83,9 @@ def invite_staff(data: StaffInvitation, actor: Staff = Depends(merchant_actor),
     require_recovery(db)
     _audit_ready(db)
     email = str(data.email).strip().lower()
+    from .admin_identity import is_internal_admin_email
+    if is_internal_admin_email(email):
+        raise HTTPException(422, 'Invalid email address')
     # Business owner is authenticated before limits; only the owning tenant
     # may create a staff membership; email is globally unique by schema.
     enforce_limit(db, "staff-invite-owner:" + actor.id, max_attempts=12)

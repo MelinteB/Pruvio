@@ -93,3 +93,48 @@ def test_existing_merchant_and_role_change(db):
     with pytest.raises(HTTPException) as exc:
         security.merchant_actor(HTTPAuthorizationCredentials(scheme="Bearer",credentials=token),db)
     assert exc.value.status_code==401
+
+
+def test_separate_platform_login_accepts_same_public_email_without_merchant_privilege(db, monkeypatch):
+    from business.admin_identity import admin_identity_email
+    from business.pilot_enrollment_v0612 import require_platform_admin
+    from business import password_recovery
+    public='dual@example.test'
+    merchant=Merchant(name='Pending merchant',status='pending')
+    ops=Merchant(name='Platform operations',status='active')
+    db.add_all([merchant,ops]);db.flush()
+    owner=Staff(merchant_id=merchant.id,email=public,password_hash=security.hasher.hash('owner-password'),role='owner',active=False)
+    admin=Staff(merchant_id=ops.id,email=admin_identity_email(public),password_hash=security.hasher.hash('admin-password'),role='platform_admin',active=True)
+    db.add_all([owner,admin]);db.commit()
+    monkeypatch.setattr(password_recovery,'_recovery_eligible',lambda *args:True)
+    with pytest.raises(HTTPException) as pending:
+        login.authenticate_merchant(SimpleNamespace(email=public,password='owner-password'),request(),db)
+    assert pending.value.detail['code']=='MERCHANT_PENDING_APPROVAL'
+    with pytest.raises(HTTPException) as wrong:
+        login.authenticate_platform_admin(SimpleNamespace(email=public,password='owner-password'),request(),db)
+    assert wrong.value.status_code==401
+    result=login.authenticate_platform_admin(SimpleNamespace(email=public.upper(),password='admin-password'),request(),db)
+    actor=security.merchant_actor(HTTPAuthorizationCredentials(scheme='Bearer',credentials=result['access_token']),db)
+    assert require_platform_admin(actor).id==admin.id
+    assert not owner.active and merchant.status=='pending'
+    with pytest.raises(HTTPException) as wrong_portal:
+        login.authenticate_merchant(SimpleNamespace(email=public,password='admin-password'),request(),db)
+    assert wrong_portal.value.status_code==401
+    with pytest.raises(HTTPException) as hidden:
+        login.authenticate_platform_admin(SimpleNamespace(email=admin.email,password='admin-password'),request(),db)
+    assert hidden.value.status_code==401
+    merchant.status='active';owner.active=True;db.commit()
+    token=login.authenticate_merchant(SimpleNamespace(email=public,password='owner-password'),request(),db)['access_token']
+    with pytest.raises(HTTPException) as forbidden:
+        require_platform_admin(security.merchant_actor(HTTPAuthorizationCredentials(scheme='Bearer',credentials=token),db))
+    assert forbidden.value.status_code==403
+
+def test_legacy_admin_can_use_dedicated_portal(db):
+    merchant=Merchant(name='Operations',status='active')
+    db.add(merchant);db.flush()
+    staff=Staff(merchant_id=merchant.id,email='legacy@example.test',password_hash=security.hasher.hash('admin-password'),role='platform_admin',active=True)
+    db.add(staff);db.commit()
+    assert login.authenticate_platform_admin(SimpleNamespace(email=staff.email,password='admin-password'),request(),db)['access_token']
+    with pytest.raises(HTTPException) as exc:
+        login.authenticate_merchant(SimpleNamespace(email=staff.email,password='admin-password'),request(),db)
+    assert exc.value.status_code==401

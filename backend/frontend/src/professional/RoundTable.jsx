@@ -28,17 +28,35 @@ export default function RoundTable({ participants = [], myParticipantId, expecte
   const extraSeats = Math.max(0, Number(expectedCount || 0) - people.length);
   const useRing = people.length <= 8;
   const ordered = [...people].sort((a,b) => Number(b.role === 'owner') - Number(a.role === 'owner'));
+  // Read grid offsets before paint. Cap motion within each seat so labels never cross.
+  const scene=React.useRef(null);
+  const previous=React.useRef(new Map());
+  const order=JSON.stringify(ordered.map(p=>p.participant_id));
+  React.useLayoutEffect(()=>{
+    const next=new Map();
+    const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    for(const node of scene.current?.querySelectorAll('[data-seat]')||[]){
+      const id=node.dataset.seat;
+      const pos=[node.offsetLeft,node.offsetTop];
+      const last=previous.current.get(id);
+      next.set(id,pos);
+      if(!last||reduce||!node.animate)continue;
+      const [x,y]=last.map((v,i)=>Math.sign(v-pos[i])*6);
+      if(x||y)node.animate([{transform:'translate('+x+'px,'+y+'px)',opacity:.65},{transform:'none',opacity:1}],{duration:240,easing:'ease-out'});
+    }
+    previous.current=next;
+  },[order]);
   const seats = [2,8,4,6,1,3,7,9];
   return <section className="gather-table-panel" aria-label={t("Participant table view" )}>
     <div className="gather-table-heading">
       <div><h3>{t('At the table')}</h3></div>
       <div className="row wrap"><span className="gather-table-count"><Users size={15} /> {people.length} {t('joined')}</span>{typeof onInvite === 'function' && status === 'open' && <button type="button" className="pruvs-invite-table-btn" onClick={onInvite}><UserRoundPlus size={16}/> {t("Invite more")}</button>}</div>
     </div>
-    {useRing ? <div className="gather-table-scene">
+    {useRing ? <div ref={scene} className="gather-table-scene">
       <div className="gather-table-center" aria-hidden="true">
         <ReceiptText size={25} /><strong>{status === 'open' ? t('Sharing') : t('Closed')}</strong>
       </div>
-      {ordered.map((p,i) => <div key={p.participant_id} className="gather-table-position" style={{'--seat-row':Math.ceil(seats[i]/3), '--seat-col':(seats[i]-1)%3+1, '--arrival-delay': Math.min(i,7)*65+'ms', '--seat-dx': ((seats[i]-1)%3-1)*24+'px', '--seat-dy': (Math.ceil(seats[i]/3)-2)*24+'px'}}>
+      {ordered.map((p,i) => <div key={p.participant_id} data-seat={p.participant_id} className="gather-table-position" style={{'--seat-row':Math.ceil(seats[i]/3), '--seat-col':(seats[i]-1)%3+1, '--arrival-delay': Math.min(i,7)*65+'ms', '--seat-dx': ((seats[i]-1)%3-1)*24+'px', '--seat-dy': (Math.ceil(seats[i]/3)-2)*24+'px'}}>
           <ParticipantAvatar participant={p} isMe={p.participant_id === myParticipantId} currency={currency} colors={colors} />
         </div>)}
     </div> : <div className="gather-table-grid">{ordered.map(p => <ParticipantAvatar key={p.participant_id} participant={p} isMe={p.participant_id === myParticipantId} currency={currency} compact colors={colors} />)}</div>}

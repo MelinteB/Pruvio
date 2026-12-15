@@ -58,6 +58,8 @@ import './core-2027.css';
 import './core-v7160-brand.css';
 import './core-v7161-responsive.css';
 import './pocket.css';
+import './motion.css';
+import './clarity.css';
 import {Connection} from './Pocket';
 const PRUVS_REWARDS_UI_ENABLED = import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED === 'true';
 function Guard({

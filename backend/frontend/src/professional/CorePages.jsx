@@ -12,7 +12,7 @@ export function Welcome() {
     <div className="core-public-hero">
       <div className="core-public-copy">
         <h1>{t("Good moments.")}<br /><span>{t("Fair shares.")}</span></h1>
-        <p>{t("Scan receipts, divide items with friends and keep every shared bill organized — without the awkward calculations.")}</p>
+        <p>{t("Scan a receipt. Choose your items. See everyone’s share.")}</p>
         <div className="core-public-cta">
           <Link to="/register" className="primary">{t("Get started")} <ArrowRight size={17}/></Link>
           <Link to="/login" className="secondary">{t("Sign in")}</Link>

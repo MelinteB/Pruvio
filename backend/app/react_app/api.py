@@ -350,7 +350,7 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
     return {'ok':True}
 
 @router.get('/history')
-def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db)):
+def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str=''):
     from app.models.history_visibility import HistoryVisibility
     from app.react_app.receipt_labels import receipt_labels
     if view not in ('active','archived','removed'):raise ValueError('Unknown history view.')
@@ -384,6 +384,22 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
             case_ids=case_ids & grouped
         selected=[c for c in selected if c.id in case_ids]
         visible_bills=[b for b in visible_bills if b['case_id'] in case_ids]
+    # Restrict only the already visible cases, before slicing the 30-row page.
+    if origin not in ('all', 'mine', 'received'):
+        raise HTTPException(422, 'Invalid receipt origin.')
+    if origin != 'all':
+        case_ids = {cid for cid in case_ids if cid in case_by_id
+                    and (case_by_id[cid].user_id == uid) == (origin == 'mine')}
+    query = merchant.strip().casefold()
+    if query:
+        matches = set()
+        candidates = sorted(case_ids)
+        for start in range(0, len(candidates), 200):
+            labels = receipt_labels(db, candidates[start:start+200])
+            matches.update(cid for cid, label in labels.items() if query in label.casefold())
+        case_ids = matches
+    selected = [c for c in selected if c.id in case_ids]
+    visible_bills = [b for b in visible_bills if b['case_id'] in case_ids]
     ordered=sorted((cid for cid in case_ids if cid in case_by_id),
                    key=lambda cid:(case_by_id[cid].created_at or datetime.min,cid),reverse=True)
     page_ids=set(ordered[offset:offset+30])
@@ -456,10 +472,11 @@ def owned_case(db,case_id,uid):
 
 @router.get('/receipts/{case_id}')
 def receipt(case_id:int,identity=Depends(current),db=Depends(get_db)):
-    owned_case(db,case_id,identity[0].id)
+    case=owned_case(db,case_id,identity[0].id)
     result=receipts.get_receipt_view(db,case_id,user_id=identity[0].id)
     group=db.get(ReceiptGroupMembership,case_id)
     result['group_id']=group.group_id if group else None
+    result['scan_date']=case.created_at.isoformat() if case.created_at else None
     result['has_split']=db.query(SplitBillSession).filter_by(case_id=case_id).first() is not None
     active=db.query(SplitBillSession).filter_by(case_id=case_id,status='open').order_by(SplitBillSession.created_at.desc()).first()
     result['active_split']={'token':active.token,'session_id':active.id,'status':active.status} if active else None

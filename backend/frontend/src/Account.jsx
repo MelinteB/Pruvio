@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import Membership from './Membership';
 import { t } from "./i18n";
 import { ProfileHeader } from './professional/CorePages';
@@ -25,7 +26,7 @@ function AccountSection({id,title,description,children,defaultOpen=false}) {
   React.useEffect(()=>{if(targeted)setOpen(true)},[targeted]);
   return <section id={id} className={'v22-account-category'+(open?' is-open':'')}>
     <button type="button" className="v22-account-category-toggle" aria-expanded={open} aria-controls={id+'-content'} onClick={()=>setOpen(value=>!value)}>
-      <span><strong>{title}</strong><small>{description}</small></span><span aria-hidden="true">{open?'−':'+'}</span>
+      <Mark kind={id} small/><span><strong>{title}</strong><small>{description}</small></span><span aria-hidden="true">{open?'−':'+'}</span>
     </button>
     {open&&<div id={id+'-content'} className="v22-account-category-content">{children}</div>}
   </section>;
@@ -82,9 +83,9 @@ export default function Account() {
   return <><Title eyebrow={t("MAKE IT YOURS" )} title={t("Your account")} action={<button onClick={() => run(async () => {
       await logout();
       nav('/login');
-    }, t("Signed out."))}>{t("Sign out")}</button>}>{t("Your profile, security and payment details.")}</Title><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
+    }, t("Signed out."))}>{t("Sign out")}</button>}/><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
 <div className="v22-account-sections">
-<AccountSection id="account-profile" title={t("Profile" )} description={t("Your name and username" )} defaultOpen><Panel title={t("Profile")}><form onSubmit={e => {
+<AccountSection id="account-profile" title={t("Profile" )} description={t("Your name and username" )} defaultOpen><Panel><form onSubmit={e => {
             e.preventDefault();
             run(async () => {
               await send('/account', {
@@ -95,27 +96,28 @@ export default function Account() {
             });
           }}>{field(form, setForm, 'name', t("Full name"))}{field(form, setForm, 'username', t("Username"))}<p><strong>{user.email}</strong> · {user.is_email_verified ? t("Verified") : t("Not verified")}</p><p className="muted">{user.phone_number}</p><button className="primary" disabled={busy}>{t("Save profile")}</button></form></Panel>
  </AccountSection>
-<AccountSection id="account-social" title="Connected social accounts" description="Link or disconnect Google, LinkedIn, Yahoo, Facebook and TikTok">
-  <Panel title="Social sign-in and connected identities">
-    <p className="muted">Only explicitly linked identities can sign in. Matching an email never connects accounts automatically.</p>
+<AccountSection id="account-social" title={t('Connected social accounts')} description={t('Manage sign-in methods')}>
+  <Panel>
+    <p className="muted">{t('Matching email addresses never link accounts automatically.')}</p>
     {socials.error && <Message error={socials.error}/>}
     {socialCallbackError && <Message error={t("Social sign-in did not complete. Please try again.")}/>}
 
     {linkedSocials.length > 0 && <div className="list">
       {linkedSocials.map(account => <div className="list-row" key={account.provider}>
         <div className="grow"><strong>{account.provider}</strong>
-        <small>{account.name ? account.name + ' · ' : ''}Connected {new Date(account.connected_at).toLocaleDateString()}</small></div>
+        <small>{account.name ? account.name + ' · ' : ''}{t('Connected')} {new Date(account.connected_at).toLocaleDateString(document.documentElement.lang||undefined)}</small></div>
         <button type="button" disabled={busy} onClick={() => run(async () => {
-          if (!window.confirm('Disconnect ' + account.provider + '?')) return;
+          if (!window.confirm(t('Disconnect')+' ' + account.provider + '?')) return;
           await request('/auth/social/accounts/' + encodeURIComponent(account.provider), {method:'DELETE'});
           await socials.reload();
-        }, 'Social account disconnected.', 'social')}>Disconnect</button>
+        }, t('Social account disconnected.'), 'social')}>{t('Disconnect')}</button>
       </div>)}
     </div>}
     <SocialAuthOptions providers={socialProviders.data?.providers || []}
       loading={!!socialProviders.loading} mode="link"
       linked={linkedSocials.map(account=>account.provider)}/>
-    <p className="muted">Instagram connection is limited to professional accounts. TikTok and Facebook may not supply a verified email; connect them while signed in.</p>
+    {socialProviders.error&&<Message error={socialProviders.error}/>}
+    {!socialProviders.loading&&!socialProviders.error&&!linkedSocials.length&&!socialProviders.data?.providers?.some(p=>p.enabled===true)&&<p>{t('No connected accounts')}</p>}
   </Panel>
 </AccountSection>
 <AccountSection id="account-contact" title={t("Contact details" )} description={t("Email, phone and verification" )}><Panel title={t("Contact details")}><Field label={t("Change")}><select value={contact.channel} onChange={e => {
@@ -189,12 +191,6 @@ export default function Account() {
             });
             await keys.reload();
           }, t("Passkey added."), 'security')}><Fingerprint size={17} /> {t("Add passkey")}</button></Panel>}
-  <Panel title={t('Connected social identities')} id="account-social">
-    {socialProviders.data?.providers?.filter(method => method.enabled && !linkedSocial.data?.accounts?.some(account => account.provider === method.id)).map(method =>
-      <a key={method.id} className="secondary" href={'/api/v1/auth/social/'+encodeURIComponent(method.id)+'/start?mode=link'}>
-        {t('Connect')} {({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok'})[method.id]}
-      </a>)}
-  </Panel>
  </AccountSection>
 <AccountSection id="account-privacy" title={t("Privacy & account deletion")} description={t("Control your personal data")}><Panel title={t("Download your account activity")}>
   <p className="muted">{t("Download a JSON snapshot of your profile, saved receipt items, your bill participation and your payment events. It excludes receipt images and other users’ private details. Keep the downloaded file secure.")}</p>

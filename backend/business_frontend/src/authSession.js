@@ -40,3 +40,13 @@ export function saveBusinessPage(page, storage = globalThis.sessionStorage) {
   try { storage?.setItem(PAGE_KEY, value); } catch {}
   return value;
 }
+
+const ADMIN_SESSION_KEY = 'pruvs-business-admin-session-v1';
+export function restoreAdminSession(storage = globalThis.sessionStorage) {
+  try {return storage?.getItem(ADMIN_SESSION_KEY)||'';} catch{return '';}
+}
+export function saveAdminSession(token, storage = globalThis.sessionStorage) {
+  const value=typeof token==='string'?token.trim():'';
+  try {if(value)storage?.setItem(ADMIN_SESSION_KEY,value);else storage?.removeItem(ADMIN_SESSION_KEY);}catch{}
+  return value;
+}

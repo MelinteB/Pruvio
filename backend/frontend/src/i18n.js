@@ -1553,7 +1553,7 @@ Object.assign(ro, {
 });
 
 Object.assign(ro,{
-  'Receipt library':'Bonurile mele','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
+  'Receipt library':'Bonuri','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
   'Keep all four corners in view':'Încadrează toate cele patru colțuri',
   'Share item':'Împarte articolul','Choose at least two people':'Alege cel puțin două persoane',
   'Approved':'Aprobat','Submitted':'Trimis','Missing':'Lipsă','Items allocated':'Articole repartizate',
@@ -1788,3 +1788,63 @@ Object.assign(ro,{
 });
 
 Object.assign(ro, {"Recent activity":"Activitate recentă","View all":"Vezi toate","Retry":"Încearcă din nou"});
+
+Object.assign(ro,{
+ 'Manage sign-in methods':'Gestionează metodele de autentificare',
+ 'Connected social accounts':'Conturi conectate','No connected accounts':'Nu ai conturi conectate',
+ 'Matching email addresses never link accounts automatically.':'Conturile cu aceeași adresă de e-mail nu se conectează automat.',
+ 'Disconnect':'Deconectează','Connected':'Conectat','Social account disconnected.':'Cont deconectat.',
+ 'Connect':'Conectează','Social sign-in did not complete. Please try again.':'Autentificarea nu s-a încheiat. Încearcă din nou.',
+ 'Continue split':'Continuă împărțirea','Welcome,':'Bun venit,','there':'prietene',
+ 'Receipt selected':'Bon selectat','scan left':'scanare rămasă',
+ 'Scan a receipt. Choose your items. See everyone’s share.':'Scanează bonul. Alege ce ai consumat. Vezi cât are fiecare de plătit.',
+ 'Choose the receipt or your share. A new choice replaces the previous one.':'Alege bonul sau partea ta. O nouă selecție o înlocuiește pe cea anterioară.',
+ 'Open Project payment details':'Vezi detaliile plății din proiect','Receipts for':'Bonuri pentru',
+ 'Previously linked receipt':'Bon asociat anterior','Voucher details':'Detalii voucher',
+ 'Receipt preview':'Previzualizare bon','Loyalty program':'Program de fidelitate'
+});
+Object.assign(ro,{'member ·':'membru ·','bill':'notă','needs review':'necesită verificare','Shared with you':'Partajat cu tine'});
+Object.assign(ro,{
+ 'Companies & logos':'Companii și sigle','Company logo':'Sigla companiei','Upload logo':'Încarcă sigla',
+ 'Replace logo':'Înlocuiește sigla','Remove logo':'Elimină sigla',
+ 'Changes apply to new reports only.':'Modificările se aplică doar deconturilor noi.',
+ 'Optional · PNG, JPEG or WebP · 2 MB max':'Opțional · PNG, JPEG sau WebP · maximum 2 MB',
+ 'Choose a valid, non-animated PNG, JPEG or WebP logo up to 2 MB and 12 megapixels.':'Alege o siglă PNG, JPEG sau WebP fără animație, de maximum 2 MB și 12 megapixeli.',
+ 'Delete this company and its trip profiles? Saved reports will stay available.':'Ștergi compania și modelele ei de deplasare? Deconturile salvate rămân disponibile.',
+ 'Enter the company name.':'Introdu numele companiei.',
+ 'Changing the dates clears your selected expenses and edits. Continue?':'Schimbarea perioadei va șterge selecțiile și modificările cheltuielilor. Continui?',
+ 'Replace existing selections for matching receipts?':'Înlocuiești selecțiile existente pentru bonurile corespunzătoare?',
+ 'Enter a positive claim within the available amount.':'Introdu o sumă pozitivă care nu depășește valoarea disponibilă.',
+ 'VAT cannot exceed the claim. Use up to two decimals.':'TVA nu poate depăși suma decontată. Folosește cel mult două zecimale.',
+ 'Choose an expense date.':'Alege data cheltuielii.','Check the advance amount.':'Verifică valoarea avansului.',
+ 'Advance currency must match an employee-paid expense currency.':'Moneda avansului trebuie să corespundă unei cheltuieli plătite de angajat.',
+ 'Return date must follow departure date.':'Data întoarcerii nu poate fi anterioară plecării.',
+ '3. Review and generate':'3. Verifică și generează','Company paid':'Plătit de companie','VAT included':'TVA inclus',
+ 'Return to company':'De restituit companiei','Enter a report title.':'Introdu titlul decontului.',
+ 'Complete the required trip fields.':'Completează câmpurile obligatorii ale deplasării.',
+ 'Select at least one expense.':'Selectează cel puțin o cheltuială.',
+ 'Spend credits for this report':'Folosește credite pentru acest decont',
+ 'Monthly allowance used. View plans and credits.':'Ai epuizat limita lunară. Vezi abonamentele și creditele.',
+ 'Limit reached. Create a separate report for additional expenses.':'Ai atins limita. Creează un decont separat pentru restul cheltuielilor.'
+});
+Object.assign(ro,{'Open Pruvs Core':'Deschide Pruvs Core','Reference amount':'Sumă de referință','Reference rate':'Curs de referință','Rate source':'Sursa cursului','Rate date':'Data cursului','Report ID':'ID decont'});
+Object.assign(ro,{
+ 'No one else has joined this bill yet.':'Încă nu s-a alăturat nimeni acestei note.',
+ 'There are no other participants on this bill.':'Nu există alți participanți la această notă.',
+ 'Increase people count':'Mărește numărul de persoane',
+ 'Choose the recipient in WhatsApp or copy the message.':'Alege destinatarul în WhatsApp sau copiază mesajul.',
+ 'Current share':'Partea curentă','Hi':'Salut','Here is our shared bill on Pruvs.':'Aici găsești nota noastră pe Pruvs.'
+});
+Object.assign(ro,{'Switch back to item selection before changing participants.':'Revino la selectarea produselor înainte de a modifica participanții.'});
+
+Object.assign(ro,{
+ 'Unassigned':'Nealocat','Partially assigned':'Alocat parțial',
+ 'Receipt origin':'Originea bonului','My scans':'Scanările mele','My scan':'Scanarea mea',
+ 'Shared with me':'Primite','Search merchants':'Caută un comerciant','Filters':'Filtre',
+ 'Check receipt':'Verifică bonul','To split':'De împărțit','Overview':'Rezumat','Original':'Original',
+ 'Zoom in':'Mărește','Zoom out':'Micșorează','Original receipt':'Bonul original',
+ 'Open the saved copy to inspect this document.':'Deschide copia salvată pentru a consulta documentul.',
+ 'Shared':'Partajat','Removed':'Eliminate','Manage removed':'Vezi bonurile eliminate','Show archived':'Vezi arhiva',
+ 'Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.':'Ștergi definitiv bonul, datele extrase și copia din cloud, dacă există? Acțiunea este ireversibilă.',
+ 'The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.':'Originalul este disponibil doar pe dispozitivul folosit la scanare. Ștergerea datelor browserului poate elimina copia locală.'
+});

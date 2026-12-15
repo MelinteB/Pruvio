@@ -1,0 +1,101 @@
+/* Extends the Core palette in pocket.css. Keep these rules out of merchant surfaces. */
+.app.core-experience{
+ --surface:#fff;--tint:#bdd3ff;--ocean:#112d6e;--positive:#05624e;--warning:#874400;--negative:#a31b33;
+ --unit:.25rem;--gutter:calc(4 * var(--unit));--label:.875rem;--weight:700;--symbol:1.25rem;
+ --depth:0 6px 24px #101f400a;--touch:120ms;--beat:210ms;--view:290ms;--art:580ms;--finish:780ms
+}
+#main-content .motion-heading,.membership-heading,.resume-bill,.resume-project{display:flex;align-items:center;gap:.65rem;min-width:0}
+#main-content .motion-heading h1,#main-content .membership-heading h2{margin:0;min-width:0}
+#main-content .motion-mark{display:block;width:clamp(44px,12vw,64px);flex:none;height:auto}
+.motion-symbol{width:var(--symbol);flex:none}
+.motion-ticket,.motion-spark{transform-box:fill-box;transform-origin:center}
+#main-content .page-title>div:first-child{min-width:0}
+#main-content .auth-card>.motion-mark{margin:0 auto 12px 0}
+#main-content .auth-card p:empty{display:none}
+#main-content .auth-card{border:1px solid var(--line);border-radius:var(--curve);box-shadow:var(--depth)}
+#main-content .core-join-page>.motion-mark,.empty>.motion-mark{margin:auto}
+#main-content .v22-account-category-toggle{display:flex;align-items:center;gap:.8rem;text-align:left;min-height:60px}
+#main-content .v22-account-category-toggle .motion-symbol{color:var(--action)}
+#main-content .v22-account-category-toggle>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+#main-content .resume-bill,#main-content .resume-project{font-size:var(--label);font-weight:var(--weight);padding:12px var(--gutter);border-radius:15px;text-decoration:none;min-height:46px}
+#main-content .resume-bill{border:1px solid #ffffff50;background:#ffffff14;color:white;overflow-wrap:anywhere}
+#main-content .resume-bill svg{flex:none;color:var(--mint)}
+#main-content .resume-project{background:var(--soft);color:var(--action);margin-bottom:var(--gutter)}
+#main-content :is(.resume-bill,.resume-project)>svg:last-child{margin-left:auto}
+#main-content .report-balances{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-bottom:16px}
+.report-balances section{background:var(--ocean);color:white;display:grid;gap:6px;border-radius:var(--curve);padding:1.25rem;overflow-wrap:anywhere}
+.report-balances strong{font-size:clamp(1.45rem,5vw,2rem);color:var(--mint);letter-spacing:-.03em}
+#main-content .report-balances :is(small,span){font-size:var(--label);color:white}
+#main-content .report-row{align-items:center;gap:10px;border-radius:14px;padding:14px;background:var(--paper)}
+.report-row svg,.claim-mark{color:var(--action)}
+#main-content .pruvs-thermal-receipt[data-review=true] .pruvs-thermal-grand-total{background:#fff0d6;color:var(--warning);padding:8px}
+#main-content .pruvs-reward-card[data-state=available]{background:linear-gradient(115deg,var(--ocean),#163fa9);color:white;border:0;box-shadow:var(--depth)}
+#main-content .pruvs-reward-card[data-state=available] .voucher-info{color:white;background:transparent;border:0;padding:0}
+#main-content .voucher-info summary{display:list-item;cursor:pointer;min-height:44px;padding-block:12px;font-weight:var(--weight);font-size:var(--label);color:inherit}
+#main-content .pruvs-reward-card[data-state=available] .voucher-info p{color:white}
+#main-content .pruvs-v7151-voucher svg[role=img],#main-content .pruvs-v7151-voucher>svg{max-width:100%;height:auto;background:white;padding:16px;box-sizing:border-box}
+#main-content .claim-mark{display:inline-flex;align-self:start;flex:none}
+.claim-mark:has(+div .rejected){color:var(--negative)}
+.claim-mark:has(+div .approved){color:var(--positive)}
+#main-content .pruvs-package-list li:has(.claim-mark){display:flex;gap:10px;overflow-wrap:anywhere}
+#main-content .motion-placeholder{display:inline-grid;width:min(36vw,180px);gap:5px;margin-inline:8px}
+.motion-placeholder i{height:7px;border-radius:8px;background:var(--tint)}
+.motion-placeholder i:nth-child(2){width:74%}
+.motion-placeholder i:last-child{width:46%}
+#main-content :is(.pj-chat-bubble,.mobile-share-info,.pruvs-reward-card-main,.gather-table-person strong){overflow-wrap:anywhere;min-width:0}
+#main-content .gather-table-person strong{white-space:normal;max-width:100%;line-height:1.25}
+#main-content dialog[open]{max-height:calc(100dvh - 2rem - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
+#main-content :is(button,a,summary):focus-visible{outline:3px solid var(--action)!important;box-shadow:0 0 0 5px white;outline-offset:1px}
+@media(max-width:540px){
+ #main-content .page-title:has(.motion-heading){flex-wrap:wrap;align-items:center}
+ #main-content .page-title>.primary{min-height:44px;flex:1 0 auto;max-width:100%;justify-content:center}
+ #main-content .page-title>div:has(.motion-heading){flex:1 1 190px}
+ #main-content .membership-heading .motion-mark{width:36px}
+ #main-content input:not([type=checkbox],[type=radio]),#main-content select,#main-content textarea{font-size:1rem}
+ #main-content :is(.auth-links a,.receipt-status-tabs button,.v22-account-category-toggle,.pj-tabs a,.psub-tabs button){min-height:44px;display:flex;align-items:center}
+}
+@media(prefers-reduced-motion:no-preference){
+ .core-experience :is(button,a,summary){transition:background-color var(--beat),box-shadow var(--beat),scale var(--touch) var(--ease)}
+ .core-experience :is(button:enabled,a,summary):active{scale:.98}
+ .motion-ticket{animation:ticket-in var(--art) var(--ease)}
+ .motion-spark{animation:pop-mark var(--art) 120ms var(--ease) backwards}
+ .motion-placeholder i{animation:breathe 1s ease-in-out infinite alternate}
+ .motion-placeholder i:nth-child(2){animation-delay:120ms}
+ .motion-placeholder i:last-child{animation-delay:240ms}
+ #main-content :is(.v22-account-category-content,.pj-tab-content,.mobile-owner-tool,.participant-payment-body,.inbox-message,.capture-preview,.core-join-page,.psub-section,.pruvs-package-list li,.pj-chat-bubble,.pruvs-thermal-receipt,.report-balances section,.pruvs-invite-dialog,.message.success,dialog[open]:not(.pruvs-v7151-voucher)){animation:reveal-section var(--view) var(--ease)}
+ #main-content :is(.mobile-share-amount strong,.mobile-share-status,.claim-mark,.message.success>svg,.stamps [data-state=Approved],.pruvs-reward-card[data-state=available] .pruvs-reward-card-icon){animation:pop-mark var(--art) var(--ease)}
+ #main-content .participant-assignment{animation:allocate var(--art) var(--ease)}
+ #main-content :is(.psub-meter,.pruvs-rewards-progress-card) progress{transform-origin:left;animation:draw-level var(--art) var(--ease)}
+ #main-content .mobile-bill-timeline[data-complete=true] .mobile-timeline-line span{animation:draw-level var(--finish) var(--ease);transform-origin:left}
+ #main-content .pruvs-v7151-voucher[open]{animation:none}
+}
+@keyframes reveal-section{from{opacity:.35;transform:translateY(7px)}}
+@keyframes ticket-in{from{transform:translate(-5px,4px) rotate(-17deg)}}
+@keyframes pop-mark{from{opacity:.35;transform:scale(.84)}65%{transform:scale(1.045)}}
+@keyframes allocate{from{opacity:.4;transform:translate(10px,-9px) scale(.93)}}
+@keyframes breathe{to{opacity:.4}}
+@keyframes draw-level{from{transform:scaleX(.06)}}
+@media print{#main-content .motion-mark,#main-content .report-balances.no-print{display:none}}
+@media(max-width:540px){
+ #main-content .page-title:has(.motion-heading){flex-direction:row;align-items:center;justify-content:space-between}
+ #main-content .page-title>div:has(.motion-heading){flex:1 1 200px}
+ #main-content .page-title>.primary{flex:0 1 auto}
+ #main-content .page-title>div.row{flex-wrap:wrap}
+}
+@media(max-width:370px){
+ .app.core-experience .topbar .brand img{width:78px!important;object-fit:contain}
+ .app.core-experience .topbar .brand-membership{min-width:0;gap:3px}
+ .app.core-experience .topbar .row>.secondary.small{padding-inline:7px;white-space:normal;font-size:.8rem}
+ .app.core-experience .topbar .row{min-width:0;gap:2px}
+ .app.core-experience .topbar .row>.help-link{flex-shrink:0}
+}
+@media(max-height:520px),(max-width:370px){
+ #main-content .pruvs-floating-bill-overview{position:relative!important;top:auto!important}
+}
+#main-content .gather-table-scene{overflow:clip}
+#main-content .gather-table-position{min-width:0}
+#main-content .gather-table-person{min-width:0;max-width:100%}
+#main-content .auth-card .motion-mark{float:right;margin:0 0 6px 6px}
+#main-content .auth-card form{clear:both}
+#main-content .pj-intro>.motion-mark{float:right}
+#main-content .pj-intro{display:flow-root}
