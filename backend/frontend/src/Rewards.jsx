@@ -465,7 +465,7 @@ function AccountRewards(){
        {activeVoucher&&<dialog ref={voucherRef} className="pruvs-v7151-voucher"
           aria-label={t("Merchant checkout voucher")} onCancel={()=>setActiveVoucher(null)}>
           <h2>{t("Your reward is ready")}</h2><p>{t("Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.")}</p>
-          <QRCodeSVG size={220} value={activeVoucher.code} title={t("One-time voucher QR code")} />
+          <QRCodeSVG size={240} marginSize={4} bgColor="#ffffff" fgColor="#000000" level="M" value={activeVoucher.code} title={t("One-time voucher QR code")} />
           <strong>{activeVoucher.code}</strong><small>{t("Expires")} {new Date(activeVoucher.expires_at).toLocaleString(document.documentElement.lang||undefined)}</small>
           <button type="button" onClick={async()=>{
             try{await navigator.clipboard.writeText(activeVoucher.code);setCopyStatus('Code copied')}

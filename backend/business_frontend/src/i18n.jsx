@@ -3,6 +3,19 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Scan campaign QR":"Scanează QR-ul campaniei",
+ "Scan from photo":"Scanează din fotografie",
+ "Reading QR…":"Se citește codul QR…",
+ "Point the camera at the entire voucher QR.":"Îndreaptă camera către întregul cod QR al voucherului.",
+ "Starting camera…":"Se pornește camera…",
+ "Camera unavailable. Scan a photo or enter the code manually.":"Camera nu este disponibilă. Scanează o fotografie sau introdu codul manual.",
+ "No campaign QR found. Keep the whole code in focus and try again.":"Nu s-a găsit codul QR. Încadrează întregul cod și încearcă din nou.",
+ "This is not a Pruvs campaign reward QR. Scan the voucher from the customer wallet.":"Acesta nu este un cod QR de recompensă Pruvs. Scanează voucherul din portofelul clientului.",
+ "Campaign code scanned. Verify it before applying the discount.":"Codul campaniei a fost scanat. Verifică-l înainte de aplicarea reducerii.",
+ "This photo could not be opened. Try a JPEG or PNG.":"Fotografia nu a putut fi deschisă. Încearcă un fișier JPEG sau PNG.",
+ "Could not scan the campaign QR code.":"Codul QR al campaniei nu a putut fi scanat.",
+ "Close scanner":"Închide scannerul",
+
  'Story created and added to your preview. Save the draft to keep it.':'Povestea a fost creată și adăugată în previzualizare. Salvează ciorna pentru a o păstra.',
  'The movie was not stored. Your photos are kept; try creating the story again.':'Filmul nu a fost salvat. Fotografiile sunt păstrate; încearcă din nou.',
  'Photos changed. Create the story again to include the new selection.':'Fotografiile s-au schimbat. Creează din nou povestea pentru noua selecție.',

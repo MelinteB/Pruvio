@@ -195,3 +195,13 @@
 #main-content .home-dashboard-v2 .feature-actions{justify-content:flex-start;gap:12px}
 #main-content .home-dashboard-v2 .feature-copy{padding-top:6px}
 @container(max-width:780px){#main-content .home-dashboard-v2 .poster-reward{margin-inline-start:0}#main-content .home-dashboard-v2 .feature-image-heading h3{font-size:clamp(1.25rem,5.3cqw,1.8rem)}}
+
+/* Crisp overlay glyphs: never outline antialiased text with black strokes. */
+#main-content .home-dashboard-v2 .feature-image-heading,
+#main-content .home-dashboard-v2 .feature-image-heading :is(h3,.merchant-brand,.merchant-brand strong,.merchant-brand small,.merchant-brand svg){
+ -webkit-text-stroke:0;text-shadow:0 1px 3px rgba(0,0,0,.42);filter:none
+}
+#main-content .home-dashboard-v2 .feature-image-heading h3{font-weight:650}
+#main-content .home-dashboard-v2 .feature-image-heading .merchant-brand strong{font-weight:650}
+#main-content .home-dashboard-v2 .home-feature:is([data-media-state=fallback],[data-media-state=loading],:has(video[controls])) .feature-image-heading,
+#main-content .home-dashboard-v2 .home-feature:is([data-media-state=fallback],[data-media-state=loading],:has(video[controls])) .feature-image-heading :is(h3,.merchant-brand,.merchant-brand strong,.merchant-brand small,.merchant-brand svg){text-shadow:none}
