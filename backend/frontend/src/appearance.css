@@ -60,7 +60,7 @@
 .app.core-experience button.theme-shortcut{display:inline-grid;place-items:center;min-height:44px;width:44px;padding:0;background:transparent;border:0;box-shadow:none;color:var(--ink)}
 @media(max-width:1020px){.app.core-experience .topbar button.theme-shortcut{display:none}}
 #main-content .motion-heading .motion-mark{width:clamp(36px,4vw,48px)}
-#main-content :is(.receipt-heading,.motion-heading,.membership-heading) .form-base{fill:var(--soft)}
+#main-content :is(.receipt-heading,.motion-heading,.membership-heading) .motion-mark:not([data-layered]) .form-base{fill:var(--surface)}
 #main-content .receipt-heading>strong,#main-content .pruvs-reward-card[data-state=available] .pruvs-reward-value{font-variant-numeric:tabular-nums;letter-spacing:-.04em}
 #main-content .pruvs-reward-card[data-state=available]{background:linear-gradient(112deg,var(--soft),var(--surface));border:1px solid var(--tint)}
 #main-content .pruvs-reward-card[data-state=available] .pruvs-reward-value{font-size:clamp(1.45rem,4vw,2rem);line-height:1.16}
@@ -87,4 +87,15 @@
  #main-content dialog.pruvs-v7151-voucher[open]>:not(svg){grid-column:2;margin:0;min-width:0;overflow-wrap:anywhere}
  #main-content dialog.pruvs-v7151-voucher[open] h2{font-size:1.1rem}
  #main-content dialog.pruvs-v7151-voucher[open] p{font-size:.875rem}
+}
+
+/* Theme-safe operational data: financial values, selection, and status text. */
+@media screen{
+ #main-content .bill-manager :is(.bm-link,.bm-merchant h2 button,.bm-actions small,.bm-note),#main-content .receipt-focus :is(.receipt-heading,.receipt-pane){color:var(--ink)}
+ #main-content .bill-manager .bm-link [data-payment=received]{color:var(--positive)}
+ #main-content .bill-manager .bm-link [data-payment=paid],#main-content .bill-manager .bm-link [data-payment=unpaid]{color:var(--dim)}
+ [data-appearance=dark] #main-content :is(.bm-tools,.bm-sheet) :is(input,select){background:var(--soft);color:var(--ink);border-color:var(--line)}
+ [data-appearance=dark] #main-content .pruvs-reward-card[data-state=available]{color:var(--ink)}
+ [data-appearance=dark] #main-content .pruvs-reward-card[data-state=available] :is(.pruvs-reward-value,.voucher-info){color:var(--ink)}
+ [data-appearance=dark] #main-content .motion-mark .motion-solid{stroke:none}
 }
