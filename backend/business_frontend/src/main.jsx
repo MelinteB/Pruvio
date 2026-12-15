@@ -23,6 +23,8 @@ import './i18n.css';
 import './business-sidebar-account-fix.css';
 import './login-actions.css';
 import InlineError,{userMessage} from './InlineError.jsx';
+import CampaignQRScanner from './CampaignQRScanner.jsx';
+import {readVoucherPhoto,normalizeVoucherCode} from './campaignQR.js';
 import {restoreBusinessSession,saveBusinessSession,restoreBusinessPage,saveBusinessPage,restoreAdminSession,saveAdminSession} from './authSession.js';
 
 const API = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
@@ -169,6 +171,7 @@ function App(){
 function RedemptionForm({token,onSuccess,onError}){
  const {t}=useBusinessLanguage();
  const scanInput=useRef(null);
+ const [scanner,setScanner]=useState(false),[scanBusy,setScanBusy]=useState(false),[scanError,setScanError]=useState(''),[scanNotice,setScanNotice]=useState('');
  const [code,setCode]=useState(''),[quote,setQuote]=useState(null),[loading,setLoading]=useState(false);
  const [saleRef,setSaleRef]=useState(''),[saleAmount,setSaleAmount]=useState(''),[purchaseAmountSource,setPurchaseAmountSource]=useState('');
  const saleAmountMinor=Math.round(Number(saleAmount)*100);
@@ -192,22 +195,21 @@ function RedemptionForm({token,onSuccess,onError}){
   },300);
   return()=>{cancelled=true;clearTimeout(timer)};
  },[saleRef,quote?.program_id,token]);
+ function acceptScan(value){
+   const next=normalizeVoucherCode(value);
+   if(!next){setScanError('This is not a Pruvs campaign reward QR. Scan the voucher from the customer wallet.');return;}
+   setCode(next);setQuote(null);setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+   setScanError('');setScanNotice('Campaign code scanned. Verify it before applying the discount.');setScanner(false);
+ }
  async function scanQr(file){
-   if(!file)return;
-   try{
-     if(!('BarcodeDetector' in window))throw Error('QR scanning is not supported on this device. Enter the campaign code manually.');
-     const detector=new window.BarcodeDetector({formats:['qr_code']});
-     const image=await createImageBitmap(file);
-     const codes=await detector.detect(image);
-     image.close?.();
-     const value=String(codes[0]?.rawValue||'').trim().toUpperCase();
-     if(!value)throw Error('No campaign QR code was found. Try again or enter the code manually.');
-     setCode(value);setQuote(null);
-   }catch(e){onError(e.message||'Could not scan the campaign QR code.');}
-   finally{if(scanInput.current)scanInput.current.value='';}
+   if(!file||scanBusy||loading)return;
+   setScanBusy(true);setScanError('');setScanNotice('');
+   try{const value=await readVoucherPhoto(file);if(!value)throw Error('No campaign QR found. Keep the whole code in focus and try again.');acceptScan(value);}
+   catch(e){setScanError(e.message||'Could not scan the campaign QR code.');}
+   finally{setScanBusy(false);if(scanInput.current)scanInput.current.value='';}
  }
  async function lookup(){setLoading(true);setQuote(null);try{
-   const result=await request('/v1/merchant/redemptions/lookup',token,'POST',{code:code.trim().toUpperCase()});
+   const result=await request('/v1/merchant/redemptions/lookup',token,'POST',{code:normalizeVoucherCode(code)});
    setQuote(result);setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
  }catch(e){onError(e.message)}finally{setLoading(false)}}
  async function confirm(){setLoading(true);try{
@@ -221,9 +223,13 @@ function RedemptionForm({token,onSuccess,onError}){
  }catch(e){onError(e.message)}finally{setLoading(false)}}
  return <div className="redeem-box">
   <div className="pruvs-checkout-step"><span>1</span><div><b>Campaign reward code</b><small>Use the code issued from the customer’s campaign reward.</small></div></div>
-  <Field label="Enter campaign code"><input placeholder="Enter the one-time campaign reward code" value={code} maxLength={64} onChange={e=>{setCode(e.target.value.toUpperCase());setQuote(null)}}/></Field>
-  <div className="pruvs-code-actions"><button type="button" className="btn outline" disabled={loading||code.length<8} onClick={lookup}>Verify campaign code</button>
-  <label className="btn outline pruvs-scan-code"><ScanLine size={17}/> Scan campaign QR<input ref={scanInput} type="file" accept="image/*" capture="environment" onChange={e=>scanQr(e.target.files?.[0])}/></label></div>
+  <Field label="Enter campaign code"><input placeholder="Enter the one-time campaign reward code" value={code} maxLength={64} onChange={e=>{setCode(e.target.value.toUpperCase());setQuote(null);setScanNotice('');setScanError('')}}/></Field>
+  <div className="pruvs-code-actions"><button type="button" className="btn outline" disabled={loading||scanBusy||scanner||!normalizeVoucherCode(code)} onClick={lookup}>Verify campaign code</button>
+  <button type="button" className="btn outline" disabled={loading||scanBusy} onClick={()=>{setScanError('');setScanNotice('');setScanner(true)}}><ScanLine size={17}/>{t('Scan campaign QR')}</button></div>
+  <button type="button" className="btn subtle" disabled={loading||scanBusy||scanner} onClick={()=>scanInput.current?.click()}>{t(scanBusy?'Reading QR…':'Scan from photo')}</button><input ref={scanInput} hidden type="file" accept="image/*" onChange={e=>scanQr(e.target.files?.[0])}/>
+  {scanError&&<InlineError message={scanError} onDismiss={()=>setScanError('')}/>}
+  {scanNotice&&<small role="status">{t(scanNotice)}</small>}
+  {scanner&&<CampaignQRScanner onCode={acceptScan} onClose={()=>setScanner(false)} onPhoto={()=>{setScanner(false);scanInput.current?.click()}}/>}
   {quote&&<form className="pruvs-redemption-confirm" onSubmit={e=>{e.preventDefault();confirm()}}>
     <div className="pruvs-checkout-step"><span>2</span><div><b>Complete customer payment</b><small>Record the sale and apply the verified campaign discount.</small></div></div>
     <div className="redeem-quote"><b>{quote.program_title}</b><strong>{money(quote.reward_minor)}</strong>
