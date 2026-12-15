@@ -112,3 +112,11 @@
  #main-content .library-link{grid-template-columns:32px minmax(0,1fr) minmax(0,auto)}
  .library-amount{grid-column:3;text-align:right;max-width:10ch}
 }
+#main-content .welcome-copy button.welcome-activity-shortcut{color:var(--ink);background:var(--paper);border-color:var(--line)}
+#main-content .welcome-copy button.welcome-activity-shortcut svg:first-child{color:var(--action)}
+#main-content .welcome-copy :is(h1,h1 span,.welcome-shortcuts){animation-duration:var(--beat);animation-delay:0ms}
+@media(max-height:500px){
+ #main-content .receipt-focus{padding-block:10px}
+ #main-content .receipt-heading{grid-template-columns:auto minmax(0,1fr) minmax(0,auto)}
+ #main-content .receipt-heading>strong{grid-column:3;max-width:12ch;font-size:1.35rem}
+}
