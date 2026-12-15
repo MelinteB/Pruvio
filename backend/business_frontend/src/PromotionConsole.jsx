@@ -34,7 +34,9 @@ async function call(path,token,body,method){
   const data=await response.json().catch(()=>({}));
   if(!response.ok){
     const detail=data.detail;
-    const error=new Error(typeof detail==='string'?detail:(typeof detail?.message==='string'?detail.message:'Operation failed ('+response.status+')'));
+    const field=Array.isArray(detail)?detail.find(item=>Array.isArray(item.loc)&&item.loc[0]==='body')?.loc?.[1]:null;
+    const safeField=['headline','message','gallery_keys','motion_storyboard','format','media_type','merchant_logo_key','program_id','duration_days'].includes(field)?field:null;
+    const error=new Error(typeof detail==='string'?detail:(typeof detail?.message==='string'?detail.message:safeField?'Invalid campaign field: '+safeField:response.status>=500?'Campaign service is temporarily unavailable. Please try again.':'Operation failed ('+response.status+')'));
     error.status=response.status;
     error.payload=detail&&typeof detail==='object'?detail:null;
     if(typeof detail?.code==='string')error.code=detail.code;
@@ -45,6 +47,7 @@ async function call(path,token,body,method){
 export default function PromotionConsole({token,programs,stores=[],merchantName='',locale='en',mode='promotions',initialView='studio',canManage=true,onOpenLoyalty,focusCampaignId='',onCampaignFocusHandled}){
   const {t}=useBusinessLanguage();
   const [logo,setLogo]=useState(null),[logoBusy,setLogoBusy]=useState(false);
+  const [previewMovie,setPreviewMovie]=useState(false);
   async function uploadLogo(file){
     if(!file||logoBusy)return;
     setLogoBusy(true);setError('');
@@ -119,7 +122,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   const mediaNeedsRendering=Boolean(creativeFormat!=='gallery'&&artworkKey&&mediaUrl&&(
     mediaType!==targetMediaType||renderedSignature!==renderSignature));
   function resetMedia(){
-    setGallery([]);
+    setPreviewMovie(false);setGallery([]);
     setArtworkKey('');setRenderedKey('');setMediaUrl('');setMediaType('image/jpeg');
     setLocalMediaPreview('');setUploadPending(false);setMediaPreviewError(false);
     setImageOrigin('');setRenderedSignature('');
@@ -220,6 +223,8 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     finally{setAssetBusy(false);finishAIProgress()}
   }
   function applyGallery(items){
+    setPreviewMovie(false);
+    if(mediaType?.startsWith('video/'))setNotice(t('Photos changed. Create the story again to include the new selection.'));
     setGallery(items);setMediaUrl(items[0]?.media_url||'');setMediaType('image/jpeg');
     setArtworkKey('');setRenderedKey('');setImageOrigin(items.length?'upload':'');setMediaPreviewError(false);
     setLocalMediaPreview('');setUploadPending(false);setDraftPreview(null);
@@ -293,8 +298,9 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     if(gallery.length<2||!headline.trim()||!message.trim()||!draftPreview?.motion_storyboard){setError('Generate and review the AI campaign script first, then create the story from at least two photos.');return;}
     setAssetBusy(true);beginAIProgress(t('Building your short story…'));setError('');setNotice('Creating a short story with scene changes and transitions…');
     try{const result=await call('/v1/merchant/promotions/media/story',token,{gallery_keys:gallery.map(item=>item.media_key),headline:headline.trim(),message:message.trim(),cta:draftPreview?.cta||'Visit us again',motion_storyboard:draftPreview?.motion_storyboard||'',watermark_text:watermark.trim()||'Pruvs Business',format:'mp4'});
-      setMediaUrl(result.media_url);setMediaType(result.media_type);setArtworkKey('');setRenderedKey(result.media_key||'');setRenderedSignature(["mp4",headline.trim(),watermark.trim()].join('|'));setCreativeFormat('mp4');setImageOrigin('upload');setMediaPreviewError(false);setNotice('Story created from your gallery. It will appear after the photos in the customer carousel.');
-    }catch(e){setError(e.message);setNotice('');}finally{setAssetBusy(false);finishAIProgress()}
+      if(!result.media_url||!result.media_key||result.media_type!=='video/mp4')throw Error(t('The movie was not stored. Your photos are kept; try creating the story again.'));
+      setMediaUrl(result.media_url);setMediaType(result.media_type);setArtworkKey('');setRenderedKey(result.media_key);setRenderedSignature(["mp4",headline.trim(),watermark.trim()].join('|'));setCreativeFormat('mp4');setImageOrigin('upload');setMediaPreviewError(false);setPreviewMovie(true);setNotice(t('Story created and added to your preview. Save the draft to keep it.'));
+    }catch(e){setError(t('Could not create the short story. {detail}',{detail:t(e.message||'Try again.')}));setNotice('');}finally{setAssetBusy(false);finishAIProgress()}
   }
   function moveGallery(i,j){
     if(j<0||j>=gallery.length)return;
@@ -608,7 +614,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
               key={String(displayedMediaUrl||'empty')+'-'+String(mediaPreviewError)}
               program={currentProgram} merchantName={merchantName} merchantLogo={logo?.media_url}
               headline={headline} message={message}
-              mediaUrl={displayedMediaUrl} mediaType={mediaType} gallery={gallery}
+              mediaUrl={displayedMediaUrl} mediaType={mediaType} gallery={gallery} showMovie={previewMovie}
               mediaPending={uploadPending}
               onMediaError={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(true)}}
               onMediaReady={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(false)}}
@@ -616,7 +622,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
             {(mediaUrl||localMediaPreview)&&<div className="pruvs-studio-2027-media-actions">
               <p role="status">{uploadPending?t('Local preview only — upload pending or unsuccessful. Saving is blocked.'):mediaPreviewError?t('Stored picture could not be loaded. Fix the media URL before saving.'):t('Creative stored · {type}',{type:mediaType})}</p>
               <div className="pruvs-studio-2027-media-row">
-                {mediaUrl&&mediaType?.startsWith('video/')&&<a className="btn outline" href={mediaUrl} target="_blank" rel="noopener noreferrer">{t('Open movie')}</a>}
+                {mediaUrl&&mediaType?.startsWith('video/')&&<><button type="button" className="btn outline" onClick={()=>setPreviewMovie(true)}>{t('Play story')}</button><a className="btn outline" href={mediaUrl} target="_blank" rel="noopener noreferrer">{t('Open movie')}</a><small>{t('Story added · {count} photos + movie',{count:gallery.length})}</small></>}
                 {mediaPreviewError&&<button type="button" className="btn subtle" onClick={()=>setMediaPreviewError(false)}>{t('Retry preview')}</button>}
                 <button type="button" className="btn outline" disabled={assetBusy} onClick={removeMedia}>{t('Remove photo')}</button>
               </div>
@@ -664,7 +670,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         <p className="helper">{t('Review the editable campaign text above before saving. Publishing remains a separate merchant approval action.')}</p>
         <label>{t('Display period (days)')}<input type="number" min="1" max="90" value={days} onChange={e=>setDays(e.target.value)}/></label>
         <div className="pruvs-ai-actions pruvs-studio-final-actions">
-          {creativeFormat==='gallery'&&<button type="button" className="btn primary pruvs-story-create" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10||!draftPreview?.motion_storyboard} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from all {count} photos',{count:gallery.length})}</button>}
+          {(creativeFormat==='gallery'||gallery.length>=2)&&<button type="button" className="btn primary pruvs-story-create" disabled={assetBusy||aiBusy||gallery.length<2||!headline.trim()||message.trim().length<10||!draftPreview?.motion_storyboard} onClick={renderGalleryStory}><Film size={17}/>{t(assetBusy?'Creating campaign story…':'Create short story from all {count} photos',{count:gallery.length})}</button>}
           <button type="button" className="btn outline" onClick={testCampaignPreview}><CheckCircle2 size={17}/>{t('Test campaign preview')}</button>
           <button className="btn primary" disabled={busy||assetBusy||logoBusy||!programId||mediaCannotSave}>{t(editingPromotionId?'Update promotion draft':'Save promotion draft')}</button>
           {editingPromotionId&&<button type="button" className="btn subtle" onClick={()=>{setLogo(null);setEditingPromotionId('');setHeadline('');setMessage('');resetMedia();setNotice('Draft editing canceled.')}}>{t('Cancel editing')}</button>}

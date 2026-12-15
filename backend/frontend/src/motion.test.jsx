@@ -47,9 +47,11 @@ it('separates home campaign artwork from readable offer copy',async()=>{
  const {Feature}=await import('./PromotionsPreview');
  const {container}=render(<MemoryRouter><HomeWelcome user={{name:'Ana'}}><Feature campaign={{id:1,program_id:2,merchant_name:'La Mama',headline:'A Roast Worth Coming Back For',media_url:'https://example.com/logo.png',media_type:'image/png',currency:'RON',stamps_required:2,min_purchase_minor:3000,reward_minor:2000}} onRead={()=>{}}/></HomeWelcome></MemoryRouter>);
  const art=container.querySelector('.home-feature-art');
- const copy=container.querySelector('.feature-copy');
+ const copy=container.querySelector('.feature-image-heading');
  expect(art.querySelector('img')).toBeTruthy();
  expect(art.nextElementSibling).toBe(copy);
+ expect(copy.nextElementSibling.className).toBe('feature-terms');
+ expect(art.parentElement.className).toBe('feature-visual');
  expect(art.textContent).not.toContain('A Roast Worth Coming Back For');
  expect(copy.textContent).toContain('A Roast Worth Coming Back For');
  expect(screen.getByRole('link',{name:/See loyalty program/}).getAttribute('href')).toBe('/rewards?program=2');

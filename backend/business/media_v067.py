@@ -415,7 +415,11 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
     photos=[]
     for key in payload.gallery_keys:
         raw=read_merchant_campaign_source(staff,key)
-        try:photos.append(Image.open(io.BytesIO(raw)).convert('RGB'))
+        try:
+            with Image.open(io.BytesIO(raw)) as original:
+                photo=original.convert('RGB')
+                photo.thumbnail((1280,1280),Image.Resampling.LANCZOS)
+                photos.append(photo)
         except (ValueError,OSError,Image.DecompressionBombError):
             raise HTTPException(422,'A selected campaign photo is invalid') from None
     # The final edited campaign text is authoritative for visible story captions.
@@ -461,7 +465,7 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
             for i,im in enumerate(sequence):im.save(Path(temp)/f'frame_{i:03d}.jpg',format='JPEG',quality=82)
             out=Path(temp)/'story.mp4'
             command=[encoder,'-nostdin','-hide_banner','-loglevel','error','-y','-framerate','15',
-                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-preset','veryfast',
+                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-threads','2','-preset','veryfast',
                 '-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',str(out)]
             try:subprocess.run(command,check=True,timeout=45,capture_output=True)
             except (OSError,subprocess.CalledProcessError,subprocess.TimeoutExpired):

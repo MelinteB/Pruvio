@@ -2,7 +2,7 @@ import { t } from '../i18n';
 import {participantColors, participantStyle} from '../participant-colors';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Camera, Check, CheckCircle2, CircleHelp, ClipboardList, CreditCard, FileCheck2, FileText, ImagePlus, Link2, LockKeyhole, ReceiptText, ScanLine, ShieldCheck, Sparkles, Users, Wallet, X } from 'lucide-react';
+import { ArrowRight, Camera, Check, CheckCircle2, CircleHelp, ClipboardList, CreditCard, FileCheck2, FileText, ImagePlus, Link2, LockKeyhole, ReceiptText, ScanLine, ShieldCheck, Sparkles, Users, Wallet, X, MessageCircle } from 'lucide-react';
 import { money } from '../api';
 import {Message} from '../common';
 
@@ -70,14 +70,14 @@ export function itemAllocationState(item, myParticipantId) {
 
 /** Separate views keep the existing bill actions and data; URL query allows direct links. */
 export function BillFlowNav({active='items',onChange=()=>{}}) {
-  const sections=[['items','Select items',ClipboardList],['people','People & Payment',Users]];
+  const sections=[['items','Select items',ClipboardList],['people','People & Payment',Users],['chat','Chat',MessageCircle]];
   if(active==='summary')active='people';
-  return <nav className="core-bill-tabs v22-bill-tabs combined-bill-tabs" aria-label={t("Bill sections" )} role="tablist">
+  return <nav className="core-bill-tabs v22-bill-tabs combined-bill-tabs has-chat" aria-label={t("Bill sections" )} role="tablist">
     {sections.map(([id,label,Icon],index)=><button type="button" role="tab" aria-selected={active===id}
       key={id} className={active===id?'is-active':sections.findIndex(([sectionId])=>sectionId===active)>index?'is-complete':''} onClick={()=>onChange(id)}
       aria-label={t(label)}>
       <span className="core-bill-tab-icon" aria-hidden="true"><Icon size={19}/></span>
-      <span className="core-bill-tab-copy"><small>{t('Step')} {index+1}</small><strong>{t(label)}</strong></span>
+      <span className="core-bill-tab-copy"><small>{id==='chat'?t('Conversation'):t('Step')+' '+(index+1)}</small><strong>{t(label)}</strong></span>
     </button>)}
   </nav>;
 }

@@ -842,6 +842,49 @@ def remove_bill_participant(token:str,participant_id:int,identity=Depends(curren
     remove_participant(db,s,uid,participant_id)
     return summary(db,s,uid)
 
+@router.get('/bills/{token}/chat')
+def bill_chat(token:str,identity=Depends(current),db=Depends(get_db)):
+    from app.models.bill_chat_v7201 import BillChatMessage
+    s,_=member(db,token,identity[0].id)
+    rows=db.query(BillChatMessage).filter_by(session_id=s.id).order_by(BillChatMessage.id.desc()).limit(80).all()
+    ids={row.user_id for row in rows}
+    names={u.id:u.name for u in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    return {'messages':[{'id':row.id,'user_id':row.user_id,'sender':names.get(row.user_id) or 'Pruvs',
+                         'text':row.body,'created_at':row.created_at.isoformat()+'Z'} for row in reversed(rows)]}
+
+
+@router.post('/bills/{token}/chat')
+def send_bill_chat(token:str,body:dict,request:Request,identity=Depends(current),db=Depends(get_db)):
+    from app.models.bill_chat_v7201 import BillChatMessage
+    from app.services.push_service import enqueue,is_romanian
+    from app.react_app.receipt_labels import receipt_label
+    uid=identity[0].id
+    member(db,token,uid)
+    content=body.get('text')
+    if not isinstance(content,str) or not 1<=len(content.strip())<=1200:
+        raise HTTPException(422,'Message must contain 1–1200 characters.')
+    limit(db,request,'bill-chat',30)
+    # The rate limiter commits; take the membership lock afterwards.
+    s,_=member(db,token,uid,lock=True)
+    recent=db.query(BillChatMessage).filter_by(session_id=s.id,user_id=uid).order_by(BillChatMessage.id.desc()).first()
+    if recent and (datetime.utcnow()-recent.created_at).total_seconds()<2:
+        raise HTTPException(429,'Please slow down before posting again.')
+    message=BillChatMessage(session_id=s.id,user_id=uid,body=content.strip())
+    db.add(message);db.flush()
+    recipients=db.query(User).join(SplitBillParticipant,SplitBillParticipant.user_id==User.id).filter(
+        SplitBillParticipant.session_id==s.id,SplitBillParticipant.status=='joined',
+        User.id!=uid,User.status=='active').all()
+    label=receipt_label(db,s.case_id)
+    sender=identity[0].name or 'Pruvs'
+    for recipient in recipients:
+        ro=is_romanian(recipient)
+        title=('Mesaj nou · ' if ro else 'New message · ')+label
+        notice=(f'{sender} a trimis un mesaj în nota de plată.' if ro else f'{sender} sent a message in the bill.')
+        enqueue(db,recipient.id,'bill_chat',title,notice,f'/bill/{s.token}')
+    db.commit()
+    return {'id':message.id,'sent':True}
+
+
 @router.get('/bills/{token}/payment-history')
 def bill_payment_history(token:str,identity=Depends(current),db=Depends(get_db)):
     s,_=member(db,token,identity[0].id)
