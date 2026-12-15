@@ -859,11 +859,13 @@ def send_bill_chat(token:str,body:dict,request:Request,identity=Depends(current)
     from app.services.push_service import enqueue,is_romanian
     from app.react_app.receipt_labels import receipt_label
     uid=identity[0].id
-    s,_=member(db,token,uid,lock=True)
+    member(db,token,uid)
     content=body.get('text')
     if not isinstance(content,str) or not 1<=len(content.strip())<=1200:
         raise HTTPException(422,'Message must contain 1–1200 characters.')
     limit(db,request,'bill-chat',30)
+    # The rate limiter commits; take the membership lock afterwards.
+    s,_=member(db,token,uid,lock=True)
     recent=db.query(BillChatMessage).filter_by(session_id=s.id,user_id=uid).order_by(BillChatMessage.id.desc()).first()
     if recent and (datetime.utcnow()-recent.created_at).total_seconds()<2:
         raise HTTPException(429,'Please slow down before posting again.')

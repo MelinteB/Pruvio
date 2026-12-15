@@ -773,3 +773,7 @@ def test_bill_chat_routes_and_migration_are_present():
     ddl=(BACKEND/'migrations'/'c1_bill_chat_7201.sql').read_text()
     assert 'ON DELETE CASCADE' in ddl
     assert 'CREATE TABLE IF NOT EXISTS' in ddl
+
+# Include the isolated permission/notification regression in Render's existing test selection.
+from test_bill_projects_v7141 import data  # noqa: E402,F401
+from test_bill_chat_v7201 import test_bill_chat_membership_notifications_and_removal  # noqa: E402,F401

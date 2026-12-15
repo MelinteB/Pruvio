@@ -28,7 +28,7 @@ def chat_ready(conn):
 
 def verify_chat(conn):
     conn.execute('SELECT id,session_id,user_id,body,created_at FROM public.bill_chat_messages_v7201 LIMIT 0')
-    if not conn.execute("SELECT has_table_privilege(current_user,%s,'SELECT,INSERT') AND has_sequence_privilege(current_user,pg_get_serial_sequence(%s,'id'),'USAGE')",(CHAT_TABLE,CHAT_TABLE)).fetchone()[0]:
+    if not conn.execute("SELECT has_table_privilege(current_user,%s,'SELECT') AND has_table_privilege(current_user,%s,'INSERT') AND has_sequence_privilege(current_user,pg_get_serial_sequence(%s,'id'),'USAGE')",(CHAT_TABLE,CHAT_TABLE,CHAT_TABLE)).fetchone()[0]:
         raise RuntimeError('Core staging chat permissions missing')
 
 
@@ -117,6 +117,7 @@ def run():
         if checkout_exists and logo_ready(app_conn) and chat_ready(app_conn):
             verify_logo(app_conn)
             verify_chat(app_conn)
+            print("Core staging bill chat schema already verified.", flush=True)
             print("Core staging expense company logo schema already verified.", flush=True)
             return
         owner_url = checked_url(owner_raw) if owner_raw else app_url
@@ -157,7 +158,10 @@ def run():
                     except psycopg.errors.InsufficientPrivilege:
                         raise RuntimeError("Core staging expense logo migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL") from None
                 if not chat_ready(conn):
-                    conn.execute(CHAT_DDL.read_text(encoding='utf-8'))
+                    try:
+                        conn.execute(CHAT_DDL.read_text(encoding='utf-8'))
+                    except psycopg.errors.InsufficientPrivilege:
+                        raise RuntimeError('Core staging chat migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL') from None
                     if owner_id[1] != APP_ROLE:
                         conn.execute(sql.SQL('GRANT SELECT, INSERT ON TABLE public.bill_chat_messages_v7201 TO {}').format(sql.Identifier(APP_ROLE)))
                         conn.execute(sql.SQL('GRANT USAGE, SELECT ON SEQUENCE public.bill_chat_messages_v7201_id_seq TO {}').format(sql.Identifier(APP_ROLE)))
@@ -166,6 +170,7 @@ def run():
         verify_chat(app_conn)
     print("Core staging checkout attempts migration applied and verified.", flush=True)
     print("Core staging expense company logo migration applied and verified.", flush=True)
+    print("Core staging bill chat migration applied and verified.", flush=True)
 
 
 if __name__ == "__main__":
