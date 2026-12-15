@@ -142,3 +142,47 @@ def test_core_leave_forwards_explicit_forfeiture_confirmation(monkeypatch):
     business_path='/v1/customer/programs/'+program_id+'/leave'
     assert calls==[(business_path,'POST',71,None),
                    (business_path,'POST',71,{'confirm_forfeit':True})]
+
+
+def test_voucher_purchase_totals_include_all_pages_and_isolate_customers(scenario):
+    db,staff,program,member,reward,customer=scenario
+    confirm(db,staff)
+    for n in range(105):
+        extra=Reward(merchant_id=staff.merchant_id,program_id=program.id,
+                     consumer_id=customer,status='redeemed')
+        db.add(extra);db.flush()
+        db.add(DiscountRedemption(reward_id=extra.id,merchant_id=staff.merchant_id,
+             program_id=program.id,consumer_id=customer,staff_id=staff.id,
+             sale_reference=f'purchase-{n}',sale_amount_minor=1000,discount_minor=100,
+             currency='EUR' if n==0 else 'RON',verification_source='merchant_attested'))
+    foreign=Reward(merchant_id=staff.merchant_id,program_id=program.id,consumer_id='other',status='redeemed')
+    unused=Reward(merchant_id=staff.merchant_id,program_id=program.id,consumer_id=customer,status='available')
+    db.add_all([foreign,unused]);db.flush()
+    db.add(DiscountRedemption(reward_id=foreign.id,merchant_id=staff.merchant_id,
+           program_id=program.id,consumer_id='other',staff_id=staff.id,
+           sale_reference='foreign',sale_amount_minor=5000,discount_minor=999,
+           currency='RON',verification_source='merchant_attested'))
+    db.commit()
+    first=main.customer_voucher_purchases(offset=0,consumer_id=customer,db=db)
+    assert first['count']==106
+    assert len(first['rows'])==50 and first['next_offset']==50
+    totals={row['currency']:row for row in first['totals']}
+    assert totals['RON']['discount_minor']==10900
+    assert totals['EUR']['discount_minor']==100
+    last=main.customer_voucher_purchases(offset=100,consumer_id=customer,db=db)
+    assert last['totals']==first['totals']
+    assert len(last['rows'])==6 and last['next_offset'] is None
+    other=main.customer_voucher_purchases(offset=0,consumer_id='other',db=db)
+    assert other['count']==1 and other['totals'][0]['discount_minor']==999
+    assert main.customer_voucher_purchases(offset=0,consumer_id='unknown',db=db)['totals']==[]
+
+
+def test_voucher_purchase_bridge_uses_authenticated_customer(monkeypatch):
+    from app.react_app import loyalty_api
+    calls=[]
+    def bridge(path,**kwargs):
+        calls.append((path,kwargs))
+        return {'rows':[],'totals':[],'count':0,'next_offset':None}
+    monkeypatch.setattr(loyalty_api,'call_business',bridge)
+    loyalty_api.voucher_purchases(offset=50,identity=(SimpleNamespace(id=71),None))
+    assert calls==[('/v1/customer/voucher-purchases',{'user_id':71,'params':{'offset':50}})]
