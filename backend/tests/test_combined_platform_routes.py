@@ -762,3 +762,14 @@ def test_bill_management_only_joined_and_pages_before_summary(monkeypatch):
         assert len(preview['receipts'])==3 and len(preview['bills'])==3 and len(calls)==3
         assert 'items' not in preview['receipts'][0]
         assert all(b['status']=='open' for b in preview['bills'])
+
+
+def test_bill_chat_routes_and_migration_are_present():
+    from app.react_app import api,inbox
+    paths={(r.path,method) for r in api.router.routes for method in (r.methods or set())}
+    assert ('/api/v1/bills/{token}/chat','GET') in paths
+    assert ('/api/v1/bills/{token}/chat','POST') in paths
+    assert 'bill_chat' in inbox.KINDS
+    ddl=(BACKEND/'migrations'/'c1_bill_chat_7201.sql').read_text()
+    assert 'ON DELETE CASCADE' in ddl
+    assert 'CREATE TABLE IF NOT EXISTS' in ddl

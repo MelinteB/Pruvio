@@ -1,5 +1,6 @@
 import {Mark} from './Motion';
 import BillContacts from './BillContacts';
+import BillChat from './BillChat';
 import {ShareItem} from './Pocket';
 import { t } from "./i18n";
 import React, { useState, useEffect, useRef } from 'react';
@@ -115,7 +116,7 @@ export default function Bill() {
   const paymentFocus = searchParams.get('payment')==='1' ? routeLocation.key : '';
   const requested = searchParams.get('view');
   // Legacy review links now open the combined People & Payment step.
-  const section = requested === 'summary' || requested === 'people' ? 'people' : 'items';
+  const section = requested==='chat'?'chat':requested === 'summary' || requested === 'people' ? 'people' : 'items';
   const chooseSection = next => setSearchParams(current => {const params=new URLSearchParams(current);params.set('view',next);params.delete('payment');return params;});
   // Each step replaces the preceding view and starts at the top of the screen.
   useEffect(() => {
@@ -310,8 +311,8 @@ export default function Bill() {
   return <><header className="core-bill-page-header"><Mark kind="split"/><div className="core-bill-page-title"><h1>{data.source_name||t('Receipt')}</h1><div className="core-bill-page-meta"><span><span className={'live-dot ' + (live === t("Live") ? 'connected' : '')} />{live}</span><span><Users size={14} aria-hidden="true"/>{data.joined_participants_count}/{data.expected_participants_count} {t("people")}</span><Badge>{t(settled?'Closed':data.remaining_total>0?(data.assigned_total>0?'In progress':'Draft'):'Ready to review')}</Badge></div></div><button type="button" className="core-bill-share-button" aria-label={t("Share bill")} title={t("Share bill")} disabled={shareBusy} onClick={openInvitation}><Share2 size={18}/></button></header>{error && <Message error={error} />} {notice && <Message>{notice}</Message>}{shareError&&<Panel><p ref={invitationFeedback} role="alert">{t(shareError)}</p><button type="button" className="secondary" onClick={()=>setShareError('')}>{t('Done')}</button></Panel>}{renewRequired&&<Panel title={t('Renew invitation')}><p ref={invitationFeedback}>{t('This invitation has expired. Renew it for seven days? Previously shared links to this bill will work again for eligible participants.')}</p><div className="row"><button type="button" className="primary" disabled={shareBusy} onClick={renewInvitation}>{t('Renew invitation')}</button><button type="button" className="secondary" disabled={shareBusy} onClick={()=>setRenewRequired(false)}>{t('Cancel')}</button></div></Panel>}
  <div className="pruvs-floating-bill-overview" role="region" aria-label={t("Always-visible shared bill overview" )}><BillSummaryStrip data={data} mine={mine} currency={data.currency} /><BillTimeline data={data}/></div>
  <BillFlowNav active={section} onChange={chooseSection} />
- {!owner&&mine&&<ParticipantPayment data={data} mine={mine} busy={busy} onAction={act} onCopy={copied} focusRequest={paymentFocus}/>}
- {owner&&<Panel className="pruvs-v7150-allocation-panel" title={section==='items'?t("How to divide this bill"):null}>
+ {section!=='chat'&&!owner&&mine&&<ParticipantPayment data={data} mine={mine} busy={busy} onAction={act} onCopy={copied} focusRequest={paymentFocus}/>}
+ {section!=='chat'&&owner&&<Panel className="pruvs-v7150-allocation-panel" title={section==='items'?t("How to divide this bill"):null}>
    {CORE_V7140&&section==='items'&&<><div className="pruvs-split-mode-actions" role="group" aria-label={t("Choose how to split this bill")}>
      <button type="button" className={'pruvs-split-mode-card '+(data.allocation_mode==='items'?'is-selected':'')} aria-pressed={data.allocation_mode==='items'} disabled={busy||settled||data.allocation_mode==='items'} onClick={()=>applyAllocation('items')}>
        <span className="pruvs-split-choice-icon"><ClipboardList size={20}/></span><span><strong>{t("Choose items")}</strong><small>{t("Each person selects what they ordered")}</small></span><CheckCircle2 className="pruvs-split-choice-check" size={18}/>
@@ -361,6 +362,7 @@ export default function Bill() {
      </BillContacts><button type="button" className="primary full" onClick={()=>chooseSection('items')}>{t('Select items')} <ArrowRight size={18}/></button>
    </Panel>
  </section>}
+ {section==='chat'&&<BillChat key={token} token={token} userId={user.id}/>}
  <div className="two-column bill-layout v22-bill-layout">{section==='items'&&<div id="core-bill-items"><Panel title={t("Pick what you enjoyed")}>{data.allocation_mode!=='equal'&&<UnassignedSwitch checked={unassigned} count={data.items.filter(i=>Number(i.remaining_quantity)>0).length} onChange={setUnassigned}/>}
  <AllocationItemList>{filterUnassigned(data.items,unassigned&&data.allocation_mode!=='equal').map((item,index,visibleItems) => {
           const {own, max, unavailable, selectedByMe, fullyAllocated, step} = itemAllocationState(item, data.my_participant_id);

@@ -18,6 +18,19 @@ DDL = Path(__file__).resolve().parents[1] / "migrations" / "c1_checkout_attempts
 
 
 LOGO_DDL = Path(__file__).resolve().parents[1] / "migrations" / "c1_expense_logo_7190.sql"
+CHAT_DDL = Path(__file__).resolve().parents[1] / "migrations" / "c1_bill_chat_7201.sql"
+CHAT_TABLE = 'public.bill_chat_messages_v7201'
+
+
+def chat_ready(conn):
+    return conn.execute('SELECT to_regclass(%s) IS NOT NULL',(CHAT_TABLE,)).fetchone()[0]
+
+
+def verify_chat(conn):
+    conn.execute('SELECT id,session_id,user_id,body,created_at FROM public.bill_chat_messages_v7201 LIMIT 0')
+    if not conn.execute("SELECT has_table_privilege(current_user,%s,'SELECT,INSERT') AND has_sequence_privilege(current_user,pg_get_serial_sequence(%s,'id'),'USAGE')",(CHAT_TABLE,CHAT_TABLE)).fetchone()[0]:
+        raise RuntimeError('Core staging chat permissions missing')
+
 
 
 def logo_ready(conn):
@@ -101,8 +114,9 @@ def run():
         if checkout_exists:
             verify(app_conn)
             print("Core staging checkout attempts schema already verified.", flush=True)
-        if checkout_exists and logo_ready(app_conn):
+        if checkout_exists and logo_ready(app_conn) and chat_ready(app_conn):
             verify_logo(app_conn)
+            verify_chat(app_conn)
             print("Core staging expense company logo schema already verified.", flush=True)
             return
         owner_url = checked_url(owner_raw) if owner_raw else app_url
@@ -142,8 +156,14 @@ def run():
                         conn.execute(LOGO_DDL.read_text(encoding="utf-8"))
                     except psycopg.errors.InsufficientPrivilege:
                         raise RuntimeError("Core staging expense logo migration requires a temporary staging-only owner credential: PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL") from None
+                if not chat_ready(conn):
+                    conn.execute(CHAT_DDL.read_text(encoding='utf-8'))
+                    if owner_id[1] != APP_ROLE:
+                        conn.execute(sql.SQL('GRANT SELECT, INSERT ON TABLE public.bill_chat_messages_v7201 TO {}').format(sql.Identifier(APP_ROLE)))
+                        conn.execute(sql.SQL('GRANT USAGE, SELECT ON SEQUENCE public.bill_chat_messages_v7201_id_seq TO {}').format(sql.Identifier(APP_ROLE)))
         verify(app_conn)
         verify_logo(app_conn)
+        verify_chat(app_conn)
     print("Core staging checkout attempts migration applied and verified.", flush=True)
     print("Core staging expense company logo migration applied and verified.", flush=True)
 

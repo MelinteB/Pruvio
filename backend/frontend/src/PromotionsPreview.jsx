@@ -151,8 +151,8 @@ export function Feature({campaign:p,onRead,onReady}){
       onMediaError={mediaFailed}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
     <div className="feature-copy">
-      <div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.merchant_name||p.store_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.merchant_name||p.store_name}</strong>{p.store_name&&p.merchant_name&&p.store_name!==p.merchant_name&&<small><MapPin size={13}/>{p.store_name}</small>}</span></div>
-      <h3>{p.headline}</h3>
+      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.merchant_name||p.store_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.merchant_name||p.store_name}</strong>{p.store_name&&p.merchant_name&&p.store_name!==p.merchant_name&&<small><MapPin size={13}/>{p.store_name}</small>}</span></div>
+      <h3>{p.headline}</h3></div>
       <p className="feature-terms">
         <span><ReceiptText size={16}/>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
         {Number(p.min_purchase_minor)>0&&<span>{t('Minimum')} {amount(p.min_purchase_minor)}</span>}

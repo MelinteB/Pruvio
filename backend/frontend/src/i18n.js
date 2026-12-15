@@ -1,4 +1,11 @@
 const ro={
+  "Bill chat":"Chat notă de plată",
+  "Bill messages":"Mesajele notei de plată",
+  "New bill message":"Mesaj nou în nota de plată",
+  "Open bill chat":"Deschide chatul notei",
+  "Joined participants only":"Doar participanții înscriși",
+  "Message to bill participants":"Mesaj către participanți",
+  "Conversation":"Conversație",
   "Bill workspace":"Gestionare note de plată",
   "Manage splits, participants and payment confirmations.":"Gestionează împărțirile, participanții și confirmările de plată.",
   "Your chronological record of scans and shared receipts. Manage live splits in Bills.":"Istoricul cronologic al bonurilor scanate și primite. Gestionează împărțirile active în Note de plată.",
