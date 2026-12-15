@@ -72,3 +72,19 @@
 #main-content .appearance-toggle button{max-width:100%}
 .core-experience .topbar .core-language-switch button[aria-pressed=true]{color:var(--action);background:var(--soft)}
 #main-content .core-profile-check{color:var(--action)}
+/* Keep the voucher and its quiet zone fully visible when the keyboard focus
+   moves to Copy. Instructions and controls stay in a separate column. */
+@media screen and (min-width:540px) and (max-height:540px){
+ #main-content dialog.pruvs-v7151-voucher[open]{
+  display:grid;grid-template-columns:min(54dvh,220px) minmax(0,1fr);
+  width:min(750px,calc(100% - 28px));max-height:94dvh;padding:14px;gap:6px 18px;
+  align-items:center;justify-items:stretch;overflow:auto;line-height:1.28
+ }
+ #main-content dialog.pruvs-v7151-voucher[open]>svg{
+  grid-column:1;grid-row:1/9;width:100%;height:auto;position:sticky;top:0;align-self:start;
+  background:white;padding:14px;animation:none
+ }
+ #main-content dialog.pruvs-v7151-voucher[open]>:not(svg){grid-column:2;margin:0;min-width:0;overflow-wrap:anywhere}
+ #main-content dialog.pruvs-v7151-voucher[open] h2{font-size:1.1rem}
+ #main-content dialog.pruvs-v7151-voucher[open] p{font-size:.875rem}
+}
