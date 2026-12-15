@@ -3,6 +3,13 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ 'Merchant logo':'Sigla comerciantului',
+ 'Upload your official logo. It stays separate from the AI artwork and appears on the customer widget.':'Încarcă sigla oficială. Aceasta rămâne separată de imaginea AI și apare în widgetul clientului.',
+ 'Upload logo':'Încarcă sigla',
+ 'Uploading logo…':'Se încarcă sigla…',
+ 'Replace logo':'Înlocuiește sigla',
+ 'Remove logo':'Elimină sigla',
+ 'Logo upload failed':'Încărcarea siglei a eșuat',
   'One live campaign per location. Other locations can have live campaigns at the same time. · Resets {date}':'O campanie activă pentru fiecare locație. Alte locații pot avea campanii active în același timp. · Se resetează la {date}',
   'A live campaign already exists at "{location}" ("{headline}"). Pause it from the Live campaigns view before publishing another here. Campaigns at other locations can remain live.':'Există deja o campanie activă la „{location}” („{headline}”). Suspend-o din vizualizarea Campanii active înainte de a publica alta aici. Campaniile din alte locații pot rămâne active.',
   'A live campaign already exists at {location}. Pause it before publishing another campaign there. Campaigns at other locations can remain live.':'Există deja o campanie activă la {location}. Suspend-o înainte de a publica o altă campanie acolo. Campaniile din alte locații pot rămâne active.',

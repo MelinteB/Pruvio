@@ -91,3 +91,14 @@ it('does not strand the welcome ribbon on missing campaign artwork',async()=>{
  await waitFor(()=>expect(ready).toHaveBeenCalled());
  expect(container.querySelector('.home-feature').dataset.mediaState).toBe('fallback');
 });
+
+it('shows merchant branding separately from the campaign picture',async()=>{
+ const {Feature}=await import('./PromotionsPreview');
+ const {container}=render(<MemoryRouter><Feature campaign={{id:1,program_id:2,merchant_name:'Cafe',store_name:'Central',merchant_logo_url:'https://example.com/logo.png',headline:'Offer',media_url:'https://example.com/photo.jpg',media_type:'image/jpeg',currency:'RON',stamps_required:2}} onRead={()=>{}}/></MemoryRouter>);
+ const logo=container.querySelector('.merchant-widget-logo');
+ expect(logo.getAttribute('src')).toBe('https://example.com/logo.png');
+ expect(container.querySelector('.home-feature-art img').getAttribute('src')).toBe('https://example.com/photo.jpg');
+ fireEvent.error(logo);
+ expect(container.querySelector('.merchant-widget-initial').textContent).toBe('C');
+ expect(screen.getByText('Cafe')).toBeTruthy();
+});

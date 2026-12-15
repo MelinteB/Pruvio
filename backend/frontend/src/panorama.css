@@ -40,7 +40,7 @@
  position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;object-position:center;
  border-radius:0;animation:none;filter:none;background:var(--home-bg);
  /* Single radial fallback; four narrow edge fades in current browsers. */
- mask-image:radial-gradient(ellipse at center,#000 58%,transparent 100%);
+ mask-image:radial-gradient(ellipse at center,#000 76%,transparent 100%);
 }
 @supports(mask-composite:intersect){
  #main-content .home-dashboard-v2 .home-feature-art .pruvs-campaign-creative-media{
@@ -114,3 +114,40 @@
 @keyframes glass-object-arrive{from{opacity:0;transform:translateY(7px) scale(.93)}to{opacity:1;transform:none}}
 @keyframes media-reveal{from{opacity:.45}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#main-content .home-dashboard-v2 .glass-ribbon{transition:none}}
+
+/* 7.2.0: sharper full-bleed media, layered offer reveal, and living glass. */
+@supports(mask-composite:intersect){
+ #main-content .home-dashboard-v2 .home-feature-art .pruvs-campaign-creative-media{
+ mask-image:linear-gradient(to right,transparent,#000 5%,#000 97%,transparent),linear-gradient(to bottom,transparent,#000 4%,#000 94%,transparent);
+ }
+}
+#main-content .home-dashboard-v2 .home-feature-art .pruvs-campaign-creative-media{filter:none}
+#main-content .home-dashboard-v2 .home-feature-art video[controls]{mask-image:none}
+#main-content .home-dashboard-v2 .home-feature{--copy-overlap:clamp(54px,8cqw,100px)}
+#main-content .home-dashboard-v2 .feature-copy{margin-top:calc(-1 * var(--copy-overlap));padding-top:calc(var(--copy-overlap) * .55);background:transparent}
+#main-content .home-dashboard-v2 .feature-copy::before{display:block;content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(to bottom,transparent 0,var(--home-bg) calc(var(--copy-overlap) * .55),var(--home-bg) 100%)}
+#main-content .home-dashboard-v2 .merchant-brand{display:flex;align-items:center;gap:12px;min-width:0;color:var(--offer-ink);font-size:clamp(1rem,1.8cqw,1.35rem);font-weight:700}
+#main-content .home-dashboard-v2 .merchant-brand>span:last-child{display:grid;min-width:0;gap:2px;overflow-wrap:anywhere}
+#main-content .home-dashboard-v2 .merchant-brand small{display:flex;align-items:center;gap:4px;color:var(--offer-secondary);font-size:.79rem;font-weight:450}
+#main-content .home-dashboard-v2 :is(.merchant-widget-logo,.merchant-widget-initial){width:clamp(48px,6cqw,72px);height:clamp(48px,6cqw,72px);flex:none;border-radius:12px}
+#main-content .home-dashboard-v2 .merchant-widget-logo{object-fit:contain;display:block;padding:4px;background:#fff}
+#main-content .home-dashboard-v2 .merchant-widget-initial{display:grid;place-items:center;background:var(--soft);color:var(--offer-accent);font-size:1.55rem;font-weight:750}
+#main-content .home-dashboard-v2 .home-feature:has(video[controls]) .feature-copy,#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-copy{margin-top:0;padding-top:10px}
+.glass-flex{transform-box:fill-box;transform-origin:50% 50%}
+@media(prefers-reduced-motion:no-preference){
+ .glass-flex{animation:glass-breathe 4.2s ease-in-out infinite}
+ .glass-ribbon[data-motion-paused=true] .glass-flex{animation-play-state:paused}
+ #main-content .home-dashboard-v2 .intro-shell:has(.home-campaign-loading,.home-discovery[data-campaign-phase=loading]) .glass-flex{animation-duration:1.65s}
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-copy>*{animation:offer-slide-in 440ms cubic-bezier(.22,1,.36,1) both}
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-copy>h3{animation-delay:40ms}
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-terms{animation-delay:85ms}
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-actions{animation-delay:120ms}
+}
+@keyframes glass-breathe{
+ 0%,100%{transform:translateY(0) rotate(-3deg) scale(1,.94) skewX(-4deg)}
+ 25%{transform:translateY(-5px) rotate(2deg) scale(.96,1.06) skewX(4deg)}
+ 50%{transform:translateY(1px) rotate(3deg) scale(1.035,.96) skewX(-2deg)}
+ 75%{transform:translateY(-4px) rotate(-1deg) scale(.99,1.05) skewX(3deg)}
+}
+@keyframes offer-slide-in{from{opacity:0;transform:translateY(10px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
+@media(prefers-reduced-motion:reduce){.glass-flex{animation:none!important}}
