@@ -1882,3 +1882,8 @@ Object.assign(ro,{
  'Bill workspace':'Note comune','bill':'notă','bills':'note'
 });
 Object.assign(ro,{'Confirmed':'Confirmată','Unreported':'Neraportată'});
+Object.assign(ro,{
+ 'Appearance':'Aspect','Light':'Luminos','Dark':'Întunecat','Dark mode':'Mod întunecat',
+ 'This preference is temporary because device storage is unavailable.':'Preferința este temporară deoarece stocarea pe dispozitiv nu este disponibilă.',
+ 'View offer':'Vezi oferta','Details':'Detalii','Browse':'Caută','Wallet':'Portofel','reward':'recompensă'
+});

@@ -1,3 +1,4 @@
+import {Appearance} from './Appearance';
 import {Mark} from './Motion';
 import Membership from './Membership';
 import { t } from "./i18n";
@@ -83,7 +84,7 @@ export default function Account() {
   return <><Title eyebrow={t("MAKE IT YOURS" )} title={t("Your account")} action={<button onClick={() => run(async () => {
       await logout();
       nav('/login');
-    }, t("Signed out."))}>{t("Sign out")}</button>}/><ProfileHeader user={user}/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
+    }, t("Signed out."))}>{t("Sign out")}</button>}/><ProfileHeader user={user}/><Appearance/>{user.is_admin&&<div className="account-admin-link"><Link className="secondary" to="/admin">{t('Open Admin dashboard')}</Link></div>}{error && errorScope!=='security' && <Message error={error} />} {notice && <Message>{notice}</Message>}
 <div className="v22-account-sections">
 <AccountSection id="account-profile" title={t("Profile" )} description={t("Your name and username" )} defaultOpen><Panel><form onSubmit={e => {
             e.preventDefault();

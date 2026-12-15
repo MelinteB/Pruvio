@@ -1,0 +1,74 @@
+/* Core only. Dark tokens never enter printed reports. */
+.app.core-experience{
+ --ink:#101d39;--paper:#f3f6fc;--action:#104ddd;--soft:#eaf1ff;
+ --muted:var(--dim);--core-subtle:var(--dim);--title:clamp(1.48rem,5.6vw,2.1rem);--curve:20px;--control:14px;
+ --font-ui:Inter,"SF Pro Display",system-ui,-apple-system,"Segoe UI",sans-serif;
+ --focus:#874900;--glass:rgb(255 255 255 / 90%);--shadow:0 6px 24px #0e34770a
+}
+#main-content .appearance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;margin:12px 0;background:var(--surface);border-radius:var(--curve);color:var(--ink)}
+#main-content .appearance-toggle{display:flex;border-radius:16px;padding:4px;gap:3px;background:var(--paper);border:1px solid var(--line);max-width:100%;font-size:.875rem;white-space:normal}
+#main-content .appearance-toggle button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;background:transparent;border:0;color:var(--dim);border-radius:10px;overflow-wrap:anywhere;min-width:0}
+#main-content .appearance-toggle button[aria-pressed=true]{background:var(--surface);color:var(--action);box-shadow:var(--shadow)}
+.appearance-toggle svg{flex:none}
+.core-experience .topbar,.core-experience .mobile-nav{background:var(--glass)!important;backdrop-filter:blur(16px);border-color:var(--line)!important}
+#main-content .motion-heading h1,#main-content .receipt-heading>strong{letter-spacing:-.045em}
+#main-content .panel,#main-content .auth-card{box-shadow:var(--shadow)}
+@media screen{
+ html[data-appearance=dark]{
+  color-scheme:dark;--night-text:#eff4ff;--night-secondary:#becee5;--night-link:#9ec1ff;
+  --night-panel:#121f37;--night-field:#192b48;--night-raised:#233958;--night-edge:#364967;
+  --night-ok:#79e8c9;--night-warn:#ffce85;--night-error:#ffa6b5;
+  background:#091225;color:var(--night-text)
+ }
+ html[data-appearance=dark] body{background:#091225;color:var(--night-text)}
+ [data-appearance=dark] .app.core-experience{
+  --paper:#091225;--surface:var(--night-panel);--ink:var(--night-text);--dim:var(--night-secondary);
+  --action:var(--night-link);--soft:var(--night-field);--line:var(--night-edge);--tint:#43659d;
+  --positive:var(--night-ok);--warning:var(--night-warn);--negative:var(--night-error);
+  --glass:rgb(13 25 46 / 96%);--shadow:0 0 0 1px #98baff21;--focus:#ffdc89;
+  --text:var(--ink);--muted:var(--dim);--border:var(--line);--blue:var(--action);
+  --core-ink:var(--ink);--core-primary:var(--action);--core-muted:var(--dim);
+  --pruvs-surface:var(--surface);--pruvs-border:var(--line);--pruvs-accent-strong:var(--action);
+  background:var(--paper);color:var(--ink)
+ }
+ [data-appearance=dark] .core-experience :focus-visible{outline-color:var(--focus)!important}
+ [data-appearance=dark] .core-experience .topbar .brand picture{display:none}
+ [data-appearance=dark] .core-experience .topbar .brand::before{content:"";width:1.04em;height:1.1em;background:url('/static/pruvs-mark-compact.webp') center/contain no-repeat;display:block}
+ [data-appearance=dark] .core-experience .topbar .brand::after{content:"Pruvs"}
+ [data-appearance=dark] .core-experience .topbar .brand{display:flex;align-items:center;gap:3px;font-size:clamp(1.05rem,5.6vw,1.96rem);letter-spacing:-.055em;font-weight:750;color:var(--ink)}
+ [data-appearance=dark] .core-experience :is(.sidebar,.mobile-nav,.topbar){color:var(--ink)}
+ [data-appearance=dark] .core-experience .sidebar{background:#0e1a31;border-right:1px solid var(--line)}
+ [data-appearance=dark] .core-experience .sidebar a{color:var(--dim)}
+ [data-appearance=dark] .core-experience .sidebar .active{color:var(--action);background:var(--soft)}
+ [data-appearance=dark] #main-content :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),textarea,select){background:var(--paper);border-color:var(--line);color:var(--ink)}
+ [data-appearance=dark] .core-experience :is(input,textarea)::placeholder{color:#a7b9d1;opacity:1}
+ [data-appearance=dark] #main-content .primary:not(:disabled),[data-appearance=dark] #main-content .welcome-copy .welcome-scan{background:#93baff;color:#061634;border-color:transparent}
+ [data-appearance=dark] #main-content .primary:not(:disabled) :is(span,svg,strong){color:inherit}
+ [data-appearance=dark] #main-content .secondary{background:var(--soft);color:var(--ink)}
+ [data-appearance=dark] #main-content :is(.message.error,.danger){background:#391d2e;color:var(--negative);border-color:#87475b}
+ [data-appearance=dark] #main-content .message.success{background:#103636;color:var(--positive)}
+ [data-appearance=dark] #main-content .page-title :is(h1,h2),[data-appearance=dark] #main-content .panel>h2{color:var(--ink)}
+ [data-appearance=dark] .core-experience :is(dialog,.pocket-sheet){background:var(--surface);color:var(--ink)}
+ [data-appearance=dark] #main-content .pruvs-v7151-voucher>svg,
+ [data-appearance=dark] .core-experience .pruvs-invite-qr svg,
+ [data-appearance=dark] .core-experience svg[role=img]:has(path[fill="#FFFFFF"]){background:white!important;border-color:white;box-sizing:border-box}
+
+}
+@media(prefers-reduced-motion:no-preference){
+ #main-content .appearance-toggle button{transition:background-color var(--beat),color var(--beat)}
+}
+.app.core-experience button.theme-shortcut{display:inline-grid;place-items:center;min-height:44px;width:44px;padding:0;background:transparent;border:0;box-shadow:none;color:var(--ink)}
+@media(max-width:1020px){.app.core-experience .topbar button.theme-shortcut{display:none}}
+#main-content .motion-heading .motion-mark{width:clamp(36px,4vw,48px)}
+#main-content :is(.receipt-heading,.motion-heading,.membership-heading) .form-base{fill:var(--soft)}
+#main-content .receipt-heading>strong,#main-content .pruvs-reward-card[data-state=available] .pruvs-reward-value{font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+#main-content .pruvs-reward-card[data-state=available]{background:linear-gradient(112deg,var(--soft),var(--surface));border:1px solid var(--tint)}
+#main-content .pruvs-reward-card[data-state=available] .pruvs-reward-value{font-size:clamp(1.45rem,4vw,2rem);line-height:1.16}
+#main-content .appearance-toggle button{font-size:.875rem;flex:1 0 auto;white-space:nowrap;overflow-wrap:normal}
+@media print{.appearance-row,.theme-shortcut{display:none!important}}
+#main-content .core-profile-avatar{background:#154fca;color:white}
+#main-content .pruvs-reward-card[data-state=available] .voucher-info p{color:var(--ink)}
+#main-content .appearance-toggle{flex-wrap:wrap}
+#main-content .appearance-toggle button{max-width:100%}
+.core-experience .topbar .core-language-switch button[aria-pressed=true]{color:var(--action);background:var(--soft)}
+#main-content .core-profile-check{color:var(--action)}

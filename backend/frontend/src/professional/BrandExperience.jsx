@@ -1,3 +1,4 @@
+import GlassRibbon from '../GlassRibbon';
 import {Mark} from '../Motion';
 import './home-intro.css';
 import { ScanArt } from '../Pocket';
@@ -39,7 +40,7 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
   return <div className="home-overview-layout"><section className="welcome-stage home-dashboard-v2" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
-        <h1><Mark kind="home"/>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1>
+        <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1><GlassRibbon/></div>
         <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t('Scan a receipt')}<ArrowRight size={19}/></Link>
         <div className="welcome-shortcuts">
           <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
