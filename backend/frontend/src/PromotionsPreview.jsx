@@ -76,15 +76,16 @@ export default function PromotionsPreview(){
   </section>;
   if(state==='loading'||!items.length)return null;
   return <section ref={region} className="home-discovery" aria-label={t('Featured campaigns')}>
-    <header className="home-campaign-heading"><h2>{t('Featured campaigns')}</h2><Link to="/rewards">{t('Explore rewards')}<ArrowUpRight size={16}/></Link></header>
+    <header className="home-campaign-heading sr-pocket"><h2>{t('Featured campaigns')}</h2></header>
     <CampaignCarousel key={chosen?.key||'featured'} campaigns={items} spotlight freeze={reading||browsing}
       initialCampaignId={chosen?.id} label={t('Merchant loyalty promotions')}
       renderCampaign={p=><Feature campaign={p} onRead={setReading}/>}/>
     <nav className="discovery-nav" aria-label={t('Browse campaigns')}>
-      <button type="button" aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse campaigns')}</button>
+      <button type="button" aria-label={t('Browse campaigns')} aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse')}</button>
       <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
       <Link to="/rewards" state={{openMap:true}}><Map size={18}/>{t('Map')}</Link>
-      <Link to="/rewards?tab=wallet"><Wallet size={18}/>{t('My wallet')}</Link>
+      <Link to="/rewards?tab=wallet"><Wallet size={18}/>{t('Wallet')}</Link>
+      <Link to="/rewards"><Compass size={18}/>{t("Explore rewards")}</Link>
     </nav>
     {browsing&&<div className="campaign-browser">
       <div className="campaign-search">
@@ -123,11 +124,17 @@ function distance(p,origin){
 }
 export function Feature({campaign:p,onRead}){
   const [failed,setFailed]=useState(false);
+  const [contained,setContained]=useState(false);
+  function fitArtwork({target}){
+    const width=target.naturalWidth||target.videoWidth;
+    const height=target.naturalHeight||target.videoHeight;
+    if(width&&height)setContained(width/height<=1.08||width/height>2.65);
+  }
   const media=campaignMediaAssets(p,p.gallery).filter(a=>/^https:\/\//i.test(a.media_url));
   useEffect(()=>()=>onRead(false),[onRead]);
   const amount=n=>(Number(n)/100).toFixed(2)+' '+p.currency;
-  return <article className="home-feature">
-    <div className="home-feature-art">
+  return <article className="home-feature" data-contained={contained||undefined}>
+    <div className="home-feature-art" onLoadCapture={fitArtwork} onLoadedMetadataCapture={fitArtwork}>
     {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
       <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onError={()=>setFailed(true)}/></div>:
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t}
@@ -139,12 +146,12 @@ export function Feature({campaign:p,onRead}){
       <p className="feature-terms">
         <span><ReceiptText size={16}/>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
         {Number(p.min_purchase_minor)>0&&<span>{t('Minimum')} {amount(p.min_purchase_minor)}</span>}
-        {p.reward_minor!=null&&<strong><Gift size={16}/>{amount(p.reward_minor)}</strong>}
+        {p.reward_minor!=null&&<strong className="poster-reward"><b>{(Number(p.reward_minor)/100).toFixed(2)}</b><span>{p.currency} {t('reward')}</span></strong>}
       </p>
       <div className="feature-actions">
-        <Link className="program-link" to={'/rewards?program='+encodeURIComponent(p.program_id)}>{t('See loyalty program')}<ArrowUpRight size={17}/></Link>
+        <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span className="program-full">{t('See loyalty program')}</span><span className="program-short" aria-hidden="true">{t('View offer')}</span><ArrowUpRight size={17}/></Link>
         <details onToggle={e=>onRead(e.currentTarget.open)}>
-          <summary>{t('Details & directions')}<ChevronDown size={16}/></summary>
+          <summary aria-label={t('Details & directions')}><span className="program-full">{t('Details & directions')}</span><span className="program-short" aria-hidden="true">{t('Details')}</span><ChevronDown size={16}/></summary>
           <div className="feature-details">
             {p.message&&<p>{p.message}</p>}
             {p.store_address&&<p>{p.store_address}</p>}

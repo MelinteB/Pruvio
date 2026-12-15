@@ -121,7 +121,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   const historyView=tab==='archived'?(showRemoved?'removed':'archived'):'active';
   const isSplitTab=tab==='open'||tab==='settled';
   const {data,reload,error,loading}=useLoad(
-    ()=>request(home?'/home-activity':'/history?offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
+    ()=>request(home?'/home-activity?compact=true':'/history?compact=true&offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
   );
   useEffect(()=>{
     if(!home)return;
@@ -444,7 +444,7 @@ export function Receipt() {
   const download=r.storage_mode==='local'?<button className="secondary" disabled={!localAvailable} onClick={()=>downloadLocalReceipt(user.id,id).catch(e=>setError(e.message))}>{t('Download saved copy')}</button>:r.original_available&&<a className="secondary" href={'/api/v1/receipts/' + id + '/original'} target="_blank" rel="noreferrer">{t("Download saved copy")}</a>;
   return <div className="receipt-focus">
     <header className="receipt-heading">
-      <span className="library-icon"><ReceiptText aria-hidden="true"/></span>
+      <Mark kind="receipt"/>
       <div><h1>{r.merchant_name==='Receipt'?t('Receipt'):r.merchant_name}</h1>
       <small>{t('My scan')}{r.scan_date&&' · '+historyDate(r.scan_date)}{r.has_split&&' · '+t('Shared')}</small></div>
       <strong>{money(r.receipt_total,r.currency)}</strong>

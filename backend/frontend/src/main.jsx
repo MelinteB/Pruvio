@@ -1,3 +1,4 @@
+import {Appearance,applyAppearance,initialAppearance,useAppearance} from './Appearance';
 import { t, setLanguage } from "./i18n";
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -61,6 +62,9 @@ import './core-v7161-responsive.css';
 import './pocket.css';
 import './motion.css';
 import './clarity.css';
+import './appearance.css';
+import './panorama.css';
+applyAppearance(initialAppearance());
 import {Connection} from './Pocket';
 const PRUVS_REWARDS_UI_ENABLED = import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED === 'true';
 function Guard({
@@ -114,6 +118,7 @@ class ErrorBoundary extends React.Component {
   }
 }
 function App() {
+  useAppearance();
   const [session, setSession] = useState(null),
     [loading, setLoading] = useState(true),
     [config, setConfig] = useState(null),
@@ -149,9 +154,11 @@ function App() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v='+CLIENT_RELEASE, {
       scope: '/'
     }).catch(() => {});
+    const pauseMotion=()=>document.querySelector('.core-experience')?.toggleAttribute('data-paused',document.hidden);
+    document.addEventListener('visibilitychange',pauseMotion);pauseMotion();
     const focus = () => refresh().catch(() => {});
     window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
+    return () => {window.removeEventListener('focus', focus);document.removeEventListener('visibilitychange',pauseMotion)};
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -256,7 +263,7 @@ function App() {
     refreshMembership,
     language, chooseLanguage,
     logout
-  }}><div className={user ? 'app with-sidebar pruvs-professional core-experience' : 'app pruvs-professional core-experience'}><a className="skip-link" href="#main-content">{t('Skip to content')}</a><header className="topbar"><div className="brand-membership"><Link to="/" className="brand"><picture><source type="image/webp" srcSet="/static/pruvs-logo-compact.webp"/><img src="/static/pruvs-logo.png" alt={t("Pruvs" )} width="146" height="53" decoding="async" /></picture></Link>{user && <Link to="/subscription" className={"membership-plan-badge plan-" + (membership?.plan || "pending")} title={t("View subscriptions and Pruvs Credits" )} aria-label={membership?.plan ? t("Subscription") + ": " + (({free:t("Free"),plus:"Plus",business:"Pro"})[membership.plan] || membership.plan) : t("Subscription loading")}>{membership?.plan ? (({free:'Free',plus:'Plus',business:'Pro'})[membership.plan]||membership.plan).toUpperCase() : "…"}</Link>}</div><div className="row"><div className="core-language-switch" role="group" aria-label={t('Language')}>{['ro','en'].map(code => <button key={code} type="button" lang={code} aria-label={code === 'ro' ? 'RO · Română' : 'EN · English'} aria-pressed={language === code} disabled={savingLanguage} onClick={() => chooseLanguage(code)}>{code.toUpperCase()}</button>)}</div>{user&&<Link className="core-v7160-top-scan" to="/upload"><ScanLine size={17}/> {t("Scan a receipt")}</Link>}<Link to="/support" className="help-link" aria-label={t("Help")}><HelpCircle size={19} /><span>{t("Help")}</span></Link>{user ? <Link to="/account" className="avatar" title={user.name}>{(user.name || user.username || 'P').slice(0, 1).toUpperCase()}</Link> : location.pathname!=="/login" && location.pathname!=="/" && <Link className="secondary small" to="/login">{t("Sign in")}</Link>}</div></header>
+  }}><div className={user ? 'app with-sidebar pruvs-professional core-experience' : 'app pruvs-professional core-experience'}><a className="skip-link" href="#main-content">{t('Skip to content')}</a><header className="topbar"><div className="brand-membership"><Link to="/" className="brand" aria-label="Pruvs"><picture><source type="image/webp" srcSet="/static/pruvs-logo-compact.webp"/><img src="/static/pruvs-logo.png" alt={t("Pruvs" )} width="146" height="53" decoding="async" /></picture></Link>{user && <Link to="/subscription" className={"membership-plan-badge plan-" + (membership?.plan || "pending")} title={t("View subscriptions and Pruvs Credits" )} aria-label={membership?.plan ? t("Subscription") + ": " + (({free:t("Free"),plus:"Plus",business:"Pro"})[membership.plan] || membership.plan) : t("Subscription loading")}>{membership?.plan ? (({free:'Free',plus:'Plus',business:'Pro'})[membership.plan]||membership.plan).toUpperCase() : "…"}</Link>}</div><div className="row"><Appearance compact/><div className="core-language-switch" role="group" aria-label={t('Language')}>{['ro','en'].map(code => <button key={code} type="button" lang={code} aria-label={code === 'ro' ? 'RO · Română' : 'EN · English'} aria-pressed={language === code} disabled={savingLanguage} onClick={() => chooseLanguage(code)}>{code.toUpperCase()}</button>)}</div>{user&&<Link className="core-v7160-top-scan" to="/upload"><ScanLine size={17}/> {t("Scan a receipt")}</Link>}<Link to="/support" className="help-link" aria-label={t("Help")}><HelpCircle size={19} /><span>{t("Help")}</span></Link>{user ? <Link to="/account" className="avatar" title={user.name}>{(user.name || user.username || 'P').slice(0, 1).toUpperCase()}</Link> : location.pathname!=="/login" && location.pathname!=="/" && <Link className="secondary small" to="/login">{t("Sign in")}</Link>}</div></header>
  {user && <aside className="sidebar">{nav.map(([url, label, Icon]) => <NavLink key={url} to={url} end={url === '/' || url === '/admin' || url === '/expenses'}><Icon size={20} /><span>{label}</span>{url === '/inbox' && unreadCount > 0 && <span className="inbox-unread-count" aria-label={`${unreadCount} ${t('unread')}`}>{unreadCount > 99 ? '99+' : unreadCount}</span>}</NavLink>)}<div className="sidebar-bottom"><small>{t("v")}{CLIENT_RELEASE}</small></div></aside>}
  <main id="main-content" data-page={location.pathname.split("/")[1]||"home"} className="content" tabIndex="-1">{languageError && <Message error={languageError}/>}<Connection/><ReleaseUpdateBanner /><ErrorBoundary key={(user?.id || "guest") + ":" + location.pathname}><Suspense fallback={<div className="core-route-loading" role="status" aria-live="polite"><Spinner /></div>}><Routes>
  <Route path="/login" element={user ? <Navigate to={safeNext(new URLSearchParams(location.search).get("next"))} replace /> : <Auth key="login" />} /><Route path="/register" element={user ? <Navigate to={invitedBillDestination(new URLSearchParams(location.search).get("next")) || safeNext(new URLSearchParams(location.search).get("next"))} replace /> : <Auth key="register" mode="register" />} /><Route path="/reset" element={<Auth key="reset" mode="reset" />} /><Route path="/reset-password" element={<Navigate to="/reset" />} /><Route path="/password-reset" element={<Navigate to="/reset" />} />
@@ -277,7 +284,7 @@ function App() {
    {mobileMenuOpen&&<div className="core-v7161-menu-backdrop" onClick={()=>setMobileMenuOpen(false)}>
      <section id="core-more-menu" className="core-v7161-menu-sheet" role="dialog"
        aria-modal="true" aria-label={t("More navigation")} onClick={event=>event.stopPropagation()}>
-       <header><strong>{t("More")}</strong><button type="button" autoFocus onClick={()=>setMobileMenuOpen(false)} aria-label={t("Close menu")}>{t("Close")}</button></header>
+       <header><strong>{t("More")}</strong><Appearance compact/><button type="button" autoFocus onClick={()=>setMobileMenuOpen(false)} aria-label={t("Close menu")}>{t("Close")}</button></header>
        <div className="core-v7161-menu-links">
          {[['/history',t('Receipt history'),ReceiptText],
            ['/inbox',t('Inbox'),Bell],

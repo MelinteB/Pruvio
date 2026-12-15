@@ -53,6 +53,9 @@ export default function RoundTable({ participants = [], myParticipantId, expecte
       <div className="row wrap"><span className="gather-table-count"><Users size={15} /> {people.length} {t('joined')}</span>{typeof onInvite === 'function' && status === 'open' && <button type="button" className="pruvs-invite-table-btn" onClick={onInvite}><UserRoundPlus size={16}/> {t("Invite more")}</button>}</div>
     </div>
     {useRing ? <div ref={scene} className="gather-table-scene">
+      <svg className="seat-lines" aria-hidden="true" viewBox="0 0 90 90" preserveAspectRatio="none">
+        {ordered.map((p,i)=><path key={p.participant_id} pathLength="1" d={'M45 45L'+(15+30*((seats[i]-1)%3))+' '+(15+30*Math.floor((seats[i]-1)/3))}/>)}
+      </svg>
       <div className="gather-table-center" aria-hidden="true">
         <ReceiptText size={25} /><strong>{status === 'open' ? t('Sharing') : t('Closed')}</strong>
       </div>

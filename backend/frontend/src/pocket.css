@@ -127,13 +127,10 @@ html:has(.core-experience){scroll-padding-block:100px 110px}
 }
 @media(max-height:540px){#main-content .pruvs-floating-bill-overview{position:static}}
 @keyframes rise-in{from{opacity:0;transform:translateY(7px)}}
-@keyframes sweep{from{transform:translateY(-42px)}to{transform:translateY(42px)}}
 @keyframes accept-choice{from{transform:scale(.9);opacity:.5}}
 @media(prefers-reduced-motion:no-preference){
- .core-experience :is(.page-title,.activity,.core-bill-page-header,.pruvs-rewards-view,.core-v7161-menu-sheet,.pocket-sheet[open],.auth-card,.pruvs-v7151-voucher,details[open]>:not(summary)){animation:rise-in var(--beat) var(--ease)}
+ .core-experience :is(.activity,.core-v7161-menu-sheet,.pocket-sheet[open],.auth-card,details[open]>:not(summary)){animation:rise-in var(--beat) var(--ease)}
  .core-experience :is(.participant-assignment,.amounts strong,.person-choice[aria-pressed=true] .initial,.split-complete,.stamps span,.pruvs-reward-card[data-state=available],.mobile-nav .active svg){animation:accept-choice 240ms var(--ease)}
- .scan-art .beam{animation:sweep 950ms ease-in-out alternate 2}
- .scan-art.reading .beam{animation-iteration-count:infinite}
 }
 @media(prefers-reduced-motion:reduce){
  .core-experience *,.core-experience *::before,.core-experience *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
@@ -170,7 +167,6 @@ html:has(.core-experience){scroll-padding-block:100px 110px}
 #main-content .pruvs-rewards-progress-card .stamps [data-state=Missing]{background:white}
 #main-content .pruvs-rewards-progress-card .stamps [data-state=Submitted]{border-style:solid}
 #main-content .pruvs-rewards-progress-card .stamps [data-state=Missing] svg{opacity:.42}
-#main-content .pruvs-v7150-scan-head:has(.reading) .beam{animation-iteration-count:infinite}
 #main-content .loading::after{content:"";display:block;width:40%;height:10px;border-radius:10px;background:#d3dff8}
 @media(prefers-reduced-motion:no-preference){
  #main-content .loading::after{animation:skeleton 1s ease-in-out alternate infinite}

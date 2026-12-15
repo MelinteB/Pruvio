@@ -1,3 +1,4 @@
+import {Mark} from './Motion';
 import {QRCodeSVG} from 'qrcode.react';
 import CompanyProfiles,{CompanyMark} from './CompanyProfiles';
 import {reviewExpenses} from './expenseReview';
@@ -111,16 +112,17 @@ export function ExpenseNew(){
 function csv(rows){return '\uFEFF'+rows.map(row=>row.map(v=>{const text=String(v??'');const safe=/^[\s]*[=+@-]/.test(text)?"'"+text:text;return '"'+safe.replaceAll('"','""')+'"'}).join(',')).join('\r\n')}
 export function ExpenseView(){
   const {id}=useParams();const report=useLoad(()=>request('/expenses/reports/'+id),[id]);const r=report.data;
+  const [pdfReady,setPdfReady]=useState(false);
   const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
-  async function downloadPdf(){setPdfBusy(true);setPdfError('');try{
+  async function downloadPdf(){setPdfReady(false);setPdfBusy(true);setPdfError('');try{
     const response=await fetch('/api/v1/expenses/reports/'+id+'/pdf',{credentials:'same-origin',cache:'no-store',headers:headers()});
     if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.detail||t('Could not generate expense PDF.'))}
-    const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pruvs-expense-'+id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pruvs-expense-'+id+'.pdf';a.click();setPdfReady(true);setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(error){setPdfError(error.message)}finally{setPdfBusy(false)}}
   function download(){const headings=['Date','Source type','Category','Merchant','Reference','Business reason','Claim amount','Currency','Reference amount','Reference currency','Reference rate','Rate source','Rate date','VAT entered','Paid by','Source','Notes','Company','Report ID'];const rows=r.items.map(i=>[i.expense_date,t(i.kind==='bill'?'Personal split share':'Receipt'),t(categories[i.category]||i.category),i.merchant,i.invoice_number,i.business_reason,i.claimed_amount,i.currency,i.converted_amount||'',r.reference_conversion?.currency||'',i.fx_rate||'',i.fx_manual?'Manual':(i.fx_provider||r.reference_conversion?.provider||'ECB').toUpperCase(),i.fx_date||'',i.vat_amount,t(i.paid_by==='company'?'Company':'Employee'),i.source_url,i.notes,r.company.name,r.id]);const blob=new Blob([csv([headings.map(t),...rows])],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pruvs-expense-'+r.id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   if(report.loading)return <Spinner/>;if(report.error)return <Message error={report.error}/>;if(!r)return null;
   const travel=Object.entries(detailLabels).filter(([key])=>!['purpose','origin','destination','departure_date','return_date','project','cost_center','approver','advance_amount','advance_currency'].includes(key)&&r.details[key]);
-  return <div className="expense-print">{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row no-print"><button disabled={pdfBusy} onClick={downloadPdf}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button onClick={()=>window.print()}>{t('Print summary')}</button><button onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{pdfError&&<Message error={pdfError}/>}
+  return <div className="expense-print">{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row no-print"><button disabled={pdfBusy} onClick={downloadPdf}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button onClick={()=>window.print()}>{t('Print summary')}</button><button onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{pdfBusy&&<div className="pdf-assembly no-print" role="status"><Mark kind="report"/>{t('Preparing PDF…')}</div>}{pdfReady&&<div className="no-print"><Message>{t('PDF ready')}</Message></div>}{pdfError&&<Message error={pdfError}/>}
     <div className="report-balances no-print">{Object.entries(r.totals||{}).map(([currency,total])=><section key={currency}>
       <small>{t('Expense total')}</small><strong>{money(total,currency)}</strong>
       {<span>{t(Number(r.reimbursement?.[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement?.[currency]||0)),currency)}</span>}
