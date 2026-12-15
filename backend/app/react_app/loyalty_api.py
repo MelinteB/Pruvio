@@ -55,6 +55,10 @@ def memberships(identity=Depends(current)):
 def wallet(identity=Depends(current)):
     return call_business('/v1/customer/wallet', user_id=identity[0].id)
 
+@router.get('/voucher-purchases')
+def voucher_purchases(offset:int=Query(0,ge=0),identity=Depends(current)):
+    return call_business('/v1/customer/voucher-purchases',user_id=identity[0].id,params={'offset':offset})
+
 @router.get('/redemptions')
 def redemptions(identity=Depends(current)):
     return call_business('/v1/customer/redemptions',user_id=identity[0].id)

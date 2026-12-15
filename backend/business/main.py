@@ -761,6 +761,25 @@ def merchant_reconciliation_csv(staff:Staff=Depends(merchant_actor),db:Session=D
         'Content-Disposition':'attachment; filename="pruvs-business-reconciliation.csv"',
         'Cache-Control':'no-store'})
 
+@app.get('/v1/customer/voucher-purchases')
+def customer_voucher_purchases(offset:int=Query(0,ge=0),consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
+    # The ledger is authoritative. Never estimate from current campaign values or unused rewards.
+    scope=(DiscountRedemption.consumer_id==consumer_id,
+           DiscountRedemption.verification_source=='merchant_attested',
+           DiscountRedemption.discount_minor>0,
+           DiscountRedemption.sale_amount_minor>=DiscountRedemption.discount_minor)
+    totals=db.execute(select(DiscountRedemption.currency,
+        func.count(DiscountRedemption.id),func.sum(DiscountRedemption.discount_minor),
+        func.sum(DiscountRedemption.sale_amount_minor)).where(*scope)
+        .group_by(DiscountRedemption.currency).order_by(DiscountRedemption.currency)).all()
+    rows=db.scalars(select(DiscountRedemption).where(*scope).order_by(
+        DiscountRedemption.created_at.desc(),DiscountRedemption.id.desc()).offset(offset).limit(50)).all()
+    total_count=sum(int(row[1]) for row in totals)
+    return {'totals':[{'currency':row[0],'count':int(row[1]),'discount_minor':int(row[2]),
+                       'sale_amount_minor':int(row[3])} for row in totals],
+            'count':total_count,'rows':[redemption_json(db,row) for row in rows],
+            'next_offset':offset+len(rows) if len(rows)==50 and offset+len(rows)<total_count else None}
+
 @app.get('/v1/customer/redemptions')
 def customer_redemptions(consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     rows=db.scalars(select(DiscountRedemption).where(
