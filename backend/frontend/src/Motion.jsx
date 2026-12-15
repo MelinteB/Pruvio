@@ -1,4 +1,4 @@
-import React from 'react';
+import React,{useId} from 'react';
 import {BadgePercent, Bell, BookOpen, ChartColumn, CircleHelp, ClipboardList, CreditCard,
  Files, FolderKanban, Gift, KeyRound, MailOpen, MapPin, Plane, QrCode, ReceiptText,
  ScanLine, Shield, Ticket, UserRound, Users, Wallet, Send, Split, Coins} from 'lucide-react';
@@ -52,18 +52,47 @@ const scenes={
   scan:['M20 9H52V55H20Z','M7 20V7H16M56 7H65V20M7 44V57H16M56 57H65V44','M28 20H44M28 28H40M11 37H61']
 };
 const aliases={join:'invitation',invite:'invitation',receipts:'receipt',gift:'rewards',discount:'rewards',upload:'scan',account:'profile',inbox:'signal',notifications:'notification','account-profile':'profile','account-contact':'contact','account-social':'projects','account-membership':'subscription','account-payments':'payment','account-work':'trip','account-privacy':'secure','account-support':'support',register:'profile',privacy:'secure',login:'secure','account-security':'secure'};
+// Individually drawn layered objects: receipt, distribution, archive, report, wallet and identity.
+const layered={
+ scan:{back:'M19 11H55V54H19Z',base:'M16 8H52V53L46 49L40 53L34 49L28 53L22 49L16 53Z',pieces:[['M7 20V7H19M53 7H65V20M7 44V57H19M53 57H65V44','outline','frame'],['M10 34H62','outline','beam']],line:'M24 19H43M24 26H38M24 43H43'},
+ split:{back:'M32 13H40V35H59V39H13V35H32Z',base:'M25 5H47Q52 5 52 10V20Q52 25 47 25H25Q20 25 20 20V10Q20 5 25 5Z',pieces:[['M8 40H20Q24 40 24 44V52Q24 56 20 56H8Q4 56 4 52V44Q4 40 8 40Z','solid','left'],['M30 40H42Q46 40 46 44V52Q46 56 42 56H30Q26 56 26 52V44Q26 40 30 40Z','solid','middle'],['M52 40H64Q68 40 68 44V52Q68 56 64 56H52Q48 56 48 52V44Q48 40 52 40Z','solid','right']],line:'M29 15H43M10 48H18M32 48H40M54 48H62'},
+ history:{back:'M24 7H59Q65 7 65 13V36Q65 42 59 42H24Q18 42 18 36V13Q18 7 24 7Z',base:'M14 29H49Q55 29 55 35V55Q55 61 49 61H14Q8 61 8 55V35Q8 29 14 29Z',pieces:[['M19 18H54Q60 18 60 24V45Q60 51 54 51H19Q13 51 13 45V24Q13 18 19 18Z','middle','stack']],line:'M18 39H44M18 46H39M18 53H31'},
+ expenses:{back:'M13 8H65V59H8V13Z',base:'M12 5H57Q62 5 62 10V52Q62 57 57 57H12Q7 57 7 52V10Q7 5 12 5Z',pieces:[['M16 39H25V50H16Z','solid','bar1'],['M31 30H40V50H31Z','middle','bar2'],['M46 20H55V50H46Z','solid','bar3']],line:'M15 14H35M15 21H27'},
+ wallet:{back:'M23 7H53Q59 7 59 13V33H23Q17 33 17 27V13Q17 7 23 7Z',base:'M12 29H60Q66 29 66 35V54Q66 60 60 60H12Q6 60 6 54V35Q6 29 12 29Z',pieces:[['M17 17H57Q63 17 63 23V40H17Q11 40 11 34V23Q11 17 17 17Z','middle','stack']],front:[['M53 39H66V52H53Q46 52 46 46Q46 39 53 39Z','deep','clasp']],line:'M54 45H54.4'},
+ secure:{back:'M36 5L61 15V31Q59 48 36 59Q13 48 11 31V15Z',base:'M36 12L55 20V32Q53 45 36 53Q19 45 17 32V20Z',pieces:[['M29 32V25A7 7 0 0 1 43 25V32','outline','lock'],['M27 32H45V45H27Z','solid','lock']],line:'M36 38V40',lineWhite:true},
+ bills:{back:'M16 10H57Q62 10 62 15V38H16Q10 38 10 32V16Q10 10 16 10Z',base:'M12 30H53Q59 30 59 36V55Q59 60 53 60H12Q6 60 6 55V36Q6 30 12 30Z',pieces:[['M14 20H55Q61 20 61 26V45H14Q8 45 8 39V26Q8 20 14 20Z','middle','stack']],line:'M16 40H48M16 48H37'},
+ receipt:{back:'M21 7H55V57H21Z',base:'M16 5H42L55 18V58L48 54L40 58L32 54L24 58L16 54Z',pieces:[['M42 5V18H55Z','middle','fold']],line:'M24 26H46M24 34H39M24 43H46'}
+};
 export function Mark({kind,small=false}){
+  const id=useId();
   const Symbol=marks[kind]||ReceiptText;
   if(small)return <Symbol size={20} aria-hidden="true" className="motion-symbol"/>;
   const family=motionFamilies[kind]||'default';
   const scene=aliases[kind]||kind;
   const paths=scenes[scene];
   if(!Array.isArray(paths))return <Symbol aria-hidden="true" className="motion-mark" color="var(--action)"/>;
-  return <svg viewBox="0 0 72 64" aria-hidden="true" className="motion-mark" data-motion={family} data-scene={scene} key={kind}
-    stroke="var(--action)" strokeWidth="3.3" strokeLinejoin="round" strokeLinecap="round" fill="none">
-    <path d={paths[0]} className="form-base" fill={scene==='home'?'var(--action)':'var(--soft)'}/>
-    <path d={paths[1]} className="form-layer" fill={scene==='home'?'var(--tint)':'none'}/>
-    <path d={paths[2]} className="form-line" pathLength="1"/>
+  const design=layered[scene];
+  const solid=['split','history','wallet','bills'].includes(scene);
+  const piece=([d,tone,move],i)=><path key={i} d={d} data-piece={move} className={'motion-piece tone-'+tone}
+    fill={tone==='solid'?'url(#'+id+'-blue)':tone==='middle'?'var(--motion-mid)':tone==='deep'?'var(--motion-deep)':'none'}
+    stroke={tone==='outline'?'var(--action)':'none'}/>;
+  return <svg viewBox="0 0 72 64" aria-hidden="true" focusable="false" className="motion-mark" data-motion={family} data-scene={scene} data-layered={design?'true':undefined} key={kind}
+    stroke="var(--action)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" fill="none">
+    <defs><linearGradient id={id+'-blue'} x1="0%" y1="0%" x2="100%" y2="100%"><stop stopColor="var(--motion-bright)"/><stop offset="1" stopColor="var(--motion-deep)"/></linearGradient></defs>
+    <rect className="motion-plinth" x="3" y="3" width="66" height="58" rx="18" fill="var(--soft)" stroke="none"/>
+    {design?<g className="motion-object">
+      <path d={design.back} className="motion-back" fill="var(--motion-pale)" stroke="none"/>
+      {solid&&scene!=='split'&&design.pieces.map(piece)}
+      <path d={design.base} className={'form-base '+(solid?'motion-solid':'motion-paper')} fill={solid?'url(#'+id+'-blue)':'var(--surface)'} stroke={solid?'none':'var(--action)'}/>
+      {(!solid||scene==='split')&&design.pieces.map(piece)}
+      {design.front?.map(piece)}
+      <path d={design.line} className="form-line" pathLength="1" stroke={solid||design.lineWhite?'var(--motion-on-blue)':'var(--action)'}/>
+    </g>:<g className="motion-object">
+      <path d={paths[0]} className="motion-back" fill="var(--motion-pale)" stroke="none" transform="translate(2 3)"/>
+      <path d={paths[0]} className="form-base" fill="var(--surface)"/>
+      <path d={paths[1]} className="form-layer"/>
+      <path d={paths[2]} className="form-line" pathLength="1"/>
+    </g>}
   </svg>
 }
 export function ScreenMark({kind}){

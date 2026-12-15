@@ -156,3 +156,38 @@
 }
 @keyframes draw-perforation{from{opacity:0;transform:translateY(-5px)}}
 @keyframes reset-mark{from{opacity:.15;transform:rotate(-18deg)}}
+
+/* Layered, finite, functional motion. The resting object is complete. */
+.app.core-experience{--motion-bright:#477ff0;--motion-deep:#204cba;--motion-mid:#759ce9;--motion-pale:#bdd0f5;--motion-on-blue:#fff;--motion-pop:cubic-bezier(.18,.83,.28,1.14)}
+[data-appearance=dark] .app.core-experience{--motion-bright:#5483df;--motion-deep:#234ca9;--motion-mid:#5f8bdc;--motion-pale:#345182}
+#main-content .motion-heading .motion-mark{width:clamp(42px,4.7vw,58px);overflow:visible}
+.motion-object{transform-box:view-box;transform-origin:center}
+.motion-piece,.motion-back,.motion-plinth{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ .motion-object{animation:object-pop 460ms var(--motion-pop) both}
+ .motion-plinth{animation:plinth-in 280ms var(--ease) both}
+ .motion-mark[data-layered] .form-base{animation:face-rise 380ms 35ms var(--motion-pop) both}
+ .motion-mark[data-layered] .motion-back{animation:rear-rise 400ms 75ms var(--ease) both}
+ .motion-mark[data-layered] .form-line{animation:draw-stroke 260ms 210ms var(--ease) backwards}
+ .motion-piece{animation:piece-rise 360ms 110ms var(--motion-pop) both}
+ .motion-piece[data-piece=left]{--piece-x:16px;--piece-y:-14px}
+ .motion-piece[data-piece=middle]{--piece-y:-18px;animation-delay:145ms}
+ .motion-piece[data-piece=right]{--piece-x:-16px;--piece-y:-14px;animation-delay:180ms}
+ .motion-piece[data-piece=stack]{--piece-x:3px;--piece-y:13px}
+ .motion-piece[data-piece=frame]{animation:frame-open 340ms 100ms var(--ease) both}
+ .motion-piece[data-piece=beam]{animation:beam-sweep 420ms 170ms var(--ease) both}
+ .motion-piece[data-piece=fold]{animation:unfold 380ms 130ms var(--ease) both;transform-origin:top}
+ .motion-piece[data-piece=clasp]{--piece-x:8px;--piece-y:0px;animation-delay:180ms}
+ .motion-piece[data-piece=lock]{animation-delay:190ms}
+ .motion-piece:is([data-piece=bar1],[data-piece=bar2],[data-piece=bar3]){transform-origin:bottom;animation:bar-rise 320ms 100ms var(--motion-pop) both}
+ .motion-piece[data-piece=bar2]{animation-delay:145ms}
+ .motion-piece[data-piece=bar3]{animation-delay:190ms}
+}
+@keyframes object-pop{0%{opacity:0;transform:translateY(7px) scale(.8)}72%{opacity:1;transform:translateY(-1px) scale(1.035)}100%{opacity:1;transform:none}}
+@keyframes plinth-in{from{opacity:0;transform:scale(.88)}}
+@keyframes face-rise{from{opacity:.3;transform:translateY(5px) scale(.9)}}
+@keyframes rear-rise{from{opacity:0;transform:translate(-3px,7px)}}
+@keyframes piece-rise{from{opacity:.15;transform:translate(var(--piece-x,0),var(--piece-y,8px)) scale(.9)}}
+@keyframes frame-open{from{opacity:0;transform:scale(.76)}}
+@keyframes beam-sweep{0%{opacity:0;transform:translateY(-14px)}25%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes bar-rise{from{opacity:.2;transform:scaleY(.08)}}

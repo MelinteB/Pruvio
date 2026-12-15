@@ -54,3 +54,15 @@ it('separates home campaign artwork from readable offer copy',async()=>{
  expect(copy.textContent).toContain('A Roast Worth Coming Back For');
  expect(screen.getByRole('link',{name:/See loyalty program/}).getAttribute('href')).toBe('/rewards?program=2');
 });
+
+
+it('renders layered independent motion pieces and unique local gradient ids',async()=>{
+ const {Mark}=await import('./Motion');
+ const {container}=render(<>{['upload','split','history','expenses','wallet','login','history'].map((kind,i)=><Mark key={i} kind={kind}/>)}</>);
+ const objects=[...container.querySelectorAll('svg[data-layered="true"]')];
+ expect(objects).toHaveLength(7);
+ expect(objects.every(el=>el.querySelector('.motion-back')&&el.querySelector('.motion-piece')&&el.getAttribute('aria-hidden')==='true')).toBe(true);
+ const ids=[...container.querySelectorAll('linearGradient')].map(e=>e.id);
+ expect(new Set(ids).size).toBe(ids.length);
+ expect(container.querySelector('.motion-spark')).toBeNull();
+});

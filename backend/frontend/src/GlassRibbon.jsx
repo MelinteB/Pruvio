@@ -1,9 +1,9 @@
 import React,{useId} from 'react';
 
 // Two cubic edges with interpolated glass ribs, sized by the surrounding heading.
-const ribbon=Array.from({length:42},(_,i)=>{
- const f=i/41;
- return {d:'M '+(7+21*f)+' '+(65+24*f)+' C '+(28+10*f)+' '+(-30+57*f)+' '+(65+10*f)+' '+(130-14*f)+' '+(109+22*f)+' '+(46+22*f)+' S '+(171+9*f)+' '+(2+29*f)+' '+(194-6*f)+' '+(25+24*f),edge:i===0||i===41};
+const ribbon=Array.from({length:28},(_,i)=>{
+ const f=i/27;
+ return {d:'M '+(7+21*f)+' '+(65+24*f)+' C '+(28+10*f)+' '+(-30+57*f)+' '+(65+10*f)+' '+(130-14*f)+' '+(109+22*f)+' '+(46+22*f)+' S '+(171+9*f)+' '+(2+29*f)+' '+(194-6*f)+' '+(25+24*f),edge:i===0||i===27};
 });
 export default function GlassRibbon(){
  const id=useId();
