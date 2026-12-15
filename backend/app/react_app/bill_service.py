@@ -998,6 +998,7 @@ def list_split_bill_sessions_for_user(
             "participant_token": participant.participant_token,
             "created_at": session.created_at,
             "settled_at": session.settled_at,
+            "joined_participants_count": summary["joined_participants_count"],
             "bill_total": summary["bill_total"],
             "assigned_total": summary["assigned_total"],
             "remaining_total": summary["remaining_total"],
