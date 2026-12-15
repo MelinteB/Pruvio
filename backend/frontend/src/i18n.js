@@ -1553,7 +1553,7 @@ Object.assign(ro, {
 });
 
 Object.assign(ro,{
-  'Receipt library':'Bonurile mele','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
+  'Receipt library':'Bonuri','Recent receipts':'Bonuri recente','Shared bill':'Notă comună',
   'Keep all four corners in view':'Încadrează toate cele patru colțuri',
   'Share item':'Împarte articolul','Choose at least two people':'Alege cel puțin două persoane',
   'Approved':'Aprobat','Submitted':'Trimis','Missing':'Lipsă','Items allocated':'Articole repartizate',
@@ -1836,3 +1836,15 @@ Object.assign(ro,{
  'Current share':'Partea curentă','Hi':'Salut','Here is our shared bill on Pruvs.':'Aici găsești nota noastră pe Pruvs.'
 });
 Object.assign(ro,{'Switch back to item selection before changing participants.':'Revino la selectarea produselor înainte de a modifica participanții.'});
+
+Object.assign(ro,{
+ 'Unassigned':'Nealocat','Partially assigned':'Alocat parțial',
+ 'Receipt origin':'Originea bonului','My scans':'Scanările mele','My scan':'Scanarea mea',
+ 'Shared with me':'Primite','Search merchants':'Caută un comerciant','Filters':'Filtre',
+ 'Check receipt':'Verifică bonul','To split':'De împărțit','Overview':'Rezumat','Original':'Original',
+ 'Zoom in':'Mărește','Zoom out':'Micșorează','Original receipt':'Bonul original',
+ 'Open the saved copy to inspect this document.':'Deschide copia salvată pentru a consulta documentul.',
+ 'Shared':'Partajat','Removed':'Eliminate','Manage removed':'Vezi bonurile eliminate','Show archived':'Vezi arhiva',
+ 'Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.':'Ștergi definitiv bonul, datele extrase și copia din cloud, dacă există? Acțiunea este ireversibilă.',
+ 'The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.':'Originalul este disponibil doar pe dispozitivul folosit la scanare. Ștergerea datelor browserului poate elimina copia locală.'
+});

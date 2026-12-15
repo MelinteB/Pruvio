@@ -3,7 +3,8 @@ import { money } from './api';
 import { t } from './i18n';
 
 /** Presentation only: show the values saved from OCR without recalculating or editing them. */
-export function ReceiptPaper({ receipt }) {
+export function ReceiptPaper({ receipt, split }) {
+  const allocations = new Map((split?.items || []).map(item=>[item.item_id,item]));
   const items = Array.isArray(receipt?.items) ? receipt.items : [];
   const merchant = receipt?.merchant_name || t('Receipt');
   const currency = receipt?.currency;
@@ -35,6 +36,10 @@ export function ReceiptPaper({ receipt }) {
                   {item.translated_name && item.translated_name !== item.name &&
                     <span className="pruvs-thermal-translation">{item.translated_name}</span>}
                   <span className="pruvs-thermal-unit">{item.quantity} × {amount(item.unit_price)}</span>
+                  {allocations.has(item.id)&&split.allocation_mode!=='equal'&&
+                    <span className="line-allocation">{allocations.get(item.id).assignments?.map(a=>a.assigned_to).filter(Boolean).join(', ')||t('Unassigned')}
+                      {allocations.get(item.id).status==='partial'&&' · '+t('Partially assigned')}
+                    </span>}
                 </td>
                 <td className="pruvs-thermal-item-total">{amount(item.total_price)}</td>
               </tr>
