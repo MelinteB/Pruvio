@@ -148,21 +148,21 @@ export function Feature({campaign:p,onRead,onReady}){
     {!failed&&media.length===1&&media[0].media_type.startsWith('image/')?
       <div className="pruvs-campaign-media-carousel"><img decoding="async" className="pruvs-campaign-creative-media" src={media[0].media_url} alt={media[0].media_alt||p.headline} onLoad={()=>setReady(true)} onError={mediaFailed}/></div>:
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t} onMediaReady={()=>setReady(true)}
-      onMediaError={mediaFailed}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
+      onMediaError={mediaFailed} mediaControls/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
-      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.merchant_name||p.store_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.merchant_name||p.store_name}</strong>{p.store_name&&p.merchant_name&&p.store_name!==p.merchant_name&&<small><MapPin size={13}/>{p.store_name}</small>}</span></div>
+      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.merchant_name||p.store_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.merchant_name||p.store_name}</strong></span></div>
       <h3>{p.headline}</h3></div>
       <p className="feature-terms">
-        <span><ReceiptText size={16}/>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
+        <span>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
         {Number(p.min_purchase_minor)>0&&<span>{t('Minimum')} {amount(p.min_purchase_minor)}</span>}
-        {p.reward_minor!=null&&<strong className="poster-reward"><b>{(Number(p.reward_minor)/100).toFixed(2)}</b><span>{p.currency} {t('reward')}</span></strong>}
+        {p.reward_minor!=null&&<strong className="poster-reward"><b>{amount(p.reward_minor)}</b><span>{t('reward')}</span></strong>}
       </p>
     </div>
     <div className="feature-copy">
       <div className="feature-actions">
-        <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span className="program-full">{t('See loyalty program')}</span><span className="program-short" aria-hidden="true">{t('View offer')}</span><ArrowUpRight size={17}/></Link>
+        <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span>{t('View offer')}</span><ArrowUpRight size={17}/></Link>
         <details onToggle={e=>onRead(e.currentTarget.open)}>
-          <summary aria-label={t('Details & directions')}><span className="program-full">{t('Details & directions')}</span><span className="program-short" aria-hidden="true">{t('Details')}</span><ChevronDown size={16}/></summary>
+          <summary aria-label={t('Details & directions')}><span>{t('Details')}</span><ChevronDown size={16}/></summary>
           <div className="feature-details">
             {p.message&&<p>{p.message}</p>}
             {p.store_address&&<p>{p.store_address}</p>}

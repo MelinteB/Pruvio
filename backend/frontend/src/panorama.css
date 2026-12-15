@@ -183,3 +183,15 @@
  #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-image-heading{animation:offer-slide-in 480ms cubic-bezier(.22,1,.36,1) both}
  #main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .feature-terms{animation:offer-slide-in 440ms 90ms cubic-bezier(.22,1,.36,1) both}
 }
+
+/* Editorial campaign hierarchy: strong merchant identity, calm type and one rules strip. */
+#main-content .home-dashboard-v2 .feature-image-heading{gap:7px;margin-bottom:12px}
+#main-content .home-dashboard-v2 .feature-image-heading h3{font-size:clamp(1.3rem,2.4cqw,2.05rem);font-weight:680;letter-spacing:-.025em;line-height:1.18}
+#main-content .home-dashboard-v2 .merchant-brand{font-size:clamp(.94rem,1.55cqw,1.2rem);gap:10px;font-weight:650}
+#main-content .home-dashboard-v2 :is(.merchant-widget-logo,.merchant-widget-initial){width:clamp(52px,6.2cqw,76px);height:clamp(52px,6.2cqw,76px)}
+#main-content .home-dashboard-v2 .feature-terms{gap:6px 12px;font-size:.86rem;padding:10px 12px;align-items:center}
+#main-content .home-dashboard-v2 .poster-reward{margin-inline-start:auto;gap:4px;font-size:.85rem;align-items:baseline;color:var(--offer-accent)}
+#main-content .home-dashboard-v2 .poster-reward b{font-size:clamp(1rem,1.6cqw,1.35rem);letter-spacing:-.02em}
+#main-content .home-dashboard-v2 .feature-actions{justify-content:flex-start;gap:12px}
+#main-content .home-dashboard-v2 .feature-copy{padding-top:6px}
+@container(max-width:780px){#main-content .home-dashboard-v2 .poster-reward{margin-inline-start:0}#main-content .home-dashboard-v2 .feature-image-heading h3{font-size:clamp(1.25rem,5.3cqw,1.8rem)}}

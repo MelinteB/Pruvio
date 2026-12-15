@@ -1,4 +1,5 @@
 const ro={
+ 'Play story':'Redă povestea','Story slides':'Slide-uri poveste','Previous media':'Imagine anterioară','Next media':'Imagine următoare',
   "Bill chat":"Chat notă de plată",
   "Bill messages":"Mesajele notei de plată",
   "New bill message":"Mesaj nou în nota de plată",

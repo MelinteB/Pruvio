@@ -3,6 +3,12 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ 'Story created and added to your preview. Save the draft to keep it.':'Povestea a fost creată și adăugată în previzualizare. Salvează ciorna pentru a o păstra.',
+ 'The movie was not stored. Your photos are kept; try creating the story again.':'Filmul nu a fost salvat. Fotografiile sunt păstrate; încearcă din nou.',
+ 'Photos changed. Create the story again to include the new selection.':'Fotografiile s-au schimbat. Creează din nou povestea pentru noua selecție.',
+ 'Could not create the short story. {detail}':'Povestea nu a putut fi creată. {detail}',
+ 'Story added · {count} photos + movie':'Poveste adăugată · {count} fotografii + film',
+ 'Play story':'Redă povestea','Story slides':'Slide-uri poveste','Previous media':'Imagine anterioară','Next media':'Imagine următoare',
  'Merchant logo':'Sigla comerciantului',
  'Upload your official logo. It stays separate from the AI artwork and appears on the customer widget.':'Încarcă sigla oficială. Aceasta rămâne separată de imaginea AI și apare în widgetul clientului.',
  'Upload logo':'Încarcă sigla',
