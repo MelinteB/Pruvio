@@ -127,6 +127,8 @@ function distance(p,origin){
 export function Feature({campaign:p,onRead,onReady}){
   const [failed,setFailed]=useState(false);
   const [ready,setReady]=useState(false);
+  const [logoBroken,setLogoBroken]=useState(false);
+  useEffect(()=>setLogoBroken(false),[p.merchant_logo_url]);
   const failedUrls=useRef(new Set());
   const media=campaignMediaAssets(p,p.gallery).filter(a=>/^https:\/\//i.test(a.media_url));
   const signature=media.map(a=>a.media_url+'|'+a.media_type).join('\n');
@@ -149,7 +151,7 @@ export function Feature({campaign:p,onRead,onReady}){
       onMediaError={mediaFailed}/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
     <div className="feature-copy">
-      <span className="feature-merchant"><MapPin size={15}/>{p.store_name||p.merchant_name}</span>
+      <div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.merchant_name||p.store_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.merchant_name||p.store_name}</strong>{p.store_name&&p.merchant_name&&p.store_name!==p.merchant_name&&<small><MapPin size={13}/>{p.store_name}</small>}</span></div>
       <h3>{p.headline}</h3>
       <p className="feature-terms">
         <span><ReceiptText size={16}/>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>

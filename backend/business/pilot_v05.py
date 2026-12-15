@@ -90,7 +90,13 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
     from .campaign_gallery_v0624 import gallery_assets
     assets=gallery_assets(db,p)
     from .media_assets_v0725 import promotion_media_assets
-    media_assets=promotion_media_assets(db,p.merchant_id,p.id) if assets or include_media_keys else []
+    media_assets=promotion_media_assets(db,p.merchant_id,p.id)
+    logo_key=next((asset['media_key'] for asset in media_assets if asset['asset_kind']=='logo'),None)
+    logo_url=None
+    if logo_key:
+        from .media_v067 import bucket_config,media_url as asset_url
+        try:logo_url=asset_url(bucket_config(),logo_key)
+        except HTTPException:pass
     media_url,media_type=p.media_url,p.media_type
     # Older gallery saves replaced the movie URL with the cover photo, while
     # retaining the merchant-owned render in the durable media registry.
@@ -111,6 +117,7 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
             'created_at':created.isoformat() if created else None,
             'published_at':published.isoformat() if published else None,
             'merchant_name':merchant.name if merchant else '',
+            'merchant_logo_url':logo_url,
             'store_latitude':store.latitude if store else None,
             'store_longitude':store.longitude if store else None,
             'google_place_id':_promo_google_place_id(db,store),
@@ -130,6 +137,7 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
             'duration_days':p.duration_days}
     if include_media_keys:
         result['media_assets']=media_assets
+        result['merchant_logo_key']=logo_key
     return result
 
 class CampaignCopyFeedback(BaseModel):
@@ -148,6 +156,7 @@ class PromotionIn(BaseModel):
     gallery_keys: list[str]|None = Field(default=None,max_length=5)
     media_key: str|None = Field(default=None,max_length=500)
     rendered_media_key: str|None = Field(default=None,max_length=500)
+    merchant_logo_key: str|None = Field(default=None,max_length=500)
     ai_feedback: CampaignCopyFeedback|None = None
 
     @field_validator('headline','message',mode='before')
@@ -214,6 +223,9 @@ def merchant_create_promo(payload:PromotionIn,staff:Staff=Depends(merchant_actor
     from .media_assets_v0725 import set_promotion_media
     set_promotion_media(db,staff.merchant_id,promo.id,
         list(payload.gallery_keys or []) + [key for key in (payload.media_key,payload.rendered_media_key) if key])
+    if payload.merchant_logo_key:
+        from .media_assets_v0725 import set_promotion_logo
+        set_promotion_logo(db,staff.merchant_id,promo.id,payload.merchant_logo_key)
     db.commit();db.refresh(promo)
     return promo_json(promo,db,include_media_keys=True)
 
@@ -243,6 +255,9 @@ def update_promotion_draft(promotion_id:str,payload:PromotionIn,
     if payload.model_fields_set.intersection({'gallery_keys','media_key','rendered_media_key'}):
         set_promotion_media(db,staff.merchant_id,promo.id,
             list(payload.gallery_keys or []) + [key for key in (payload.media_key,payload.rendered_media_key) if key])
+    if 'merchant_logo_key' in payload.model_fields_set:
+        from .media_assets_v0725 import set_promotion_logo
+        set_promotion_logo(db,staff.merchant_id,promo.id,payload.merchant_logo_key)
     promo.headline=payload.headline
     promo.message=payload.message
     promo.duration_days=payload.duration_days

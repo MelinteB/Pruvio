@@ -1,4 +1,4 @@
-import React,{useId} from 'react';
+import React,{useEffect,useId,useRef,useState} from 'react';
 
 // Continuous curved optical surface, with shaded faces and fine glass ribs.
 // No WebGL, video, network assets or running animation loop.
@@ -8,8 +8,18 @@ const face='M7 65 C28 -30 65 130 109 46 S171 2 194 25 L188 49 C180 31 187 20 131
 const ribs=Array.from({length:44},(_,i)=>rib(i/43));
 export default function GlassRibbon(){
  const id=useId();
+ const ref=useRef(null);
+ const [visible,setVisible]=useState(()=>!document.hidden);
+ const [inView,setInView]=useState(true);
+ useEffect(()=>{
+  const update=()=>setVisible(!document.hidden);
+  document.addEventListener('visibilitychange',update);
+  const observer=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(([entry])=>setInView(entry.isIntersecting)):null;
+  if(ref.current)observer?.observe(ref.current);
+  return()=>{document.removeEventListener('visibilitychange',update);observer?.disconnect()};
+ },[]);
  const key=s=>id+'-'+s;
- return <svg viewBox="-4 -10 216 126" className="glass-ribbon" fill="none" aria-hidden="true" focusable="false">
+ return <svg ref={ref} data-motion-paused={!visible||!inView} viewBox="-12 -18 232 144" className="glass-ribbon" fill="none" aria-hidden="true" focusable="false">
   <defs>
    <linearGradient id={key('glass')} x1="0%" y1="15%" x2="100%" y2="65%">
     {['#bde7ff','#549cff','#1344d1','#8ed8ff','#0528a4','#1458f4','#bcecff'].map((c,i)=><stop key={i} offset={i/6} stopColor={c}/>)}
@@ -20,12 +30,12 @@ export default function GlassRibbon(){
    <clipPath id={key('clip')}><path d={face}/></clipPath>
   </defs>
   <ellipse cx="104" cy="99" rx="91" ry="12" fill={'url(#'+key('shadow')+')'}/>
-  <g className="glass-object">
+  <g className="glass-object"><g className="glass-flex">
    <path d={face} fill={'url(#'+key('glass')+')'} stroke="#76adff" strokeWidth=".55"/>
    <path d={face} fill={'url(#'+key('light')+')'}/>
    <g clipPath={'url(#'+key('clip')+')'} stroke={'url(#'+key('ribs')+')'}>{ribs.map((d,i)=><path key={i} d={d} strokeWidth=".48" opacity={i%4===0?.85:.58}/>)}</g>
    <path d={rib(0)} stroke="#e2f5ff" strokeWidth="1.15"/>
    <path d={rib(1)} stroke="#1857dc" strokeWidth="1.05" opacity=".8"/>
-  </g>
+  </g></g>
  </svg>
 }

@@ -160,3 +160,25 @@ def test_diagnostics_accept_valid_hostname(monkeypatch):
         monkeypatch.setenv(key, value)
     report = media_v067.media_configuration_diagnostics()
     assert report == {'ready': True, 'issue': None, 'missing_settings': []}
+
+
+def test_campaign_logo_is_owned_separate_and_preserved(campaign_db,monkeypatch):
+    from business.media_assets_v0725 import CampaignMediaAsset, register_media, set_promotion_media
+    db=campaign_db
+    staff=SimpleNamespace(id='owner1',role='owner',merchant_id='merchant1')
+    key='campaigns/merchant1/renders/'+'a'*32+'.png'
+    foreign='campaigns/other/renders/'+'b'*32+'.png'
+    register_media(db,'merchant1',key,'logo')
+    register_media(db,'other',foreign,'logo')
+    monkeypatch.setattr(media_v067,'bucket_config',lambda:{'PRUVS_CAMPAIGN_MEDIA_PUBLIC_BASE_URL':'https://media.pruvs.io'})
+    result=pilot_v05.update_promotion_draft('promo1',payload(merchant_logo_key=key),staff,db)
+    assert result['merchant_logo_url'].endswith(key)
+    assert result['merchant_logo_key']==key
+    set_promotion_media(db,'merchant1','promo1',[])
+    assert db.get(CampaignMediaAsset,key).promotion_id=='promo1'
+    with pytest.raises(HTTPException):
+        pilot_v05.update_promotion_draft('promo1',payload(merchant_logo_key=foreign),staff,db)
+    db.rollback()
+    assert db.get(CampaignMediaAsset,key).promotion_id=='promo1'
+    result=pilot_v05.update_promotion_draft('promo1',payload(merchant_logo_key=None),staff,db)
+    assert result['merchant_logo_url'] is None
