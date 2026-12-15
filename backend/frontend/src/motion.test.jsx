@@ -33,3 +33,11 @@ it('keeps pending receipts distinct from merchant approval',()=>{
  expect(screen.getAllByLabelText('Approved')).toHaveLength(1);
  expect(screen.getAllByLabelText('Under review')).toHaveLength(2);
 });
+
+
+it('uses a distinct clean mark for scan, bills, history and rewards without spark decorations',async()=>{
+ const {Mark}=await import('./Motion');
+ const {container}=render(<><Mark kind="upload"/><Mark kind="bills"/><Mark kind="history"/><Mark kind="rewards"/></>);
+ expect([...container.querySelectorAll('.motion-mark')].map(e=>e.dataset.motion)).toEqual(['scan','split','document','reward']);
+ expect(container.querySelector('.motion-spark')).toBeNull();
+});

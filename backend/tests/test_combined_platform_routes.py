@@ -719,3 +719,46 @@ def test_invitation_recovery_ui_keeps_access_checks():
     assert 'if revoked and not mine' in api
     assert 'if not mine and not invitation_is_current(s)' in api
     ast.parse(api)
+
+
+def test_bill_management_only_joined_and_pages_before_summary(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.react_app import api, receipt_labels
+    from app.models.history_visibility import HistoryVisibility
+    engine=create_engine("sqlite://")
+    for model in (api.Case,api.SplitBillSession,api.SplitBillParticipant,HistoryVisibility):
+        model.__table__.create(engine)
+    with Session(engine) as db:
+        db.add_all(api.Case(id=i,user_id=1 if i<=25 else 2,created_at=datetime(2026,1,1)) for i in range(1,29))
+        for i in range(1,28):
+            db.add(api.SplitBillSession(id=i,case_id=i,owner_user_id=1 if i<=25 else 2,token=f'b{i}',status='settled' if i==25 else 'open',created_at=datetime(2026,1,1)))
+            db.add(api.SplitBillParticipant(id=i,session_id=i,user_id=1,display_name='Test',participant_token=f'p{i}',status='removed' if i==27 else 'joined'))
+        db.add(HistoryVisibility(user_id=1,kind='bill',source_id=24,state='archived'))
+        db.commit()
+        calls=[]
+        def summarize(db,session,**kwargs):
+            calls.append(session.id)
+            assert kwargs['ensure_translations'] is False
+            return dict(participants=[dict(user_id=1,total=10,payment_status='unpaid')],currency='RON',bill_total=20,remaining_total=0,joined_participants_count=1)
+        monkeypatch.setattr(api.bills,'get_split_bill_session_summary',summarize)
+        monkeypatch.setattr(receipt_labels,'receipt_labels',lambda db,ids:{i:'Cafe' for i in ids})
+        def load(**kw):
+            return api.bill_management(offset=0,identity=(SimpleNamespace(id=1),),db=db,**kw)
+        result=load()
+        assert result['count']==25
+        assert len(result['bills'])==len(calls)==20
+        assert 27 not in calls and 24 not in calls
+        assert load(origin='received')['count']==1
+        assert load(status='settled')['count']==1
+        assert load(view='archived')['count']==1
+        assert load(merchant='missing')['count']==0
+
+        calls.clear()
+        monkeypatch.setattr(api.receipts,'get_receipt_view',lambda db,id,**kw:dict(case_id=id,merchant_name='Cafe',receipt_total=20,currency='RON',items=[1]))
+        preview=api.home_activity(identity=(SimpleNamespace(id=1),),db=db)
+        assert len(preview['receipts'])==3 and len(preview['bills'])==3 and len(calls)==3
+        assert 'items' not in preview['receipts'][0]
+        assert all(b['status']=='open' for b in preview['bills'])
