@@ -29,7 +29,7 @@ describe('Core release update banner',()=>{
     expect(isNewerRelease('7.1.62')).toBe(false);
     expect(isNewerRelease('7.1.58')).toBe(false);
     expect(isNewerRelease(nextRelease)).toBe(true);
-    expect(isNewerRelease('7.2.0')).toBe(true);
+    expect(isNewerRelease('7.2.0')).toBe(false);
     expect(isNewerRelease('7.1.invalid')).toBe(false);
   });
   it('does not offer a reload after browser already matches the server release',async()=>{

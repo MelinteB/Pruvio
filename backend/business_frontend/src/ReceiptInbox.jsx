@@ -36,6 +36,12 @@ function ReceiptPackageInbox({token,onChange}){
   },[review]);
   const claimId=review?.items[index]?.claim_id;
   const evidence=previews[claimId];
+  const [attempt,retry]=useState(0);
+  function retryEvidence(){
+    setPreviews(current=>({...current,[claimId]:undefined}));
+    setLoaded(current=>({...current,[claimId]:false}));
+    retry(n=>n+1);
+  }
   useEffect(()=>{
     if(!review||summary||!claimId||previews[claimId])return;
     let active=true;setBusy(true);setError('');
@@ -44,7 +50,7 @@ function ReceiptPackageInbox({token,onChange}){
       .catch(e=>{if(active)setError(e.message)})
       .finally(()=>{if(active)setBusy(false)});
     return()=>{active=false};
-  },[review,claimId,summary,token]);
+  },[review,claimId,summary,token,attempt]);
   function open(pack){setReview(pack);setIndex(0);setPreviews({});setSeen({});setLoaded({});setSummary(false);setReason('');setError('');}
   function checked(){
     if(!loaded[claimId]||busy)return;
@@ -87,9 +93,10 @@ function ReceiptPackageInbox({token,onChange}){
             <label>{t('Reason if rejecting')}<input maxLength={300} value={reason} onChange={event=>setReason(event.target.value)} placeholder={t('Example: Receipt does not match this location')}/></label>
           </>:evidence?<>
             <div className="receipt-inbox-meta"><div><small>{t('Merchant on receipt')}</small><strong>{evidence.merchant_label}</strong></div><div><small>{t('Receipt amount')}</small><strong>{cash(evidence.amount_minor,evidence.currency)}</strong></div><div><small>{t('Receipt date')}</small><strong>{evidence.receipt_date||t('Not captured')}</strong></div></div>
-            <div className="receipt-inbox-photo"><img key={claimId} alt={t('Receipt {number} for review',{number:index+1})} src={'data:image/jpeg;base64,'+evidence.image_base64} onLoad={()=>setLoaded(current=>({...current,[claimId]:true}))} onError={()=>{setLoaded(current=>({...current,[claimId]:false}));setError(t('The receipt image could not be loaded. Reopen this package to retry.'))}}/></div>
+            <div className="receipt-inbox-photo"><img key={claimId} alt={t('Receipt {number} for review',{number:index+1})} src={'data:image/jpeg;base64,'+evidence.image_base64} onLoad={()=>setLoaded(current=>({...current,[claimId]:true}))} onError={()=>{setLoaded(current=>({...current,[claimId]:false}));setError(t('The receipt image could not be loaded.'))}}/></div>
             <p className="receipt-inbox-warning"><ShieldCheck size={18}/>{t('Compare the merchant, date and amount with your sale records before continuing.')}</p>
-          </>:<p role="status">{busy?t('Loading receipt…'):t('Close this package and refresh to retry.')}</p>}
+          </>:busy?<p role="status">{t('Loading receipt…')}</p>:null}
+          {!summary&&!busy&&!loaded[claimId]&&<button type="button" className="btn outline" onClick={retryEvidence}>{t('Retry receipt')}</button>}
         </div>
         <footer>{summary?<>
           <button type="button" className="btn outline" disabled={busy} onClick={()=>{setPreviews({});setLoaded({});setSeen({});setSummary(false);setIndex(0)}}>{t('Review again')}</button>

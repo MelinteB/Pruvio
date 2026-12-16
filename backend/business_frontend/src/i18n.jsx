@@ -3,6 +3,11 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Not connected":"Neconectat",
+ "Apply the discount on your register. Pruvs does not send it to the POS.":"Aplică reducerea la casa de marcat. Pruvs nu o transmite la POS.",
+ "Check reconciliation before retrying this voucher.":"Verifică reconcilierea înainte de a reîncerca acest voucher.",
+ "Workspace refresh failed. Check your connection and retry.":"Actualizarea spațiului de lucru a eșuat. Verifică conexiunea și încearcă din nou.",
+ "Retry":"Reîncearcă",
  "Scan campaign QR":"Scanează QR-ul campaniei",
  "Scan from photo":"Scanează din fotografie",
  "Reading QR…":"Se citește codul QR…",
@@ -892,6 +897,30 @@ Object.assign(RO, {
   "Import selected photos ({count})": "Importă fotografiile selectate ({count})",
   "Import selected photo": "Importă fotografia selectată",
   "AI did not return a saved campaign picture.": "AI nu a returnat o imagine salvată."
+});
+Object.assign(RO,{
+  "Retry receipt": "Reîncearcă încărcarea bonului",
+  "The receipt image could not be loaded.": "Imaginea bonului nu a putut fi încărcată.",
+  "Redeem a voucher": "Aplică un voucher",
+  "Checkout": "La casă",
+  "Discount recorded": "Reducere înregistrată",
+  "Check the sale amount and currency.": "Verifică suma și moneda vânzării.",
+  "Verify the voucher again.": "Verifică voucherul din nou.",
+  "Voucher expired. Ask the customer for a new QR.": "Voucherul a expirat. Cere clientului un cod QR nou.",
+  "Sale total before discount ({currency})": "Total înainte de reducere ({currency})",
+  "Record completed sale": "Înregistrează vânzarea finalizată",
+  "Enter a total that covers the discount, up to 100,000 with at most two decimals.": "Introdu un total care acoperă reducerea, de maximum 100.000, cu cel mult două zecimale.",
+  "Pruvs records the discount only. It does not collect or verify payment.": "Pruvs doar înregistrează reducerea. Nu încasează și nu verifică plata.",
+  "Campaign code": "Cod de campanie",
+  "Verify campaign code": "Verifică codul campaniei",
+  "Apply the discount at checkout": "Aplică reducerea la casă",
+  "Confirm only after the sale is complete.": "Confirmă doar după finalizarea vânzării.",
+  "All discounts": "Total reduceri",
+  "Latest transactions shown: {count}. CSV includes up to 1,000.": "Ultimele tranzacții afișate: {count}. CSV include până la 1.000.",
+  "Load transactions": "Încarcă tranzacțiile",
+  "Export CSV": "Exportă CSV",
+  "No confirmed discounts yet.": "Nu există reduceri confirmate.",
+  "MERCHANT-ATTESTED": "DECLARAT DE COMERCIANT"
 });
 function translate(language,key,values={}){
   if(typeof key!=='string')return key;

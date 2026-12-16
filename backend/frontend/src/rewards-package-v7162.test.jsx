@@ -103,6 +103,12 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(send).toHaveBeenCalledWith('/loyalty/rewards/earned-voucher/reserve');
     expect(screen.getByTitle('One-time voucher QR code')).toBeTruthy();
     expect(screen.getByText('VOUCHER123')).toBeTruthy();
+    expect(screen.getByRole('dialog').open).toBe(true);
+    expect(request).not.toHaveBeenCalledWith('/loyalty/redemptions');
+    const before=request.mock.calls.length;
+    await act(async()=>vi.advanceTimersByTime(10000));
+    expect(request.mock.calls.slice(before)).toEqual([['/loyalty/wallet']]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('lets the customer renew an expired voucher instead of reopening its stale code',async()=>{
     setup({rewards:[{id:'expired-voucher',program_id:id,status:'reserved',code:'STALECODE12',

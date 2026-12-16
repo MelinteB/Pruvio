@@ -75,10 +75,12 @@ def receipt_candidates(identity=Depends(current),db=Depends(get_db)):
     # View-only listing: no proof issuance from OCR merchant names.
     _url,bridge_secret=config()  # fail closed when Rewards are unavailable
     uid = identity[0].id
-    cases = db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc()).limit(20).all()
+    from app.react_app.bill_library import previews
+    cases = db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc(),Case.id.desc()).limit(20).all()
+    summaries = previews(db,cases)
     result = []
     for case in cases:
-        data = receipts.get_receipt_view(db,case.id,user_id=uid,ensure_translations=False)
+        data = summaries[case.id]
         result.append({'case_id':case.id,
                        'merchant_name':str(data.get('merchant_name') or 'Unknown merchant')[:160],
                        'receipt_total':data.get('receipt_total'),
