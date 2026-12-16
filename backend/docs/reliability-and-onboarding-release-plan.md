@@ -15,3 +15,9 @@ Base: Core 7.2.8 / Business 0.6.47 staging. Production remains 7.2.5 / 0.6.43.
 - Multi-select expenses and explicit selection totals. Currency source and effective rate date preview, no silent rate changes. Project changes synchronized with version/ownership checks. Notifications deep-link to correct destination with safe fallback.
 ## Rollout
 Staging only for this batch. Critical release gates before production. Existing production data, billing terms, credentials and plans unchanged. Infrastructure draft PR #87 separate. 
+
+## 7.2.10 / 0.6.49 — staging increment
+- Shared published/time eligibility predicate and vertical Discover cards, including city-filtered campaigns. Home still uses the spotlight carousel; existing public feed caps remain. Full cross-surface feed pagination and stale-network policy review are not complete.
+- Wallet older receipt search and pagination by merchant label or receipt ID, account-scoped; results join the current receipt selector. Search batches OCR labels across owned receipt IDs; benchmark large accounts before expanding search. No OCR rerun.
+- Merchant pending receipt-package queue: five whole packages per page; search by program, location, customer label/identifier or receipt reference, preserve complete packages and approval safeguards. Oversized groups are visible as support-review items, never partially approved. Offset paging refreshes as queue changes; completed claim history and cursor paging remain future work.
+- Added tests to the existing staging build; no DDL. Keep the onboarding and medium-priority work separate. Real registration, email and sandbox billing journeys remain mandatory before promotion.

@@ -784,3 +784,19 @@ from test_business_pending_password_recovery import test_recovery_eligibility, t
 from test_checkout_attempt_recovery import (checkout, test_retry_recovers_original_parameters_and_open_session, test_old_unknown_attempt_reconciles_without_replaying_key, test_pre_migration_open_checkout_remains_reusable)  # noqa: E402,F401
 
 from test_receipt_package_leave_v7162_b0618 import context, test_package_search_and_paging_keep_complete_groups  # noqa: E402,F401
+
+from test_receipt_library import test_wallet_older_receipts_search_is_owned_and_paginated  # noqa: E402,F401
+
+def test_shared_campaign_time_policy():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from business.campaign_availability import promotion_is_current
+    now=datetime(2026,12,16,tzinfo=timezone.utc)
+    promo=SimpleNamespace(status='published',published_at=now-timedelta(days=1),expires_at=now+timedelta(days=1))
+    assert promotion_is_current(promo,now)
+    promo.status='paused'
+    assert not promotion_is_current(promo,now)
+    promo.status='published';promo.expires_at=now
+    assert not promotion_is_current(promo,now)
+    promo.expires_at=now+timedelta(days=2);promo.published_at=now+timedelta(days=1)
+    assert not promotion_is_current(promo,now)

@@ -156,6 +156,7 @@ function AccountRewards(){
 
   async function refresh(locationOverride=coordinates, activeTab=tab){
     const current=++revision.current;
+    receiptSearchRevision.current++;setReceiptSearchPage(null);setReceiptSearching(false);setReceiptSearchError(false);
     setError('');setLoading(true);setReceiptFailure(false);
     if(activeTab==='wallet'){setWalletState('loading');setClaimsState('loading');}
     if(activeTab==='offers'||activeTab==='receipts')setMembershipsState('loading');
