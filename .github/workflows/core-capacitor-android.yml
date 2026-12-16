@@ -9,6 +9,12 @@ permissions:
   contents: read
 jobs:
   package:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    env:
+      PRUVS_MOBILE_ENV: ${{ matrix.environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -71,14 +77,21 @@ jobs:
           cp ../../google-play/Sign-PruvsCore.ps1 .
           cp ../README.md ANDROID-PREVIEW-README.md
           cp ../package-lock.json capacitor-package-lock.json
+          unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
+          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
+          if [ "$PRUVS_MOBILE_ENV" = staging ]; then rm pruvs-core-unsigned.aab; sha256sum pruvs-core-qa.apk > SHA256SUMS; fi
           git rev-parse HEAD > SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-capacitor-preview
+          name: pruvs-core-android-1.0.5-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
     needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -111,7 +124,7 @@ jobs:
             adb exec-out screencap -p > pruvs-android-preview.png
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-capacitor-emulator
+          name: pruvs-core-android-1.0.5-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png

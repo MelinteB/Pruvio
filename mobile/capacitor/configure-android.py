@@ -9,8 +9,8 @@ assert java.is_file(), java
 shutil.copyfile(root/'native/MainActivity.java',java)
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 5',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.4"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 6',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.5"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 gradle.write_text(s)

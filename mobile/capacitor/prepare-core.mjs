@@ -11,13 +11,17 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const stage='pruvs-core-staging.onrender.com';
+const environment=process.env.PRUVS_MOBILE_ENV||'staging';
+if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
+const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
+const origin='https://'+stage;
 // Both internal preview workflows must agree on API and browser origin.
 for(const config of ['capacitor.config.json','capacitor.ios.config.json']){
   const file=path.join(here,config);
   if(!fs.existsSync(file))continue;
   const data=JSON.parse(fs.readFileSync(file,'utf8'));
   data.server.hostname=stage;
+  data.appName=environment==='staging'?'Pruvs Stage':'Pruvs';
   fs.writeFileSync(file,JSON.stringify(data,null,2));
 }
 fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-sign-in.mjs'));
@@ -41,7 +45,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
  return data;`);
 // Account linking needs its own authenticated web session. Do not send a
 // native session or link flow to the external browser.
-overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card"><small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small><Mark kind={challenge?`);
+overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
 overlay('Auth.jsx',"  const [linkEmail,setLinkEmail]=useState('');","  const [mobileEmail,setMobileEmail]=useState('');\n  const [linkEmail,setLinkEmail]=useState('');");
 overlay('Auth.jsx',"{(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&",`{(mode==='login'||mode==='register')&&socialProviders.data?.mobile_return===2&&<label className="field"><span>{language==='ro'?'Adresa contului Pruvs pentru autentificare socială':'Pruvs account email for social sign-in'}</span><input type="email" autoComplete="email" value={mobileEmail} disabled={busy} onChange={e=>setMobileEmail(e.target.value)}/><small>{language==='ro'?'Autentificarea se finalizează numai pentru acest cont.':'Sign-in will complete only for this account.'}</small></label>}
@@ -57,7 +61,7 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
     if(busy||socialProviders.data?.mobile_return!==2)return;
     const expectedEmail=mobileEmail.trim();
     if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(expectedEmail)){setError(language==='ro'?'Introdu adresa contului Pruvs înainte de autentificare.':'Enter your Pruvs account email before choosing a sign-in service.');return;}
-    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,expectedEmail})));`);
+    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,expectedEmail,origin:${JSON.stringify(origin)}})));`);
 overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_return===2 &&
     <button className="secondary full" type="button" disabled={busy} onClick={()=>startMobileLogin('browser')}>
       <Fingerprint size={18}/>{language==='ro'?'Cheie de acces sau autentificare în browser':'Passkey or browser sign-in'}
@@ -79,6 +83,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.5'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
