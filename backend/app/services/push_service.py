@@ -197,3 +197,44 @@ def bill_event(db, session, kind, title, body):
                   f'{actor} reopened {name}. Your current allocation: {amount}. Payment statuses were reset.')
         enqueue(db, user_id, kind, f"{'Split settled' if kind == 'bill_settled' else 'Split reopened'} · {name}",
                 detail, f'/split-bill/sessions/{session.token}/join')
+
+def register_native_device(db,grant,platform,token,app_id):
+    from app.services.native_push import clean,enabled as native_enabled
+    if not native_enabled(platform):raise ValueError('Native push is not configured for this platform.')
+    subscription=clean(platform,token,app_id)
+    key=digest('native:'+platform+':'+app_id+':'+subscription['token'])
+    row=db.query(PushDevice).filter_by(endpoint_hash=key).first()
+    if row and row.user_id!=grant.user_id:
+        # Never silently transfer a still-active device to a different account.
+        old=db.get(PushGrant,row.grant_hash)
+        if row.active and old and old.active and old.expires_at>datetime.utcnow():
+            raise ValueError('Disable notifications on the previous account first.')
+        row.user_id=grant.user_id
+        row.confirmed_at=None
+        row.test_hash=None
+    if not row:
+        if db.query(PushDevice).filter_by(user_id=grant.user_id,active=True).count()>=10:
+            raise ValueError('Maximum 10 devices. Disable an old device first.')
+        row=PushDevice(id=str(uuid.uuid4()),user_id=grant.user_id,endpoint_hash=key,subscription=json.dumps(subscription),label='Pruvs '+('Android' if platform=='android' else 'iOS'))
+        db.add(row)
+    if row.grant_hash!=grant.token_hash or not row.active:
+        row.confirmed_at=None
+        row.test_hash=None
+    row.grant_hash=grant.token_hash
+    row.subscription=json.dumps(subscription)
+    row.active=True
+    row.updated_at=datetime.utcnow()
+    user=active_user(db,grant.user_id)
+    if not user:raise ValueError('Sign in with an active account.')
+    user.notifications_opt_in=True
+    db.commit()
+    return row
+
+def device_transport(device):
+    try:return json.loads(device.subscription).get('transport','web')
+    except (ValueError,TypeError):return 'invalid'
+
+def delivery_enabled(device):
+    from app.services.native_push import enabled as native_enabled
+    transport=device_transport(device)
+    return enabled() if transport=='web' else native_enabled(transport)

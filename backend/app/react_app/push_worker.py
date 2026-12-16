@@ -44,6 +44,10 @@ def event_retry_delay(event, now=None):
 
 
 def send_push(device, payload):
+    subscription=json.loads(device.subscription)
+    if subscription.get('transport') in ('android','ios'):
+        from app.services.native_push import send
+        return send(subscription,payload)
     from pywebpush import webpush
     # Deny redirects: a subscription may never redirect into the local network.
     import requests
@@ -136,8 +140,9 @@ def deliver(db, event):
     if event.kind == 'test' and datetime.utcnow() - event.created_at > timedelta(minutes=15):
         event.status = 'expired'; db.commit(); return
     devices = []
-    if enabled() and (pref.push_enabled or event.kind == 'test'):
-        devices = db.query(PushDevice).filter_by(user_id=user.id, active=True).all()
+    if pref.push_enabled or event.kind == 'test':
+        from app.services.push_service import delivery_enabled
+        devices = [d for d in db.query(PushDevice).filter_by(user_id=user.id,active=True).all() if delivery_enabled(d)]
     if event.device_id:
         devices = [d for d in devices if d.id == event.device_id]
     retry = False
