@@ -1,4 +1,11 @@
 const ro={
+ "Find older receipts":"Găsește bonuri mai vechi",
+ "Search saved receipts":"Caută bonuri salvate",
+ "Merchant name or receipt number":"Numele comerciantului sau numărul bonului",
+ "Receipt search is temporarily unavailable.":"Căutarea bonurilor nu este disponibilă temporar.",
+ "No matching receipts":"Nu există bonuri care corespund",
+ "Matching receipts are added to the receipt selection in your joined campaigns.":"Bonurile găsite sunt adăugate în lista de selecție a campaniilor la care participi.",
+
  'Verified Pruvs purchase code':'Cod de cumpărătură Pruvs verificat',
  "Voucher purchases":"Cumpărături cu vouchere",
  "Purchases completed using vouchers from participating Pruvs Business merchants.":"Cumpărături finalizate cu vouchere de la comercianții participanți Pruvs Business.",

@@ -7,7 +7,7 @@ it never asserts that bank or POS settlement was independently verified.
 from datetime import timedelta
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select, tuple_
 from sqlalchemy.orm import Session
@@ -46,9 +46,18 @@ def _reviewed(review,staff,code,now):
 
 @router.get('/v1/merchant/claims/packages')
 def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depends(get_db)):
+    return _receipt_packages(staff,db)
+
+@router.get('/v1/merchant/claims/packages/page')
+def receipt_packages_page(offset:int=Query(0,ge=0),q:str=Query('',max_length=120),
+                          staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    return _receipt_packages(staff,db,offset=offset,search=q,paged=True)
+
+def _receipt_packages(staff,db,*,offset=0,search='',paged=False):
     _manager(staff)
     from sqlalchemy import inspect
     if not inspect(db.get_bind()).has_table(CustomerClaimCode.__tablename__):
+        if paged:raise HTTPException(503,'Receipt package storage is temporarily unavailable.')
         return []
     # Prioritize complete groups before imposing the inbox bound. Limiting raw
     # claims can split a package or starve every newer complete purchase.
@@ -57,23 +66,40 @@ def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depen
     count=func.count(c.id)
     ready=case(((Membership.id.is_not(None)) &
                 (count==Program.stamps_required-Membership.stamps),0),else_=1)
-    queue=db.execute(
-        select(c.program_id,c.consumer_id,count)
+    grouped=(
+        select(c.program_id,c.consumer_id,count.label('size'))
         .select_from(c)
         .join(Program,(Program.id==c.program_id)&(Program.merchant_id==c.merchant_id))
         .outerjoin(Membership,(Membership.program_id==c.program_id)&(Membership.consumer_id==c.consumer_id))
         .where(*scope)
         .group_by(c.program_id,c.consumer_id,Membership.id,Membership.stamps,Program.stamps_required)
-        .order_by(ready,func.min(c.created_at),c.program_id,c.consumer_id).limit(200)
     )
+    search=search.strip().lower()
+    if search:
+        from sqlalchemy import or_
+        grouped=grouped.join(Store,(Store.id==Program.store_id)&(Store.merchant_id==c.merchant_id))
+        match=or_(func.lower(Program.title).contains(search,autoescape=True),
+                  func.lower(Store.name).contains(search,autoescape=True),
+                  func.lower(c.consumer_id).contains(search,autoescape=True),
+                  func.lower(c.external_receipt_id).contains(search,autoescape=True))
+        # HAVING selects whole groups, not matching individual receipts.
+        grouped=grouped.having(func.max(case((match,1),else_=0))==1)
+    total=db.scalar(select(func.count()).select_from(grouped.subquery())) if paged else None
+    page_size=5
+    ordered=grouped.order_by(ready,func.min(c.created_at),c.program_id,c.consumer_id)
+    queue=db.execute(ordered.offset(offset).limit(page_size) if paged else ordered.limit(200))
     keys=[]
+    oversized={}
     remaining=200
     for program_id,consumer_id,size in queue:
+        if paged and size>30:
+            oversized[(program_id,consumer_id)]=size
+            continue
         if size>200:continue
         if size>remaining:break
         keys.append((program_id,consumer_id))
         remaining-=size
-    if not keys:return []
+    if not keys and not oversized:return {'rows':[],'count':total,'next_offset':None} if paged else []
     selected=tuple_(c.program_id,c.consumer_id).in_(keys)
     access=ReceiptEvidenceAccess
     rank=func.row_number().over(partition_by=access.claim_id,
@@ -129,6 +155,15 @@ def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depen
             'message': ('Ready for one atomic package approval' if complete else
                         'Review every receipt in the complete package before approving the voucher'),
         })
+    if paged:
+        for (program_id,consumer_id),size in oversized.items():
+            program=db.get(Program,program_id)
+            result.append({'program_id':program_id,'program_title':program.title,'currency':program.currency,
+                'consumer_id':consumer_id,'consumer_label':consumer_id[:10],
+                'pending_count':size,'remaining':program.stamps_required,'items':[],
+                'ready_for_review':False,'ready_to_approve':False,'blocked':True})
+        return {'rows':result,'count':total,
+                'next_offset':offset+page_size if offset+page_size<total else None}
     return result
 
 

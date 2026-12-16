@@ -1,4 +1,4 @@
-from .campaign_availability import campaign_accepts_new_activity
+from .campaign_availability import campaign_accepts_new_activity, promotion_is_current, promotion_time_filters
 """Pruvs Business v0.5: scoped merchant promotions and merchant-approved receipt pilot.
 
 No SIBS/POS connectivity; purchase codes are issued manually by merchant staff AFTER checkout.
@@ -128,8 +128,7 @@ def promo_json(p,db,*,now=None,acquisition_ready=None,include_media_keys=False):
             'reward_minor':program.reward_minor if program else 0,
             'currency':program.currency if program else 'RON',
             'headline':p.headline,'message':p.message,'status':p.status,
-            'is_live':bool(p.status=='published' and expires and expires>now
-                           and (published is None or published<=now)
+            'is_live':bool(promotion_is_current(p,now)
                            and program_is_discoverable(program,merchant,store) and acquisition_ready),
             'receipt_activation_ready':bool(acquisition_ready),
             'media_url':media_url,'media_type':media_type,'media_alt':p.media_alt,
@@ -502,10 +501,7 @@ def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db))
         .join(Program,Promotion.program_id==Program.id)
         .join(Merchant,Promotion.merchant_id==Merchant.id)
         .join(Store,Program.store_id==Store.id)
-        .where(Promotion.status=='published',
-               or_(Promotion.published_at.is_(None),Promotion.published_at<=now),
-               Promotion.expires_at.is_not(None),
-               Promotion.expires_at>now,
+        .where(*promotion_time_filters(now),
                Program.status=='published',
                Program.merchant_id==Merchant.id,
                Merchant.status=='active',

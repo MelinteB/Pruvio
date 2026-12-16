@@ -10,7 +10,8 @@ import './rewards.css';
 import './rewards-v05.css';
 import './rewards-package-v7162.css';
 import './wallet-tabs.css';
-import CampaignCarousel,{livePromotions} from './CampaignCarousel.jsx';
+import './rewards-vertical-feed.css';
+import {livePromotions} from './CampaignCarousel.jsx';
 import CampaignCreative,{hasCampaignCreative} from './CampaignCreative.jsx';
 import OfferLocation from './OfferLocation.jsx';
 import CustomerReceiptCode from './CustomerReceiptCode';
@@ -50,6 +51,22 @@ function AccountRewards(){
   const [receiptFailure,setReceiptFailure]=useState(false);
   const [campaignState,setCampaignState]=useState('loading');
   const [receipts,setReceipts]=useState([]);
+  const [receiptQuery,setReceiptQuery]=useState(''),[receiptSearch,setReceiptSearch]=useState(''),[receiptOffset,setReceiptOffset]=useState(0);
+  const [receiptSearchPage,setReceiptSearchPage]=useState(null),[receiptSearching,setReceiptSearching]=useState(false),[receiptSearchError,setReceiptSearchError]=useState(false);
+  const receiptSearchRevision=React.useRef(0);
+  async function findOlderReceipts(q=receiptQuery.trim(),offset=0){
+    const id=++receiptSearchRevision.current;
+    setReceiptSearching(true);setReceiptSearchError(false);
+    try{
+      const result=await request('/loyalty/receipts/search?q='+encodeURIComponent(q)+'&offset='+offset);
+      if(!Array.isArray(result?.receipts)||!Number.isSafeInteger(result.count))throw Error('Invalid receipt search response');
+      if(id!==receiptSearchRevision.current)return;
+      setReceiptSearch(q);setReceiptOffset(offset);setReceiptSearchPage(result);
+      setReceipts(current=>[...new Map([...current,...result.receipts].map(row=>[row.case_id,row])).values()]);
+    }catch{if(id===receiptSearchRevision.current)setReceiptSearchError(true)}
+    finally{if(id===receiptSearchRevision.current)setReceiptSearching(false)}
+  }
+  useEffect(()=>()=>{receiptSearchRevision.current++},[]);
   const [tab,setTab]=useState(()=>{
     if(typeof window==='undefined')return 'offers';
     const requested=new URLSearchParams(window.location.search).get('tab');
@@ -277,11 +294,11 @@ function AccountRewards(){
   for(const promotion of activePromotions){
     if(!activePromotionByProgram.has(promotion.program_id))activePromotionByProgram.set(promotion.program_id,promotion);
   }
-  const featuredPromotions=cityFilter?[]:activePromotions
-    .filter(p=>byProgram.has(p.program_id));
+  const shownProgramIds=new Set(shownOffers.map(o=>o.program.id));
+  const featuredPromotions=activePromotions.filter(p=>shownProgramIds.has(p.program_id))
+    .sort((a,b)=>Number(b.program_id===promotedProgram)-Number(a.program_id===promotedProgram));
   const featuredPrograms=new Set(featuredPromotions.map(p=>p.program_id));
   const remainingOffers=shownOffers.filter(o=>!featuredPrograms.has(o.program.id));
-  const selectedFeaturedCampaign=featuredPromotions.find(p=>p.program_id===promotedProgram);
   // Business is the authority for merchant eligibility. Old Business versions
   // without this flag fail closed for receipt claims, not for program discovery.
   const eligibleReceiptOffers=offers.filter(o=>o.receipt_pilot_allowed===true);
@@ -311,6 +328,23 @@ function AccountRewards(){
     {loading&&<Spinner/>}
     {!loading&&receiptFailure&&(tab==='receipts'||(tab==='wallet'&&walletTab==='joined'))&&
       <button type="button" onClick={()=>refresh()}><RefreshCcw size={16}/> {t('Saved receipts')} · {t('Retry')}</button>}
+    {!loading&&status?.enabled&&(tab==='receipts'||(tab==='wallet'&&walletTab==='joined'))&&<details className="ledger">
+      <summary>{t('Find older receipts')}</summary>
+      <form className="row wrap" onSubmit={e=>{e.preventDefault();findOlderReceipts()}}>
+        <input aria-label={t('Search saved receipts')} placeholder={t('Merchant name or receipt number')} maxLength={120} value={receiptQuery} onChange={e=>setReceiptQuery(e.target.value)}/>
+        <button type="submit" disabled={receiptSearching}>{t('Search')}</button>
+      </form>
+      {receiptSearchError&&<p role="alert">{t('Receipt search is temporarily unavailable.')}</p>}
+      {receiptSearching&&<p role="status">{t('Loading…')}</p>}
+      {!receiptSearching&&!receiptSearchError&&receiptSearchPage&&<>
+        {receiptSearchPage.receipts.map(row=><div className="rewards-wallet-row" key={row.case_id}><span>{row.merchant_name} · #{row.case_id}</span><Link to={'/receipt/'+row.case_id}>{t('View receipt')}</Link></div>)}
+        {!receiptSearchPage.receipts.length&&<p>{t('No matching receipts')}</p>}
+        <div className="row wrap"><button type="button" disabled={receiptOffset===0} onClick={()=>findOlderReceipts(receiptSearch,Math.max(0,receiptOffset-20))}>{t('Previous')}</button>
+          <small>{receiptSearchPage.count?receiptOffset+1:0}–{receiptOffset+receiptSearchPage.receipts.length} / {receiptSearchPage.count}</small>
+          <button type="button" disabled={receiptSearchPage.next_offset==null} onClick={()=>findOlderReceipts(receiptSearch,receiptSearchPage.next_offset)}>{t('Next')}</button></div>
+        {tab==='wallet'&&<small>{t('Matching receipts are added to the receipt selection in your joined campaigns.')}</small>}
+      </>}
+    </details>}
     {status && !status.enabled && <Panel title={t("Loyalty pilot not enabled")}>
       <p>{t("Rewards will appear when the Pruvs-to-Business connection is enabled by the operator. Your existing receipts are unchanged.")}</p>
     </Panel>}
@@ -325,12 +359,11 @@ function AccountRewards(){
       {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">{t("Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.")}</p>}
       {featuredPromotions.length>0&&<section className="rewards-featured">
         <h2>{t('Featured merchant promotions')}</h2>
-        <CampaignCarousel key={selectedFeaturedCampaign?.id||'featured'} campaigns={featuredPromotions}
-          label={t('Featured merchant promotions')} initialCampaignId={selectedFeaturedCampaign?.id} renderCampaign={p=>{
+        <div className="rewards-vertical-feed">{featuredPromotions.map(p=>{
             const offer=byProgram.get(p.program_id);
             const member=joined.has(p.program_id);
             const description=offer?.program.description;
-            return <Panel className="rewards-card rewards-promotion">
+            return <Panel key={p.id} className="rewards-card rewards-promotion">
               {hasCampaignCreative(p)?<CampaignCreative promotion={p}/>:
                 <><small className="rewards-promo-tag">{t("LOCAL PROMOTION ·")} {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
               {p.program_title&&p.program_title!==p.headline&&<strong>{p.program_title}</strong>}
@@ -343,7 +376,7 @@ function AccountRewards(){
                 {member?<><CheckCircle2 size={16}/> {t('Joined')}</>:t(busy===p.program_id?'Joining…':'Join promoted program')}
               </button>
             </Panel>;
-          }}/>
+          })}</div>
       </section>}
       <div className="rewards-cards">{remainingOffers.map(o=><Panel key={o.program.id} className="rewards-card"><div className="rewards-icon"><Gift size={22}/></div><small className="muted">{o.merchant_name} · {o.store.name}</small>
         {activePromotionByProgram.has(o.program.id)&&hasCampaignCreative(activePromotionByProgram.get(o.program.id))&&

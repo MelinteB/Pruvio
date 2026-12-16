@@ -3,6 +3,11 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Search receipt packages":"Caută pachete de bonuri",
+ "Program, location, customer or receipt reference":"Program, locație, client sau referință bon",
+ "{count} ready on this page":"{count} gata pe această pagină",
+ "Package needs support review":"Pachetul necesită verificarea de către suport",
+
  "Checkout recovery":"Recuperare tranzacție",
  "No completed redemption is recorded yet. Do not apply the discount again. Verify the same sale before retrying.":"Nu există încă o utilizare confirmată. Nu aplica din nou reducerea. Verifică aceeași vânzare înainte de a reîncerca.",
  "Voucher state needs reconciliation. Contact support before continuing.":"Starea voucherului necesită reconciliere. Contactează suportul înainte de a continua.",

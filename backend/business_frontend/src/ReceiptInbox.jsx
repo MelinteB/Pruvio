@@ -19,16 +19,24 @@ export default function ReceiptInbox(props){return <ReceiptPackageInbox key={pro
 function ReceiptPackageInbox({token,onChange}){
   const {t}=useBusinessLanguage();
   const [packages,setPackages]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[offset,setOffset]=useState(0),[total,setTotal]=useState(0),[next,setNext]=useState(null);
+  const revision=useRef(0);
   const [error,setError]=useState(''),[message,setMessage]=useState('');
   const [review,setReview]=useState(null),[index,setIndex]=useState(0),[previews,setPreviews]=useState({});
   const [seen,setSeen]=useState({}),[loaded,setLoaded]=useState({}),[summary,setSummary]=useState(false),[reason,setReason]=useState('');
   const closeRef=useRef(null);
   async function refresh(){
-    setLoading(true);
-    try{setPackages(await fetchReceiptPackages(token));setError('')}
-    catch(e){setError(e.message)}finally{setLoading(false)}
+    const id=++revision.current;setLoading(true);
+    try{
+      const data=await call('/v1/merchant/claims/packages/page?offset='+offset+'&q='+encodeURIComponent(search),token);
+      if(!Array.isArray(data?.rows)||!Number.isSafeInteger(data.count))throw Error('Invalid receipt queue response');
+      if(id===revision.current){
+        if(!data.rows.length&&offset>0){setOffset(Math.max(0,offset-5));return}
+        setPackages(data.rows);setTotal(data.count);setNext(data.next_offset);setError('');
+      }
+    }catch(e){if(id===revision.current){setPackages([]);setTotal(0);setNext(null);setError(e.message)}}finally{if(id===revision.current)setLoading(false)}
   }
-  useEffect(()=>{refresh()},[token]);
+  useEffect(()=>{refresh();return()=>{revision.current++}},[token,offset,search]);
   useEffect(()=>{
     if(!review)return;
     const previous=document.activeElement;closeRef.current?.focus();
@@ -70,18 +78,28 @@ function ReceiptPackageInbox({token,onChange}){
   }
   const ready=packages.filter(pack=>pack.ready_for_review);
   return <section className="panel merchant-receipt-inbox">
-    <div className="panel-heading"><h2>{t('Review receipt packages')}</h2><span>{t('{count} ready for review',{count:ready.length})}</span></div>
+    <div className="panel-heading"><h2>{t('Review receipt packages')}</h2><span>{t('{count} ready on this page',{count:ready.length})}</span></div>
     <div className="receipt-inbox-intro"><ReceiptText size={20}/><p>{t('Customers submit their receipts directly. Review the complete package, then approve the voucher or reject it with a reason.')}</p></div>
     {error&&!review&&<InlineError className="receipt-inbox-error" message={error} onDismiss={()=>setError('')}/>}
     {message&&<p role="status" className="receipt-inbox-success"><CheckCircle2 size={16}/>{message}</p>}
     <button type="button" className="btn subtle" disabled={busy||loading} onClick={refresh}><RefreshCw size={16}/>{t('Refresh requests')}</button>
+    <form className="row" onSubmit={e=>{e.preventDefault();setOffset(0);setSearch(query.trim())}}>
+      <input aria-label={t('Search receipt packages')} placeholder={t('Program, location, customer or receipt reference')} value={query} maxLength={120} onChange={e=>setQuery(e.target.value)}/>
+      <button className="btn outline" type="submit" disabled={busy}>{t('Search')}</button>
+      {search&&<button type="button" className="btn subtle" onClick={()=>{setQuery('');setSearch('');setOffset(0)}}>{t('Clear')}</button>}
+    </form>
     <div className="pruvs-receipt-packages" aria-label={t('Complete receipt packages')}>
       {loading?<p role="status">{t('Loading receipt packages…')}</p>:packages.length?packages.map(pack=><section className="pruvs-receipt-package" key={pack.program_id+'-'+pack.consumer_id}>
         <header><strong>{pack.program_title}</strong><small>{t('Customer {customer} · {count} of {required} receipts collected',{customer:pack.consumer_label,count:pack.pending_count,required:pack.remaining})}</small></header>
-        <div className="receipt-package-summary"><span className={'pill '+(pack.ready_for_review?'good':'')}>{t(pack.ready_for_review?'Ready for review':'Collecting receipts')}</span><strong>{cash(pack.items.reduce((total,item)=>total+item.amount_minor,0),pack.currency)}</strong></div>
+        <div className="receipt-package-summary"><span className={'pill '+(pack.ready_for_review?'good':'')}>{t(pack.blocked?'Package needs support review':pack.ready_for_review?'Ready for review':'Collecting receipts')}</span><strong>{cash(pack.items.reduce((total,item)=>total+item.amount_minor,0),pack.currency)}</strong></div>
         <button type="button" className="btn primary" disabled={busy||!pack.ready_for_review} onClick={()=>open(pack)}><Eye size={17}/>{t(pack.ready_for_review?'Review package':'Waiting for remaining receipts')}</button>
       </section>):<p>{t('No receipt packages are awaiting review.')}</p>}
     </div>
+    {!loading&&!error&&<div className="row" style={{justifyContent:'space-between',alignItems:'center',flexWrap:'wrap'}}>
+      <button type="button" className="btn outline" disabled={busy||offset===0} onClick={()=>setOffset(n=>Math.max(0,n-5))}>{t('Previous')}</button>
+      <small>{total?offset+1:0}–{Math.min(offset+packages.length,total)} / {total}</small>
+      <button type="button" className="btn outline" disabled={busy||next==null} onClick={()=>setOffset(next)}>{t('Next')}</button>
+    </div>}
     {review&&<div className="receipt-inbox-overlay" role="presentation">
       <section className="receipt-inbox-dialog" role="dialog" aria-modal="true" aria-label={t('Receipt package review')} onKeyDown={event=>{if(event.key==='Escape'&&!busy)setReview(null)}}>
         <header><div><small>{t('COMPLETE PACKAGE REVIEW')}</small><h2>{review.program_title}</h2><p>{t(summary?'All receipts reviewed':'Receipt {current} of {total}',{current:index+1,total:review.items.length})}</p></div><button ref={closeRef} type="button" disabled={busy} aria-label={t('Close review')} onClick={()=>setReview(null)}><X size={20}/></button></header>

@@ -409,3 +409,24 @@ def test_core_direct_submission_sends_signed_receipt_without_creating_a_receipt_
     assert 'code_hash' not in request['body']
     assert request['body']['receipt_proof']
     assert request['body']['evidence']['consent'] is True
+
+
+def test_package_search_and_paging_keep_complete_groups(context):
+    db,merchant,staff,program,member=context
+    insert_receipts(db,merchant,staff,program)
+    for n in range(7):
+        customer='other-customer-'+str(n)+'-abcdef0123456789'
+        db.add(Membership(consumer_id=customer,program_id=program.id,stamps=0))
+        for i in range(3):
+            db.add(ReceiptClaim(merchant_id=merchant.id,program_id=program.id,
+                   consumer_id=customer,external_receipt_id=f'other-{n}-{i}',
+                   source_system='pruvs',amount_minor=2500,status='pending'))
+    db.commit()
+    first=packages.receipt_packages_page(offset=0,q='',staff=staff,db=db)
+    second=packages.receipt_packages_page(offset=5,q='',staff=staff,db=db)
+    assert first['count']==second['count']==8
+    assert len(first['rows'])==5 and first['next_offset']==5
+    assert len(second['rows'])==3 and second['next_offset'] is None
+    found=packages.receipt_packages_page(offset=0,q='signed-1',staff=staff,db=db)
+    assert found['count']==1 and len(found['rows'][0]['items'])==3
+    assert packages.receipt_packages_page(offset=0,q='nonexistent',staff=staff,db=db)['rows']==[]
