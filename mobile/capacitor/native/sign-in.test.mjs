@@ -20,16 +20,25 @@ for(const id of ['io.pruvs.core','io.pruvs.core.qa']){
   for(const valid of [true,false]){
     test(id+' checks persistent authentication '+valid,async()=>{
       let handler,removed=0;
-      const session={user:{id:10},csrf:'verified'};
+      const session={user:{id:10,email:'chosen@example.test'},csrf:'verified'};
       const App={getInfo:async()=>({id}),addListener:async(type,fn)=>{handler=fn;return {remove(){removed++}}}};
       const Browser={addListener:async()=>({remove(){removed++}}),open:async()=>{handler({url:callback})},close:async()=>{}};
       const send=async(path,payload)=>{
-        if(path==='/mobile/begin')return {state,verifier};
+        if(path==='/mobile/begin-verified'){assert.deepEqual(payload,{email:'chosen@example.test'});return {state,verifier};}
         assert.equal(path,'/mobile/exchange');assert.deepEqual(payload,{state,verifier,code});return session;
       };
-      const auth=signIn({App,Browser,send,request:async()=>valid?session:null,provider:'google',language:'en'});
+      const auth=signIn({App,Browser,send,request:async()=>valid?session:null,provider:'google',language:'en',expectedEmail:' Chosen@example.test '});
       if(valid)assert.deepEqual(await auth,session);else await assert.rejects(auth,/did not finish/);
       assert.equal(removed,2);
     });
   }
 }
+
+test('wrong account is rejected and unexpected app session revoked',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:99,email:'other@example.test'},csrf:'verified'};
+ let handler,revoked=false;
+ const App={getInfo:async()=>({id}),addListener:async(type,fn)=>{handler=fn;return {remove(){}}}};
+ const Browser={addListener:async()=>({remove(){}}),open:async()=>handler({url:id+'://auth/complete#state='+state+'&code='+code}),close:async()=>{}};
+ await assert.rejects(signIn({App,Browser,send:async path=>path==='/mobile/begin-verified'?{state,verifier}:session,request:async(path,options)=>{if(path==='/auth/logout'){revoked=true;assert.equal(options.headers['X-CSRF-Token'],'verified');return null;}return session;},provider:'google',language:'en',expectedEmail:'chosen@example.test'}),/did not finish/);
+ assert.equal(revoked,true);
+});

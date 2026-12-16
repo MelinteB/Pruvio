@@ -24,13 +24,16 @@ export function callbackCode(raw,app,state){
   return secretPattern.test(code||'')?code:null;
 }
 
-export async function signIn({App,Browser,request,send,provider,language}){
+export const normalizeEmail=value=>String(value||'').trim().toLowerCase();
+export async function signIn({App,Browser,request,send,provider,language,expectedEmail}){
+  const email=normalizeEmail(expectedEmail);
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error(language==='ro'?'Introdu adresa contului Pruvs.':'Enter your Pruvs account email.');
   const failed=language==='ro'?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
   const handles=[];
   let timeout,cancel;
   try{
     const {id}=await App.getInfo();
-    const {state,verifier}=await send('/mobile/begin');
+    const {state,verifier}=await send('/mobile/begin-verified',{email});
     if(!secretPattern.test(verifier||''))throw Error();
     const url=browserUrl(provider,state,id);
     let resolve;
@@ -40,7 +43,7 @@ export async function signIn({App,Browser,request,send,provider,language}){
       if(code)resolve(code);
     }));
     handles.push(await Browser.addListener('browserFinished',()=>{
-      cancel=setTimeout(()=>resolve(null),1200);
+      cancel=setTimeout(()=>resolve(null),3000);
     }));
     timeout=setTimeout(()=>resolve(null),600000);
     await Browser.open({url});
@@ -52,10 +55,17 @@ export async function signIn({App,Browser,request,send,provider,language}){
     // accepting the identity or restoring an invitation.
     const session=await request('/me');
     if(!session?.user?.id||session.user.id!==result?.user?.id||!session.csrf||session.csrf!==result.csrf)throw Error();
+    if(normalizeEmail(session.user.email)!==email){
+      // Defense in depth: the server must reject a mismatch before issuance.
+      // Revoke any unexpected session instead of accepting it in the UI.
+      await request('/auth/logout',{method:'POST',body:'{}',headers:{'X-CSRF-Token':session.csrf,'X-Pruvs-User':String(session.user.id)}}).catch(()=>{});
+      throw Error(failed);
+    }
     return session;
   }catch{throw Error(failed)}
   finally{
     clearTimeout(timeout);clearTimeout(cancel);
+    await Browser.close().catch(()=>{});
     await Promise.allSettled(handles.map(h=>h.remove()));
   }
 }

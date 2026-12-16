@@ -28,6 +28,7 @@ jobs:
         working-directory: mobile/capacitor
         run: |
           npm install
+          node --test native/*.test.mjs
           PRUVS_MOBILE_PLATFORM=ios npm run prepareCore
           cp capacitor.ios.config.json capacitor.config.json
           npx cap add ios --packagemanager SPM
@@ -40,7 +41,7 @@ jobs:
         run: |
           mkdir -p artifacts
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 build | tee artifacts/simulator-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.4 CURRENT_PROJECT_VERSION=5 build | tee artifacts/simulator-build.log
           APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
           test -f "$APP/public/index.html"
           test -f "$APP/public/build-manifest.json"
@@ -50,7 +51,7 @@ jobs:
         working-directory: mobile/capacitor
         run: |
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 archive | tee artifacts/device-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.4 CURRENT_PROJECT_VERSION=5 archive | tee artifacts/device-build.log
           test -f build-device/Pruvs.xcarchive/Products/Applications/App.app/public/index.html
           ditto -c -k --sequesterRsrc --keepParent build-device/Pruvs.xcarchive artifacts/pruvs-core-ios-unsigned-xcarchive.zip
           cp package-lock.json artifacts/capacitor-package-lock.json

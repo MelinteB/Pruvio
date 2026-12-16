@@ -41,6 +41,8 @@ public class MainActivity extends BridgeActivity {
                 .build();
         });
         ViewCompat.requestApplyInsets(content);
+        // Request a fresh dispatch once the native hierarchy is laid out.
+        content.post(() -> ViewCompat.requestApplyInsets(content));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.getSettings().setAllowFileAccess(false);
@@ -93,6 +95,8 @@ public class MainActivity extends BridgeActivity {
                 return p == null || !page(p);
             }
             if (!request.isForMainFrame()) return true;
+            if ("https".equals(url.getScheme()) &&
+                (("pruvs"+".io").equals(url.getHost()) || "pruvs-core-staging.onrender.com".equals(url.getHost()))) return true;
             if ("https".equals(url.getScheme()) || "mailto".equals(url.getScheme()) || "tel".equals(url.getScheme())) {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (Exception ignored) { }
             }

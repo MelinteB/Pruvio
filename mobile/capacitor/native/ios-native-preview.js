@@ -1,3 +1,4 @@
+import {installNavigation} from './mobile-navigation.mjs';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 const Share=registerPlugin('Share');
 const Browser=registerPlugin('Browser');
@@ -37,6 +38,7 @@ try{
   }});
 }catch{}
 document.addEventListener('click',event=>{
+  if(event.defaultPrevented)return;
   const a=event.target?.closest?.('a[href]');
   if(!a)return;
   const url=new URL(a.href,window.location.href);
@@ -46,3 +48,5 @@ document.addEventListener('click',event=>{
 });
 // Camera permissions, secure native OAuth, authenticated file export and
 // native push are device-test gates, not silently redirected to the website.
+
+installNavigation();
