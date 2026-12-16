@@ -3,6 +3,18 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Launch your loyalty campaign":"Lansează campania de loialitate",
+ "Create or select an active merchant location":"Creează sau selectează o locație activă",
+ "Configure and publish the loyalty program":"Configurează și publică programul de loialitate",
+ "Create or reuse a campaign draft":"Creează sau reutilizează o campanie în lucru",
+ "Review eligibility and explicitly publish the campaign":"Verifică eligibilitatea și publică explicit campania",
+ "Continue setup":"Continuă configurarea",
+ "{completed} of 4 onboarding steps complete":"{completed} din 4 pași finalizați",
+ "Locked":"Blocat",
+ "Only owners and managers can configure campaigns.":"Doar proprietarii și managerii pot configura campanii.",
+ "Your campaign is live for this location.":"Campania este activă pentru această locație.",
+ "Nothing publishes automatically. Existing programs and drafts are reused.":"Nimic nu se publică automat. Programele și campaniile în lucru existente sunt reutilizate.",
+
  "Search receipt packages":"Caută pachete de bonuri",
  "Program, location, customer or receipt reference":"Program, locație, client sau referință bon",
  "{count} ready on this page":"{count} gata pe această pagină",

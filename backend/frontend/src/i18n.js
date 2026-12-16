@@ -1,4 +1,18 @@
 const ro={
+ "Clear all selected expenses?":"Ștergi toate cheltuielile selectate?",
+ "Clear selection":"Șterge selecția",
+ "Show all sources":"Arată toate sursele",
+ "Show selected only":"Arată doar selecția",
+ "Estimated converted total":"Total convertit estimat",
+ "Preview only; final rates are recorded when generating the report.":"Doar previzualizare; cursurile finale sunt înregistrate la generarea raportului.",
+ "Loading rates…":"Se încarcă cursurile…",
+ "Exchange rate unavailable.":"Cursul valutar nu este disponibil.",
+ "Open project chat":"Deschide conversația proiectului",
+ "Open bill chat":"Deschide conversația notei",
+ "Open payment details":"Deschide detaliile plății",
+ "This notification target is no longer available.":"Destinația notificării nu mai este disponibilă.",
+ "Back to inbox":"Înapoi la mesaje",
+
  "Find older receipts":"Găsește bonuri mai vechi",
  "Search saved receipts":"Caută bonuri salvate",
  "Merchant name or receipt number":"Numele comerciantului sau numărul bonului",

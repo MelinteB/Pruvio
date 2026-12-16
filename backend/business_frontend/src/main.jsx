@@ -103,6 +103,8 @@ function AdminPortal(){
 
 function App(){
  const [token,setToken]=useState(restoreBusinessSession);
+ const [setupLocation,setSetupLocation]=useState(''),[setupProgram,setSetupProgram]=useState('');
+ const [setupFocus,setSetupFocus]=useState(false);
  const updateSession=value=>setToken(saveBusinessSession(value));
  if(!token)return <Login onLogin={updateSession}/>;
  return <MerchantSession key={token} token={token} updateSession={updateSession}/>;
@@ -113,6 +115,8 @@ function MerchantSession({token,updateSession}){
  const [failed,setFailed]=useState(false);
  const [page,setPage]=useState(restoreBusinessPage),[menu,setMenu]=useState(false),[me,setMe]=useState(null),[subscription,setSubscription]=useState(null),[stores,setStores]=useState([]),[programs,setPrograms]=useState([]),[claims,setClaims]=useState([]),[campaigns,setCampaigns]=useState([]),[promotions,setPromotions]=useState([]),[stats,setStats]=useState(null),[notice,setNotice]=useState(null),[modal,setModal]=useState(''),[busy,setBusy]=useState(false),[focusLocationId,setFocusLocationId]=useState(''),[focusProgramId,setFocusProgramId]=useState(''),[focusCampaignId,setFocusCampaignId]=useState('');
  const navigate=value=>setPage(saveBusinessPage(value));
+ useEffect(()=>{setSetupLocation('');setSetupProgram('');setSetupFocus(false)},[token]);
+ useEffect(()=>{if(page==='overview'&&token&&me)reload(token)},[page]);
  const inform=(text,error=false)=>setNotice({text,error});
  useEffect(()=>{
    if(!menu)return;
@@ -157,31 +161,51 @@ function MerchantSession({token,updateSession}){
      const created=await request('/v1/merchant/stores',token,'POST',details);
      await reload(token);
      setModal('');
+     if(setupFocus){setSetupLocation(created.id);setSetupFocus(false);navigate('overview')}
      inform(t(created.google_place_id?'Store and Google Maps listing connected.':'Location saved.'));
    }finally{setBusy(false)}
  }
  if(!me)return failed?retry:<div role="status" className="login-side">{t('Loading your workspace…')}</div>;
  if(me.role==='platform_admin')return null;
  const title=t(nav.find(n=>n[0]===page)?.[1]||'Overview');
- return <div className="shell pruvs-business-2027"><aside className={`sidebar ${menu?'show':''}`}><div className="brand"><img className="brand-symbol pruvs-business-icon" src="/business/business-favicon.svg" alt="" aria-hidden="true"/><div>pruvs <span>business</span></div></div><div className="tenant"><span className="tenant-avatar">{(me?.merchant_name||'P').slice(0,1)}</span><div><b>{me?.merchant_name||'Merchant account'}</b><small>{t('Merchant workspace')}</small></div></div><nav aria-label={t('Merchant workspace navigation')}>{navGroups.map(([group,items])=><div className="pruvs-nav-group" key={group}><small>{t(group)}</small>{items.map(([id,label,Icon])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{navigate(id);setMenu(false);setNotice(null)}} className={`nav-link ${page===id?'active':''}`}><Icon size={19}/><span>{t(label)}</span>{page===id&&<ChevronRight size={14}/>}</button>)}</div>)}</nav><div className="sidebar-foot"><div className="pilot-chip"><span className="dot"/> {t('Pilot environment')}</div><button className="nav-link logout" onClick={()=>{updateSession('');setMe(null);navigate('overview')}}><LogOut size={18}/> {t('Sign out')}</button><div className="foot-caption">Pruvs Business · v0.6.47</div></div></aside>{menu&&<button type="button" className="pruvs-business-nav-scrim" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
+ function openSetup(step,setup){
+   if(!['owner','manager'].includes(me.role))return;
+   setSetupLocation(setup.location?.id||'');
+   if(step==='location'){if(setup.location){setFocusLocationId(setup.location.id);navigate('stores')}else{setSetupFocus(true);setModal('store')}return}
+   if(step==='loyalty'){
+     if(setup.program){setFocusProgramId(setup.program.id);navigate('loyalty')}
+     else{setSetupFocus(true);setModal('program')}
+     return
+   }
+   if(!setup.program||setup.program.status!=='published')return;
+   setSetupProgram(setup.program.id);
+   if(setup.campaign){setFocusCampaignId(setup.campaign.id);navigate('promotions')}
+   else navigate('campaigns');
+ }
+ async function saveProgram(details){
+   const result=await perform('/v1/merchant/programs',details);
+   if(result&&setupFocus){setSetupFocus(false);setFocusProgramId(result.id);navigate('loyalty')}
+ }
+ return <div className="shell pruvs-business-2027"><aside className={`sidebar ${menu?'show':''}`}><div className="brand"><img className="brand-symbol pruvs-business-icon" src="/business/business-favicon.svg" alt="" aria-hidden="true"/><div>pruvs <span>business</span></div></div><div className="tenant"><span className="tenant-avatar">{(me?.merchant_name||'P').slice(0,1)}</span><div><b>{me?.merchant_name||'Merchant account'}</b><small>{t('Merchant workspace')}</small></div></div><nav aria-label={t('Merchant workspace navigation')}>{navGroups.map(([group,items])=><div className="pruvs-nav-group" key={group}><small>{t(group)}</small>{items.map(([id,label,Icon])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{navigate(id);setMenu(false);setNotice(null)}} className={`nav-link ${page===id?'active':''}`}><Icon size={19}/><span>{t(label)}</span>{page===id&&<ChevronRight size={14}/>}</button>)}</div>)}</nav><div className="sidebar-foot"><div className="pilot-chip"><span className="dot"/> {t('Pilot environment')}</div><button className="nav-link logout" onClick={()=>{updateSession('');setMe(null);navigate('overview')}}><LogOut size={18}/> {t('Sign out')}</button><div className="foot-caption">Pruvs Business · v0.6.50</div></div></aside>{menu&&<button type="button" className="pruvs-business-nav-scrim" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
       <div className="main"><header className="topbar"><button className="hamburger" type="button" aria-label={t('Toggle workspace navigation')} aria-expanded={menu} onClick={()=>setMenu(!menu)}><Menu size={23}/></button><span className="pruvs-business-compact-brand"><img src="/business/business-favicon.svg" alt=""/><b>Business</b></span><div className="breadcrumb">{t("Workspace")} <ChevronRight size={15}/> <b>{title}</b></div><div className="top-right"><button type="button" className="env-label subscription-link" onClick={()=>navigate('billing')} title={t('Subscription options')}>{subscription?.plans?.find(x=>x.key===subscription?.plan)?.[language==='ro'?'name_ro':'name']||(me?.role==='owner'?t('Choose plan'):t('Subscription'))}<ArrowUpRight size={13}/></button><LanguageSwitcher/>{['owner','manager'].includes(me.role)&&<ReceiptPackageNotifications token={token} onOpen={()=>navigate('claims')}/>}<span className="user-circle">{(me?.email||'M')[0].toUpperCase()}</span></div></header><main className="content"><div className="page-head"><div><h1>{title}</h1><p>{t(page==='overview'?'Your loyalty business at a glance.':page==='integrations'?'Verify vouchers and record completed sales.':page==='customer-demo'?'Simulate what a customer will see in Pruvs. Local development only.':'Manage your merchant loyalty experience.')}</p></div>{page==='stores'&&<button className="btn primary" onClick={()=>setModal('store')}><Plus size={16}/> {t('Add location')}</button>}{page==='loyalty'&&<button className="btn primary" onClick={()=>setModal('program')}><Plus size={16}/> {t('New program')}</button>}</div><Notice msg={notice} onDismiss={()=>setNotice(null)}/>
  {failed&&retry}
  {page==='customer-demo'&&<CustomerDemo merchantToken={token} request={request} onClaims={()=>{navigate('claims');reload()}} onCheckout={()=>navigate('integrations')}/> }
  {page==='overview'&&<MerchantOverview
-    merchantName={me?.merchant_name} stats={stats} stores={stores} programs={programs} claims={claims}
+    merchantName={me?.merchant_name} stats={stats} stores={stores} programs={programs} claims={claims} promotions={promotions}
+    canManage={['owner','manager'].includes(me.role)} selectedLocation={setupLocation} onSelectLocation={setSetupLocation} onSetupAction={openSetup}
     onNavigate={navigate} onAddStore={()=>setModal('store')} onAddProgram={()=>setModal('program')}/>}
  {page==='stores'&&<LocationManager stores={stores} programs={programs} campaigns={promotions} token={token} canManage={['owner','manager'].includes(me.role)} focusLocationId={focusLocationId} onFocusHandled={()=>setFocusLocationId('')} onOpenProgram={id=>{setFocusProgramId(id);navigate('loyalty')}} onOpenView={(view,_programId,campaignId,locationId)=>{if(campaignId)setFocusCampaignId(campaignId);if(locationId)setFocusLocationId(locationId);navigate(view||'loyalty')}} onChange={()=>reload(token)} onNotice={text=>inform(text)}/>}
  {page==='loyalty'&&<ProgramManager programs={programs} stores={stores} campaigns={promotions} token={token} canManage={['owner','manager'].includes(me?.role)} focusProgramId={focusProgramId} onFocusHandled={()=>setFocusProgramId('')} onOpenLocation={id=>{setFocusLocationId(id);navigate('stores')}} onOpenProgram={id=>{setFocusProgramId(id);navigate('loyalty')}} onOpenCampaign={id=>{setFocusCampaignId(id);navigate('promotions')}} onOpenView={(view,_programId,campaignId,locationId)=>{if(campaignId)setFocusCampaignId(campaignId);if(locationId)setFocusLocationId(locationId);navigate(view||'loyalty')}} onRefresh={()=>reload(token)} notify={inform} onAddStore={()=>setModal('store')} onCreateProgram={()=>setModal('program')} onVerifyPurchases={()=>navigate('claims')}/>}
   {page==='claims'&&<ReceiptInbox token={token} onChange={reload} onOpenLoyalty={()=>navigate('loyalty')}/>}
 
- {page==='campaigns'&&<PromotionConsole token={token} programs={programs} stores={stores} merchantName={me?.merchant_name} locale={language} mode="promotions" initialView="studio" canManage={['owner','manager'].includes(me?.role)} onOpenLoyalty={()=>navigate('loyalty')}/>}
+ {page==='campaigns'&&<PromotionConsole token={token} programs={programs} stores={stores} merchantName={me?.merchant_name} locale={language} mode="promotions" initialView="studio" initialProgramId={setupProgram} canManage={['owner','manager'].includes(me?.role)} onOpenLoyalty={()=>navigate('loyalty')}/>}
  {page==='promotions'&&<PromotionConsole token={token} programs={programs} stores={stores} merchantName={me?.merchant_name} locale={language} mode="promotions" initialView="library" canManage={['owner','manager'].includes(me?.role)} focusCampaignId={focusCampaignId} onCampaignFocusHandled={()=>setFocusCampaignId('')} onOpenLoyalty={()=>navigate('loyalty')}/>}
  
  {page==='billing'&&<MerchantBilling token={token} role={me.role}/>}
  {page==='team'&&<TeamAccounts token={token} api={request} currentEmail={me?.email}
    onPasswordChanged={()=>{updateSession('');setMe(null);inform('Password updated. Sign in with your new password.')}}/>}
  {page==='integrations'&&<><div className="integration-grid"><section className="panel pruvs-checkout-panel"><div className="row-between"><div className="row-icon"><ScanLine size={20}/></div><span className="pill good">{t('Checkout')}</span></div><h2>{t('Redeem a voucher')}</h2><RedemptionForm key={me.merchant_id+':'+me.staff_id} account={me} token={token} onSuccess={()=>{reload();inform(t('Discount recorded'))}} onError={x=>inform(x,true)}/></section><section className="panel"><div className="row-between"><div className="row-icon"><Plug size={20}/></div><span className="pill">{t('Not connected')}</span></div><h2>POS / SIBS</h2><p>{t('Apply the discount on your register. Pruvs does not send it to the POS.')}</p></section></div><PromotionConsole token={token} programs={programs} stores={stores} mode="pilot"/><ReconciliationPanel token={token}/></>}
- </main></div>{modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal('')}}><div className="modal"><div className="modal-head"><div><span className="eyebrow">{t('Merchant setup')}</span><h2>{t(modal==='store'?'Add store location':modal==='program'?'Create loyalty program':'Campaign Studio')}</h2></div><button className="icon-btn" onClick={()=>setModal('')}><X size={20}/></button></div>{modal==='store'&&<StoreForm busy={busy} token={token} onSave={saveStore} onOpenBilling={me.role==='owner'?()=>{setModal('');navigate('billing')}:undefined}/>}{modal==='program'&&<ProgramForm stores={stores} busy={busy} onSave={x=>perform('/v1/merchant/programs',x)}/>}{modal==='campaign'&&<CampaignForm token={token} busy={busy} onSave={x=>perform('/v1/merchant/campaigns',x)} onError={x=>inform(x,true)}/>}</div></div>}</div>
+ </main></div>{modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){setModal('');setSetupFocus(false)}}}><div className="modal"><div className="modal-head"><div><span className="eyebrow">{t('Merchant setup')}</span><h2>{t(modal==='store'?'Add store location':modal==='program'?'Create loyalty program':'Campaign Studio')}</h2></div><button className="icon-btn" onClick={()=>{setModal('');setSetupFocus(false)}}><X size={20}/></button></div>{modal==='store'&&<StoreForm busy={busy} token={token} onSave={saveStore} onOpenBilling={me.role==='owner'?()=>{setModal('');navigate('billing')}:undefined}/>}{modal==='program'&&<ProgramForm stores={stores.filter(s=>s.active&&!s.archived)} initialStoreId={setupFocus?setupLocation:''} busy={busy} onSave={saveProgram}/>}{modal==='campaign'&&<CampaignForm token={token} busy={busy} onSave={x=>perform('/v1/merchant/campaigns',x)} onError={x=>inform(x,true)}/>}</div></div>}</div>
 }
 function RedemptionForm({token,account,onSuccess,onError}){
  const {t}=useBusinessLanguage();
@@ -370,9 +394,9 @@ function ReconciliationPanel({token}){
   </>}
  </section>;
 }
-function ProgramForm({stores,onSave,busy}){
+function ProgramForm({stores,onSave,busy,initialStoreId=''}){
  const {t}=useBusinessLanguage();
- const [store,setStore]=useState(stores[0]?.id||''),[title,setTitle]=useState(''),[desc,setDesc]=useState('');
+ const [store,setStore]=useState(stores.find(s=>s.id===initialStoreId)?.id||stores[0]?.id||''),[title,setTitle]=useState(''),[desc,setDesc]=useState('');
  const [stamps,setStamps]=useState(5),[minimum,setMinimum]=useState(30),[reward,setReward]=useState(20);
  return <form className="modal-body" onSubmit={event=>{
   event.preventDefault();

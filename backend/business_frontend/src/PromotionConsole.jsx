@@ -44,7 +44,7 @@ async function call(path,token,body,method){
   }
   return data;
 }
-export default function PromotionConsole({token,programs,stores=[],merchantName='',locale='en',mode='promotions',initialView='studio',canManage=true,onOpenLoyalty,focusCampaignId='',onCampaignFocusHandled}){
+export default function PromotionConsole({token,programs,stores=[],merchantName='',locale='en',mode='promotions',initialView='studio',initialProgramId='',canManage=true,onOpenLoyalty,focusCampaignId='',onCampaignFocusHandled}){
   const {t}=useBusinessLanguage();
   const [logo,setLogo]=useState(null),[logoBusy,setLogoBusy]=useState(false);
   const [previewMovie,setPreviewMovie]=useState(false);
@@ -61,7 +61,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   const lastDefaultBrief=useRef('');
   const lastBriefProgram=useRef('');
-  const [list,setList]=useState([]),[programId,setProgramId]=useState(''),[headline,setHeadline]=useState(''),[message,setMessage]=useState(''),[mediaUrl,setMediaUrl]=useState(''),[mediaType,setMediaType]=useState('image/jpeg'),[days,setDays]=useState(14),[amount,setAmount]=useState(''),[code,setCode]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [list,setList]=useState([]),[programId,setProgramId]=useState(initialProgramId),[headline,setHeadline]=useState(''),[message,setMessage]=useState(''),[mediaUrl,setMediaUrl]=useState(''),[mediaType,setMediaType]=useState('image/jpeg'),[days,setDays]=useState(14),[amount,setAmount]=useState(''),[code,setCode]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [editedGoal,setGoal]=useState(null),[editedAudience,setAudience]=useState(null),
     [tone,setTone]=useState('friendly'),[creativeFormat,setCreativeFormat]=useState('png'),
     [watermark,setWatermark]=useState('Pruvs Business'),[artworkKey,setArtworkKey]=useState(''),[renderedKey,setRenderedKey]=useState(''),

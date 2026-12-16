@@ -21,3 +21,9 @@ Staging only for this batch. Critical release gates before production. Existing 
 - Wallet older receipt search and pagination by merchant label or receipt ID, account-scoped; results join the current receipt selector. Search batches OCR labels across owned receipt IDs; benchmark large accounts before expanding search. No OCR rerun.
 - Merchant pending receipt-package queue: five whole packages per page; search by program, location, customer label/identifier or receipt reference, preserve complete packages and approval safeguards. Oversized groups are visible as support-review items, never partially approved. Offset paging refreshes as queue changes; completed claim history and cursor paging remain future work.
 - Added tests to the existing staging build; no DDL. Keep the onboarding and medium-priority work separate. Real registration, email and sandbox billing journeys remain mandatory before promotion.
+
+## 7.2.11 / 0.6.50
+- Location-scoped onboarding guide from real persisted merchant objects; explicit publication and existing permissions/plan limits. Reuse active location, program and campaign; no automatic create or publish. Refresh overview on return. 
+- Expense selection filter, clear selection, rate preview request versioning and converted estimate (not a pinned report quote). 
+- Project refresh request sequencing, foreground/reconnect refresh and no editing resets during background polling; notification destination labels and inbox fallback. Remaining multi-user write conflict/version checks require backend work. 
+- No new DDL. Keep production unchanged; manual registration, reset and Stripe sandbox journeys remain required before release.

@@ -1,6 +1,6 @@
 import {Mark} from './Motion';
 import { t, getLanguage } from './i18n';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {ArrowLeft, Plus, ReceiptText, Users, Share2, Wallet, MessageCircle, Send, ChevronRight, ChevronDown, Settings2, CheckCircle2, Camera, FileText, ScanLine, Search, AlertCircle, ShieldCheck, FolderOpen, X, Copy, Bell} from 'lucide-react';
 import InviteDialog from './professional/InviteDialog';
@@ -128,24 +128,34 @@ export default function BillProjects(){
   const [editName,setEditName]=useState('');
   const [editCover,setEditCover]=useState(null);
 
-  async function refresh(){
-    if(!id){const res=await request('/bill-projects');setProjects(res.projects||[]);return;}
+  const projectRevision=useRef(0);
+  const scope=useRef('');
+  scope.current=String(user?.id||'')+':'+String(id||'');
+  async function refresh({background=false}={}){
+    const sequence=++projectRevision.current,startedScope=scope.current;
+    const valid=()=>sequence===projectRevision.current&&scope.current===startedScope;
+    if(!id){const res=await request('/bill-projects');if(valid())setProjects(res.projects||[]);return;}
     try{
       const detail=await request('/bill-projects/'+encodeURIComponent(id));
+      if(!valid())return;
       setProject(detail);setPending(null);
-      setEditName(detail.name);setEditCover(detail.cover_key||null);
-      setManual(prev=>prev.merchant||prev.amount?prev:{...prev,currency:detail.primary_currency||'RON'});
+      if(!background){
+        setEditName(detail.name);setEditCover(detail.cover_key||null);
+        setManual(prev=>prev.merchant||prev.amount?prev:{...prev,currency:detail.primary_currency||'RON'});
+      }
     }catch(e){
+      if(!valid())return;
       if(e.status!==404)throw e;
       const res=await request('/bill-projects');
+      if(!valid())return;
       const invitation=(res.projects||[]).find(x=>String(x.id)===String(id)&&x.membership_status==='invited');
+      setPending(invitation||null);setProject(null);
       if(!invitation)throw e;
-      setPending(invitation);setProject(null);
     }
   }
   useEffect(()=>{let cancelled=false;setLoading(true);setError(null);setProject(null);setPending(null);
     refresh().catch(e=>{if(!cancelled)setError(describeError(e))}).finally(()=>{if(!cancelled)setLoading(false)});
-    return()=>{cancelled=true};
+    return()=>{cancelled=true;projectRevision.current++};
   },[id,user?.id]);
   useEffect(()=>{const changed=()=>refresh().catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
   useEffect(()=>{
@@ -166,10 +176,13 @@ export default function BillProjects(){
     return()=>{active=false;window.clearInterval(tick)};
   },[id,view]);
   useEffect(()=>{
-    if(!id||!project||view==='settings'||view==='add')return;
-    let active=true;const tick=window.setInterval(()=>{if(document.visibilityState==='visible')request('/bill-projects/'+encodeURIComponent(id)).then(x=>{if(active)setProject(x)}).catch(()=>{})},view==='allocate'?3000:10000);
-    return()=>{active=false;window.clearInterval(tick)};
-  },[id,view,Boolean(project)]);
+    if(!id||!project||view==='settings'||view==='add'||busy||loading)return;
+    let active=true,inFlight=false;
+    const sync=async()=>{if(!active||inFlight||document.visibilityState!=='visible')return;inFlight=true;try{await refresh({background:true})}catch(e){if(active&&(e.status===403||e.status===404)){setProject(null);setError(describeError(e))}}finally{inFlight=false}};
+    const tick=window.setInterval(sync,view==='allocate'?3000:10000);
+    window.addEventListener('focus',sync);window.addEventListener('online',sync);document.addEventListener('visibilitychange',sync);
+    return()=>{active=false;window.clearInterval(tick);window.removeEventListener('focus',sync);window.removeEventListener('online',sync);document.removeEventListener('visibilitychange',sync)};
+  },[id,user?.id,view,Boolean(project),busy,loading]);
   async function action(fn,{refreshAfter=true}={}){
     if(busy)return false;
     setBusy(true);setError(null);

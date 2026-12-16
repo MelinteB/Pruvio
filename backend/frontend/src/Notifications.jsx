@@ -11,14 +11,14 @@ export function NotificationOpen() {
     nav = useNavigate();
   const [error, setError] = useState('');
   useEffect(() => {
-    request('/notifications/' + id + '/target').then(r => nav(safeNext(r.url), {
+    let active=true;setError('');
+    request('/notifications/' + id + '/target').then(r => {if(active)nav(safeNext(r.url,'/inbox'), {
       replace: true,
-      state: {
-        message: r.message
-      }
-    })).catch(e => setError(e.message));
+      state: {message:r.message}
+    })}).catch(e => {if(active)setError(e.message)});
+    return()=>{active=false};
   }, [id]);
-  return error ? <Message error={error} /> : <Spinner />;
+  return error ? <Panel><Message error={error}/><Link className="primary" to="/inbox" replace>{t('Back to inbox')}</Link></Panel> : <Spinner />;
 }
 export default function Notifications({ embedded = false }) {
   const {
