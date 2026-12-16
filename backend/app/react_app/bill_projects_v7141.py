@@ -5,7 +5,7 @@ A receipt folder is not a shared project.  This router deliberately does not cha
 split allocations, payment confirmation, original receipt currency, or payout details.
 """
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import os
 import secrets
@@ -122,6 +122,19 @@ def owner(db, uid, project_id):
     if project.owner_user_id != uid: raise HTTPException(403, 'Only the project owner can change its bills.')
     return project
 
+
+def settings_revision(project):
+    return hashlib.sha256(f'{project.id}:{project.modified_at.isoformat()}'.encode()).hexdigest()
+
+def lock_project_settings(db,uid,project_id,body):
+    project=owner(db,uid,project_id)
+    locked=db.query(BillProject).filter_by(id=project.id).populate_existing().with_for_update().first()
+    if not locked or locked.owner_user_id!=uid:
+        raise HTTPException(404,'Project not found.')
+    expected=body.get('settings_revision')
+    if expected is not None and expected!=settings_revision(locked):
+        raise HTTPException(409,'Project settings changed on another device. Refresh before saving.')
+    return locked
 
 def linked_rows(db, pid):
     return db.query(BillProjectItem).filter_by(project_id=pid).order_by(BillProjectItem.id).all()
@@ -429,7 +442,7 @@ def _project_summary(db, project, caller_id):
                            for c,amounts in sorted(row['currencies'].items())}
         participant_balances.append(row)
     participant_balances.sort(key=lambda m:(m['name'].casefold(),m['user_id']))
-    return {'id':project.id,'name':project.name,
+    return {'id':project.id,'name':project.name,'settings_revision':settings_revision(project),
          'smart_settle':smart_settle,'primary_currency':options.primary_currency if options else 'RON',
          'cover_key':cover_of(db,project.id),
          'project_settled':bool(completed) and all(completed),
@@ -577,9 +590,9 @@ def project_detail(project_id:int,identity=Depends(current),db=Depends(get_db)):
 
 @router.put('/{project_id}')
 def rename_project(project_id:int,body:dict,identity=Depends(current),db=Depends(get_db)):
-    project=owner(db,identity[0].id,project_id);name=body.get('name')
+    project=lock_project_settings(db,identity[0].id,project_id,body);name=body.get('name')
     if not isinstance(name,str) or not 1<=len(name.strip())<=100:raise ValueError('Project name must contain 1–100 characters.')
-    project.name=name.strip();project.modified_at=datetime.utcnow();db.commit()
+    project.name=name.strip();project.modified_at=datetime.now(timezone.utc).replace(tzinfo=None);db.commit()
     return {'id':project.id,'name':project.name}
 
 @router.delete('/{project_id}')
@@ -794,7 +807,7 @@ def _verify_share_people(db,pid,mode,values,total,payer):
 
 @router.put('/{project_id}/options')
 def update_project_options(project_id:int,body:dict,identity=Depends(current),db=Depends(get_db)):
-    owner(db,identity[0].id,project_id)
+    project=lock_project_settings(db,identity[0].id,project_id,body)
     options=db.get(ProjectOptions,project_id)
     if not options:
         options=ProjectOptions(project_id=project_id)
@@ -811,6 +824,7 @@ def update_project_options(project_id:int,body:dict,identity=Depends(current),db
             key = checked_cover(key)
             if row: row.cover_key = key
             else: db.add(ProjectCoverV7144(project_id=project_id,cover_key=key))
+    project.modified_at=datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     answer={'smart_settle':options.smart_settle}
     if 'cover_key' in body: answer['cover_key']=cover_of(db,project_id)
