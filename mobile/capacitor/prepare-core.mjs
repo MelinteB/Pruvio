@@ -46,6 +46,15 @@ overlay('Notifications.jsx',"supported = window.isSecureContext", "supported = f
 overlay('api.js',"async function performRequest(path,options){", `async function performRequest(path,options){
  if (options.method && options.method !== 'GET' && (/^\\/commerce\\/(?:billing|upgrade-request|credits)(?:\\/|$)/.test(path))) throw new Error('Paid plan changes are not available in this Android preview.');
 `);
+// Do not leave a cold start spinning indefinitely if the production endpoint is slow.
+overlay('api.js'," const response=await fetch(path.startsWith('/notifications-api')?",` // Only startup/capability GETs use this bounded timeout; never abort a write or receipt upload.
+ if((!options.method||options.method==='GET')&&!options.signal&&['/me','/config','/auth/social/providers'].includes(path)){
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),15000);
+   try{return await performRequest(path,{...options,signal:controller.signal});}
+   finally{clearTimeout(timer);}
+ }
+ const response=await fetch(path.startsWith('/notifications-api')?`);
 overlay('api.js',"return response.status===204?null:response.json();",`if(response.status===204)return null;
  const data=await response.json();
  if(path==='/config')return {...data,nativeBrowserLogin:data.passkeys===true,passkeys:false,passkey_signup:false};

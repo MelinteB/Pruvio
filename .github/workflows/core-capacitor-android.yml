@@ -96,6 +96,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
+      - name: Prepare device smoke script
+        run: cp mobile/capacitor/native/android-smoke.sh delivery-smoke.sh
       - uses: actions/download-artifact@v4
         with:
           name: pruvs-core-android-1.0.7-${{ matrix.environment }}
@@ -113,19 +116,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            adb install delivery/pruvs-core-qa.apk
-            adb shell am start -n io.pruvs.core.qa/io.pruvs.core.MainActivity
-            sleep 15
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F 'io.pruvs.core.qa'
-            adb shell uiautomator dump /sdcard/pruvs-ui.xml || adb shell test -s /sdcard/pruvs-ui.xml
-            adb pull /sdcard/pruvs-ui.xml
-            grep -i 'Pruvs' pruvs-ui.xml
-            # Verify the WebView bounds start below the top system inset on the emulator.
-            python3 -c 'import re,xml.etree.ElementTree as E; nodes=E.parse("pruvs-ui.xml").iter("node"); bounds=[list(map(int,re.findall("[0-9]+",n.attrib.get("bounds","")))) for n in nodes if n.attrib.get("class")=="android.webkit.WebView"]; assert any(len(b)==4 and b[1]>0 for b in bounds),bounds'
-            adb exec-out screencap -p > pruvs-android-preview.png
+            bash delivery-smoke.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: pruvs-core-android-1.0.7-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png
+            pruvs-device-diagnostic.txt
