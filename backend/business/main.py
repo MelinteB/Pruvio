@@ -1,6 +1,7 @@
 from datetime import datetime, timezone, timedelta
 from math import asin, cos, radians, sin, sqrt
 import secrets
+import hashlib
 import csv
 from io import StringIO
 from fastapi import Request
@@ -30,7 +31,8 @@ from .campaign_availability import campaign_availability, campaign_accepts_new_a
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.43',docs_url='/docs' if settings.app_env!='production' else None)
+BUSINESS_RELEASE='0.6.53'
+app=FastAPI(title='Pruvs Business API',version=BUSINESS_RELEASE,docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -93,7 +95,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.43','status':'ok'}
+    return {'service':'Pruvs Business','version':BUSINESS_RELEASE,'status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -102,10 +104,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.43'})
-        return {'status':'ready','version':'0.6.43'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':BUSINESS_RELEASE})
+        return {'status':'ready','version':BUSINESS_RELEASE}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.43'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':BUSINESS_RELEASE})
 
 @app.get('/v1/merchant/login-options', include_in_schema=False)
 def merchant_login_options(response: Response):
@@ -133,7 +135,7 @@ def platform_admin_me(staff:Staff=Depends(merchant_actor),db:Session=Depends(get
 @app.get('/v1/merchant/me')
 def me(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
     m=db.get(Merchant,staff.merchant_id)
-    return {'merchant_id':m.id,'merchant_name':m.name,'email':staff.email,'role':staff.role}
+    return {'merchant_id':m.id,'merchant_name':m.name,'email':staff.email,'role':staff.role,'staff_id':staff.id}
 
 @app.get('/v1/merchant/overview')
 def overview(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -524,6 +526,9 @@ def create_campaign(payload:CampaignIn,staff:Staff=Depends(merchant_actor),db:Se
 @app.get('/v1/discover')
 def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:float|None=Query(default=None,ge=-180,le=180),
              radius_km:float=Query(default=10,gt=0,le=50),db:Session=Depends(get_db)):
+    return _discover_rows(latitude,longitude,radius_km,db)[:100]
+
+def _discover_rows(latitude,longitude,radius_km,db):
     if (latitude is None)!=(longitude is None):raise HTTPException(422,'Both coordinates required')
     published=db.scalars(select(Program).where(Program.status=='published')).all()
     results=[]
@@ -544,7 +549,44 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
                         'program':program_json(p),'receipt_pilot_allowed':eligibility[p.id],
                         'campaign_expires_at':campaign['campaign_expires_at'],
                         'distance_km':round(distance,2) if distance is not None else None})
-    return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0))[:100]
+    return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0,r['program']['id']))
+
+@app.get('/v1/discover/page')
+def discover_page(offset:int=Query(0,ge=0),city:str=Query('',max_length=80),
+                  program_id:str=Query('',max_length=36),
+                  latitude:float|None=Query(None,ge=-90,le=90),
+                  longitude:float|None=Query(None,ge=-180,le=180),
+                  radius_km:float=Query(10,gt=0,le=50),db:Session=Depends(get_db)):
+    """One eligible program page and its current creative, under the same policy."""
+    from unicodedata import normalize, combining
+    from .pilot_v05 import promo_json, campaign_schema_ready
+    from .campaign_availability import promotion_time_filters
+    def key(value):
+        return ''.join(x for x in normalize('NFD',str(value or '')) if not combining(x)).casefold()
+    campaign_schema_ready(db)
+    rows=_discover_rows(latitude,longitude,radius_km,db)
+    if city.strip():
+        needle=key(city.strip())
+        rows=[row for row in rows if any(needle in key(value) for value in
+              (row['merchant_name'],row['store'].get('name'),row['store'].get('address')))]
+    if program_id:
+        rows.sort(key=lambda row:row['program']['id']!=program_id)
+    size=12
+    page=rows[offset:offset+size]
+    ids=[row['program']['id'] for row in page]
+    now=utcnow()
+    creatives=[]
+    seen=set()
+    if ids:
+        for promotion in db.scalars(select(Promotion).where(Promotion.program_id.in_(ids),
+                *promotion_time_filters(now)).order_by(Promotion.published_at.desc(),Promotion.id.desc())):
+            if promotion.program_id in seen:continue
+            creative=promo_json(promotion,db,now=now)
+            if creative['is_live']:
+                creatives.append(creative);seen.add(promotion.program_id)
+    return {'offers':page,'promotions':creatives,'count':len(rows),
+            'next_offset':offset+size if offset+size<len(rows) else None}
+
 
 @app.post('/v1/customer/programs/{program_id}/join')
 def join_program(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
@@ -651,16 +693,19 @@ def wallet(consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
 def reserve_reward(reward_id:str,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
     from .pilot_readiness_v069 import require_reward_schema
     require_reward_schema(db)
-    r=db.get(Reward,reward_id)
-    if not r or r.consumer_id!=consumer_id:raise HTTPException(404,'Reward not found')
-    if r.status=='reserved' and aware(r.reserved_until) and aware(r.reserved_until)<utcnow():
-        r.status='available';r.redemption_code=None;r.reserved_until=None
+    # Serialize repeat taps and concurrent requests with the cashier's confirmation.
+    r=db.scalar(select(Reward).where(Reward.id==reward_id,Reward.consumer_id==consumer_id)
+                .with_for_update().execution_options(populate_existing=True))
+    if not r:raise HTTPException(404,'Reward not found')
     if r.status=='reserved':
-        return {'reward_id':r.id,'code':r.redemption_code,'expires_at':r.reserved_until.isoformat()}
+        expiry=aware(r.reserved_until)
+        if expiry and expiry>utcnow() and r.redemption_code:
+            return {'reward_id':r.id,'code':r.redemption_code,'expires_at':expiry.isoformat()}
+        r.status='available'
     if r.status!='available':raise HTTPException(409,'Reward already used')
     r.status='reserved';r.redemption_code=secrets.token_hex(6).upper();r.reserved_until=utcnow()+timedelta(minutes=10)
     db.commit()
-    return {'reward_id':r.id,'code':r.redemption_code,'expires_at':r.reserved_until.isoformat()}
+    return {'reward_id':r.id,'code':r.redemption_code,'expires_at':aware(r.reserved_until).isoformat()}
 
 @app.post('/v1/merchant/redemptions/lookup')
 def lookup_redemption(payload:ConfirmIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -669,12 +714,72 @@ def lookup_redemption(payload:ConfirmIn,staff:Staff=Depends(merchant_actor),db:S
         raise HTTPException(404,'Active reward code not found')
     p=db.get(Program,r.program_id)
     return {'reward_id':r.id,'program_id':p.id,'program_title':p.title,'reward_minor':p.reward_minor,
-            'currency':p.currency,'expires_at':r.reserved_until.isoformat(),
+            'currency':p.currency,'expires_at':aware(r.reserved_until).isoformat(),
             'message':'Apply discount in fiscal checkout first, then confirm redemption after completed sale.'}
 
+PURCHASE_REFERENCE_PREFIX='pruvs-purchase:'
+
 class RedemptionSaleIn(ConfirmIn):
-    sale_reference:str=Field(min_length=3,max_length=120)
+    sale_reference:str|None=Field(default=None,min_length=3,max_length=120)
+    purchase_code:str|None=Field(default=None,pattern=r'^[A-Fa-f0-9]{24}$')
+    reward_id:str|None=Field(default=None,max_length=36)
     sale_amount_minor:int=Field(ge=1,le=10_000_000)
+
+def verified_checkout_purchase(db,staff,reward,code):
+    from .pilot_v05 import pilot_enabled
+    pilot_enabled()
+    digest=hashlib.sha256(code.upper().encode('ascii')).hexdigest()
+    purchase=db.scalar(select(PurchaseCode).where(
+        PurchaseCode.code_hash==digest,PurchaseCode.merchant_id==staff.merchant_id,
+        PurchaseCode.program_id==reward.program_id).with_for_update())
+    if not purchase or aware(purchase.expires_at)<=utcnow():
+        raise HTTPException(422,'Purchase code is invalid or expired for this program.')
+    if purchase.claim_id:
+        claim=db.get(ReceiptClaim,purchase.claim_id)
+        if not claim or claim.consumer_id!=reward.consumer_id or claim.merchant_id!=staff.merchant_id:
+            raise HTTPException(422,'Purchase code is linked to a different customer.')
+    reference=PURCHASE_REFERENCE_PREFIX+purchase.id
+    if db.scalar(select(DiscountRedemption.id).where(
+        DiscountRedemption.merchant_id==staff.merchant_id,
+        (DiscountRedemption.sale_reference==reference) |
+        (func.upper(DiscountRedemption.sale_reference)==code.upper())).limit(1)):
+        raise HTTPException(409,'Purchase code was already used for a voucher checkout.')
+    return purchase,reference
+
+class CheckoutPurchaseIn(ConfirmIn):
+    purchase_code:str=Field(pattern=r'^[A-Fa-f0-9]{24}$')
+
+@app.post('/v1/merchant/redemptions/purchase-preview')
+def checkout_purchase_preview(payload:CheckoutPurchaseIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    merchant_check(staff)
+    r=db.scalar(select(Reward).where(Reward.redemption_code==payload.code.upper(),
+          Reward.merchant_id==staff.merchant_id,Reward.status=='reserved'))
+    if not r or not aware(r.reserved_until) or aware(r.reserved_until)<=utcnow():
+        raise HTTPException(409,'Invalid or expired redemption')
+    purchase,_=verified_checkout_purchase(db,staff,r,payload.purchase_code)
+    program=owned(db,Program,r.program_id,staff.merchant_id)
+    return {'program_id':program.id,'amount_minor':purchase.amount_minor,'currency':program.currency}
+
+@app.get('/v1/merchant/redemptions/status/{reward_id}')
+def redemption_status(reward_id:str,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Read-only recovery even after the one-time voucher code has been erased."""
+    merchant_check(staff)
+    from .pilot_readiness_v069 import require_reward_schema
+    require_reward_schema(db)
+    r=db.scalar(select(Reward).where(Reward.id==reward_id,Reward.merchant_id==staff.merchant_id)
+                .with_for_update().execution_options(populate_existing=True))
+    if not r:raise HTTPException(404,'Reward not found')
+    record=db.scalar(select(DiscountRedemption).where(
+        DiscountRedemption.reward_id==r.id,DiscountRedemption.merchant_id==staff.merchant_id))
+    if record:
+        return {'status':'redeemed','reward_id':r.id,'reconciliation_id':record.id,
+                'discount_minor':record.discount_minor,'currency':record.currency,
+                'sale_amount_minor':record.sale_amount_minor}
+    if r.status=='redeemed':
+        return {'status':'needs_review','reward_id':r.id}
+    return {'status':'not_confirmed','reward_id':r.id,
+            'can_retry':r.status=='reserved' and bool(aware(r.reserved_until) and aware(r.reserved_until)>utcnow())}
+
 
 @app.post('/v1/merchant/redemptions/confirm')
 def confirm_redemption_code(payload:RedemptionSaleIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -684,14 +789,24 @@ def confirm_redemption_code(payload:RedemptionSaleIn,staff:Staff=Depends(merchan
     require_reward_schema(db)
     code=payload.code.upper()
     r=db.scalar(select(Reward).where(Reward.redemption_code==code,
-                Reward.merchant_id==staff.merchant_id).with_for_update())
+                Reward.merchant_id==staff.merchant_id).with_for_update().execution_options(populate_existing=True))
     if not r or r.status!='reserved' or not aware(r.reserved_until) or aware(r.reserved_until)<=utcnow():
         raise HTTPException(409,'Invalid or expired redemption')
+    if payload.reward_id is not None and payload.reward_id!=r.id:
+        raise HTTPException(409,'Voucher changed. Verify it again.')
     program=owned(db,Program,r.program_id,staff.merchant_id)
     if payload.sale_amount_minor<program.reward_minor:
         raise HTTPException(422,'Sale amount must cover the discount amount.')
-    receipt=payload.sale_reference.strip()
-    if not receipt:raise HTTPException(422,'Completed sale reference is required.')
+    if bool(payload.purchase_code)==bool(payload.sale_reference):
+        raise HTTPException(422,'Select either a verified purchase code or a fiscal receipt reference.')
+    if payload.purchase_code:
+        purchase,receipt=verified_checkout_purchase(db,staff,r,payload.purchase_code)
+        if payload.sale_amount_minor!=purchase.amount_minor:
+            raise HTTPException(422,'Sale amount does not match the verified purchase code.')
+    else:
+        receipt=payload.sale_reference.strip()
+        if len(receipt)<3 or receipt.lower().startswith(PURCHASE_REFERENCE_PREFIX):
+            raise HTTPException(422,'Completed fiscal receipt reference is required.')
     if db.scalar(select(DiscountRedemption.id).where(DiscountRedemption.reward_id==r.id)):
         raise HTTPException(409,'This reward has already been reconciled.')
     record=DiscountRedemption(reward_id=r.id,merchant_id=staff.merchant_id,
@@ -704,12 +819,13 @@ def confirm_redemption_code(payload:RedemptionSaleIn,staff:Staff=Depends(merchan
     # A completed voucher should make a finished program joinable again.
     # Flush because Business sessions use autoflush=False: otherwise the
     # redeemed voucher would still appear as 'reserved' in the safety query.
-    db.flush()
     from .loyalty_cycles_v0618 import close_completed_cycle
-    ready_to_rejoin=close_completed_cycle(
-        db,consumer_id=r.consumer_id,program_id=r.program_id
-    )
-    try:db.commit()
+    try:
+        db.flush()
+        ready_to_rejoin=close_completed_cycle(
+            db,consumer_id=r.consumer_id,program_id=r.program_id
+        )
+        db.commit()
     except IntegrityError:
         db.rollback();raise HTTPException(409,'Duplicate or already reconciled redemption') from None
     return {'status':'redeemed','reward_id':r.id,'reconciliation_id':record.id,
@@ -717,44 +833,61 @@ def confirm_redemption_code(payload:RedemptionSaleIn,staff:Staff=Depends(merchan
             'verification_source':'merchant_attested',
             'can_join_again':ready_to_rejoin}
 
-def redemption_json(db,row):
-    claim=db.get(ReceiptClaim,row.source_claim_id) if row.source_claim_id else None
-    program=db.get(Program,row.program_id)
-    merchant=db.get(Merchant,row.merchant_id)
-    store=db.get(Store,program.store_id) if program else None
+def source_claim_match():
+    return ((ReceiptClaim.id==DiscountRedemption.source_claim_id)
+            & (ReceiptClaim.merchant_id==DiscountRedemption.merchant_id)
+            & (ReceiptClaim.consumer_id==DiscountRedemption.consumer_id))
+
+def redemption_page(db,*scope,limit,offset=0):
+    ledger=DiscountRedemption
+    query=(select(ledger,Merchant.name,Program.title,Store.name,Store.address,ReceiptClaim.external_receipt_id)
+           .select_from(ledger)
+           .outerjoin(Merchant,Merchant.id==ledger.merchant_id)
+           .outerjoin(Program,(Program.id==ledger.program_id)&(Program.merchant_id==ledger.merchant_id))
+           .outerjoin(Store,(Store.id==Program.store_id)&(Store.merchant_id==ledger.merchant_id))
+           .outerjoin(ReceiptClaim,source_claim_match())
+           .where(*scope).order_by(ledger.created_at.desc(),ledger.id.desc()).offset(offset).limit(limit))
+    return [redemption_json(*record) for record in db.execute(query)]
+
+def redemption_json(row,merchant_name,title,store_name,address,source_ref):
     return {'id':row.id,'reward_id':row.reward_id,'program_id':row.program_id,
-            'merchant_name':merchant.name if merchant else None,
-            'program_title':program.title if program else None,
-            'program_store_name':store.name if store else None,
-            'program_store_address':store.address if store else None,
-            'source_receipt_ref':claim.external_receipt_id if claim else None,
-            'sale_reference':row.sale_reference,'sale_amount_minor':row.sale_amount_minor,
+            'merchant_name':merchant_name,
+            'program_title':title,
+            'program_store_name':store_name,
+            'program_store_address':address,
+            'source_receipt_ref':source_ref,
+            'sale_reference':row.sale_reference,'sale_reference_type':'verified_purchase_code' if row.sale_reference.startswith(PURCHASE_REFERENCE_PREFIX) else 'merchant_reference','sale_amount_minor':row.sale_amount_minor,
             'discount_minor':row.discount_minor,'currency':row.currency,
             'verification_source':row.verification_source,'created_at':row.created_at.isoformat()}
 
 @app.get('/v1/merchant/redemptions/reconciliation')
 def merchant_reconciliation(limit:int=Query(100,ge=1,le=500),staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
-    rows=db.scalars(select(DiscountRedemption).where(
-        DiscountRedemption.merchant_id==staff.merchant_id)
-        .order_by(DiscountRedemption.created_at.desc()).limit(limit)).all()
-    return {'rows':[redemption_json(db,r) for r in rows],
-            'total_discount_minor':sum(r.discount_minor for r in rows),
+    scope=DiscountRedemption.merchant_id==staff.merchant_id
+    rows=redemption_page(db,scope,limit=limit)
+    totals=db.execute(select(DiscountRedemption.currency,func.count(DiscountRedemption.id),
+                      func.sum(DiscountRedemption.discount_minor)).where(scope)
+                      .group_by(DiscountRedemption.currency).order_by(DiscountRedemption.currency))
+    return {'rows':rows,
+            'totals':[{'currency':currency,'count':count,'discount_minor':int(amount)}
+                      for currency,count,amount in totals],
+            # Preserve the legacy page subtotal only when its unit is unambiguous.
+            'total_discount_minor':sum(r['discount_minor'] for r in rows)
+                if len({r['currency'] for r in rows})<=1 else None,
             'verification_source':'merchant_attested',
             'notice':'These records document merchant-confirmed discounts, not independently verified POS settlement.'}
 
 @app.get('/v1/merchant/redemptions/reconciliation.csv')
 def merchant_reconciliation_csv(staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
-    rows=db.scalars(select(DiscountRedemption).where(
-        DiscountRedemption.merchant_id==staff.merchant_id)
-        .order_by(DiscountRedemption.created_at.desc()).limit(1000)).all()
+    rows=db.execute(select(DiscountRedemption,ReceiptClaim.external_receipt_id)
+        .outerjoin(ReceiptClaim,source_claim_match()).where(DiscountRedemption.merchant_id==staff.merchant_id)
+        .order_by(DiscountRedemption.created_at.desc(),DiscountRedemption.id.desc()).limit(1000))
     out=StringIO();writer=csv.writer(out)
     writer.writerow(['reconciliation_id','reward_id','program_id','source_receipt_ref','merchant_sale_reference',
                      'sale_amount_minor','discount_minor','currency','verified_by','verified_at','verification_source'])
-    for row in rows:
-        claim=db.get(ReceiptClaim,row.source_claim_id) if row.source_claim_id else None
+    for row,source_ref in rows:
         # Prefix untrusted spreadsheet fields to avoid CSV formula injection.
         safe=lambda v: "'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v
-        writer.writerow([row.id,row.reward_id,row.program_id,claim.external_receipt_id if claim else '',
+        writer.writerow([row.id,row.reward_id,row.program_id,safe(source_ref or ''),
                          safe(row.sale_reference),row.sale_amount_minor,row.discount_minor,row.currency,
                          row.staff_id,row.created_at.isoformat(),row.verification_source])
     return Response(out.getvalue(),media_type='text/csv',headers={
@@ -772,20 +905,16 @@ def customer_voucher_purchases(offset:int=Query(0,ge=0),consumer_id:str=Depends(
         func.count(DiscountRedemption.id),func.sum(DiscountRedemption.discount_minor),
         func.sum(DiscountRedemption.sale_amount_minor)).where(*scope)
         .group_by(DiscountRedemption.currency).order_by(DiscountRedemption.currency)).all()
-    rows=db.scalars(select(DiscountRedemption).where(*scope).order_by(
-        DiscountRedemption.created_at.desc(),DiscountRedemption.id.desc()).offset(offset).limit(50)).all()
+    rows=redemption_page(db,*scope,offset=offset,limit=50)
     total_count=sum(int(row[1]) for row in totals)
     return {'totals':[{'currency':row[0],'count':int(row[1]),'discount_minor':int(row[2]),
                        'sale_amount_minor':int(row[3])} for row in totals],
-            'count':total_count,'rows':[redemption_json(db,row) for row in rows],
+            'count':total_count,'rows':rows,
             'next_offset':offset+len(rows) if len(rows)==50 and offset+len(rows)<total_count else None}
 
 @app.get('/v1/customer/redemptions')
 def customer_redemptions(consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):
-    rows=db.scalars(select(DiscountRedemption).where(
-        DiscountRedemption.consumer_id==consumer_id).order_by(
-        DiscountRedemption.created_at.desc()).limit(100)).all()
-    return [redemption_json(db,row) for row in rows]
+    return redemption_page(db,DiscountRedemption.consumer_id==consumer_id,limit=100)
 
 
 # Demo-only bridge simulator. Do not enable outside local development.

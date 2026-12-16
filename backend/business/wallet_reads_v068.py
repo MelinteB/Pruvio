@@ -5,7 +5,7 @@ while additive discount reconciliation migrations are pending. Does not create,
 approve, reserve, or redeem anything and does not bypass schema readiness.
 """
 from sqlalchemy import select
-from .models import Membership, Program, Reward
+from .models import Membership, Program, Reward, Merchant
 
 def membership_rows(db, consumer_id: str):
     rows = db.execute(
@@ -28,7 +28,11 @@ def reward_rows(db, consumer_id: str):
     # added in b10, so SELECT * would break pre-migration customer wallets.
     rows = db.execute(
         select(Reward.id, Reward.program_id, Reward.status,
-               Reward.redemption_code, Reward.reserved_until)
+               Reward.redemption_code, Reward.reserved_until,
+               Program.title, Program.reward_minor, Program.currency, Merchant.name)
+        .select_from(Reward)
+        .outerjoin(Program,(Program.id==Reward.program_id)&(Program.merchant_id==Reward.merchant_id))
+        .outerjoin(Merchant,Merchant.id==Reward.merchant_id)
         .where(Reward.consumer_id == consumer_id)
         .order_by(Reward.id)
     ).all()
@@ -36,6 +40,8 @@ def reward_rows(db, consumer_id: str):
         'id': row.id,
         'program_id': row.program_id,
         'status': row.status,
+        'program_title':row.title, 'merchant_name':row.name,
+        'reward_minor':row.reward_minor, 'currency':row.currency,
         'code': row.redemption_code if row.status == 'reserved' else None,
         'reserved_until': row.reserved_until.isoformat() if row.reserved_until else None,
     } for row in rows]

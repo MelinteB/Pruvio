@@ -252,3 +252,20 @@ def test_revoking_member_removes_their_contributed_links(data):
     assert result['revoked'] is True and result['contributed_links_removed']==1
     assert db.get(Case,own.id) is not None
     assert not db.query(BillProjectItem).filter_by(project_id=pid,source_id=own.id).first()
+
+
+def test_stale_project_settings_rejected(data):
+    db,owner,other,outsider,receipts,foreign,profile=data
+    pid=create(data)
+    initial=projects.project_detail(pid,(owner,None),db)['settings_revision']
+    projects.rename_project(pid,{'name':'Updated trip','settings_revision':initial},(owner,None),db)
+    latest=projects.project_detail(pid,(owner,None),db)
+    assert latest['settings_revision']!=initial
+    with pytest.raises(HTTPException) as error:
+        projects.update_project_options(pid,{'smart_settle':False,'settings_revision':initial},(owner,None),db)
+    assert error.value.status_code==409
+    db.rollback()
+    projects.update_project_options(pid,{'smart_settle':False,'settings_revision':latest['settings_revision']},(owner,None),db)
+    detail=projects.project_detail(pid,(owner,None),db)
+    assert detail['name']=='Updated trip' and not detail['smart_settle']
+    assert detail['settings_revision']!=latest['settings_revision']

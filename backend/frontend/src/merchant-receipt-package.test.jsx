@@ -70,3 +70,20 @@ it('notifies Business when a complete package arrives',async()=>{
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('retries the second image without losing the first review or enabling premature approval',async()=>{
+  render(<ReceiptInbox token="test"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review package'}));
+  fireEvent.load(await screen.findByAltText('Receipt 1 for review'));
+  fetchMock.mockRejectedValueOnce(new Error('Temporary interruption'));
+  fireEvent.click(screen.getByRole('button',{name:'Receipt checked · Next'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Retry receipt'}));
+  const image=await screen.findByAltText('Receipt 2 for review');
+  const finish=screen.getByRole('button',{name:'Receipt checked · Finish review'});
+  expect(finish.disabled).toBe(true);
+  fireEvent.load(image);
+  expect(finish.disabled).toBe(false);
+  fireEvent.click(finish);
+  expect(screen.getByRole('button',{name:'Approve entire package'})).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([url])=>url.endsWith('receipt-1/evidence'))).toHaveLength(1);
+});

@@ -1,4 +1,4 @@
-.wallet-category-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:4px;background:var(--soft);border:1px solid var(--line);border-radius:13px;margin-bottom:12px}
+.wallet-category-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:4px;background:var(--soft);border:1px solid var(--line);border-radius:13px;margin-bottom:12px}
 .wallet-category-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:44px;padding:8px 7px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:.82rem;font-weight:600;box-shadow:none}
 .wallet-category-tabs button[aria-current=page]{background:var(--surface);border-color:var(--line);color:var(--action)}
 .wallet-category-tabs button svg{flex:none}.wallet-category-tabs button span{overflow-wrap:anywhere}.wallet-category-tabs button small{font-size:.75rem;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -16,3 +16,14 @@
 .wallet-purchase-saving{color:var(--action);font-variant-numeric:tabular-nums;white-space:nowrap}
 .wallet-voucher-purchase details{margin:5px 0 0 43px;font-size:.81rem}.wallet-voucher-purchase details small{display:block;margin:4px 0;overflow-wrap:anywhere}
 .wallet-voucher-pages{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+
+/* The three primary Rewards views share one horizontal navigation row. */
+.pruvs-rewards-workspace.rewards-three-views{grid-template-columns:minmax(0,1fr)}
+.rewards-three-views .pruvs-rewards-view-nav{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px}
+.rewards-three-views .pruvs-rewards-view-nav-title{display:none}
+.rewards-three-views .pruvs-rewards-view-nav button{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;min-width:0;min-height:60px;padding:7px 3px}
+.rewards-three-views .pruvs-rewards-view-nav button>span{display:block;min-width:0}
+.rewards-three-views .pruvs-rewards-view-nav button strong{font-size:clamp(.72rem,2.7vw,.9rem);line-height:1.2;overflow-wrap:anywhere}
+.rewards-three-views .pruvs-rewards-view-nav button>svg:last-child{display:none}
+.rewards-three-views .wallet-category-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rewards-three-views .wallet-category-tabs button{justify-content:center}

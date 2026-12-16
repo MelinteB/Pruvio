@@ -163,7 +163,23 @@ def test_voucher_purchase_totals_include_all_pages_and_isolate_customers(scenari
            sale_reference='foreign',sale_amount_minor=5000,discount_minor=999,
            currency='RON',verification_source='merchant_attested'))
     db.commit()
-    first=main.customer_voucher_purchases(offset=0,consumer_id=customer,db=db)
+    from sqlalchemy import event
+    statements=[]
+    def count(*args):
+        statements.append(1)
+    db.expunge_all()
+    event.listen(db.bind,'before_cursor_execute',count)
+    try:
+        first=main.customer_voucher_purchases(offset=0,consumer_id=customer,db=db)
+        assert len(statements)==2
+        statements.clear()
+        report=main.merchant_reconciliation(100,staff,db)
+        assert len(statements)==2
+    finally:
+        event.remove(db.bind,'before_cursor_execute',count)
+    assert len(report['rows'])==100
+    assert {t['currency']:t['discount_minor'] for t in report['totals']}=={'EUR':100,'RON':11899}
+    assert first['rows'][0]['program_store_name']=='Cafe'
     assert first['count']==106
     assert len(first['rows'])==50 and first['next_offset']==50
     totals={row['currency']:row for row in first['totals']}
@@ -186,3 +202,118 @@ def test_voucher_purchase_bridge_uses_authenticated_customer(monkeypatch):
     monkeypatch.setattr(loyalty_api,'call_business',bridge)
     loyalty_api.voucher_purchases(offset=50,identity=(SimpleNamespace(id=71),None))
     assert calls==[('/v1/customer/voucher-purchases',{'user_id':71,'params':{'offset':50}})]
+
+
+def test_reservations_scoped_stable_and_repair_missing_expiry(scenario):
+    db,staff,program,member,reward,customer=scenario
+    with pytest.raises(HTTPException) as exc:
+        main.reserve_reward(reward.id,'someone-else',db)
+    assert exc.value.status_code==404
+    assert main.reserve_reward(reward.id,customer,db)['code']=='DEADBEEF2026'
+    reward.reserved_until=None
+    db.commit()
+    fresh=main.reserve_reward(reward.id,customer,db)
+    assert fresh['code']!='DEADBEEF2026'
+    assert main.reserve_reward(reward.id,customer,db)==fresh
+    confirm(db,staff,fresh['code'])
+    with pytest.raises(HTTPException) as exc:
+        main.reserve_reward(reward.id,customer,db)
+    assert exc.value.status_code==409
+
+
+def test_conflicting_confirmation_rolls_back(scenario,monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+    db,staff,program,member,reward,customer=scenario
+    def conflict(*args,**kwargs):
+        raise IntegrityError('duplicate',{},Exception())
+    with monkeypatch.context() as patch:
+        patch.setattr(db,'flush',conflict)
+        with pytest.raises(HTTPException) as exc:
+            confirm(db,staff)
+    assert exc.value.status_code==409
+    assert reward.status=='reserved'
+    assert db.scalar(select(DiscountRedemption)) is None
+
+
+def test_earned_reward_details_survive_paused_discovery(scenario):
+    db,staff,program,member,reward,customer=scenario
+    program.status='paused'
+    db.commit()
+    row,=main.wallet(customer,db)['rewards']
+    assert (row['merchant_name'],row['program_title'])==('Cafe','3 coffees')
+    assert (row['reward_minor'],row['currency'])==(500,'RON')
+    assert main.wallet('other-customer',db)['rewards']==[]
+
+
+def test_complete_package_not_starved_by_incomplete_queue(scenario):
+    from business.receipt_packages_v0618 import receipt_packages
+    from business.models_v06 import ReceiptEvidenceAccess
+    from sqlalchemy import event
+    db,staff,program,member,reward,customer=scenario
+    for n in range(201):
+        consumer=f'customer-number-{n:010}'
+        db.add(Membership(consumer_id=consumer,program_id=program.id,stamps=0))
+        for j in range(3 if n==200 else 1):
+            db.add(ReceiptClaim(consumer_id=consumer,merchant_id=staff.merchant_id,
+                program_id=program.id,amount_minor=2500,external_receipt_id=consumer+str(j)))
+    db.commit()
+    calls=[]
+    def count(*args):
+        calls.append(1)
+    event.listen(db.bind,'before_cursor_execute',count)
+    try:
+        packages=receipt_packages(staff,db)
+        assert len(calls)<=4
+    finally:
+        event.remove(db.bind,'before_cursor_execute',count)
+    first=packages[0]
+    assert first['consumer_id']==consumer and first['ready_for_review']
+    assert not first['ready_to_approve']
+    assert len(first['items'])==3 and sum(len(p['items']) for p in packages)==200
+    for item in first['items']:
+        db.add(ReceiptEvidenceAccess(claim_id=item['claim_id'],merchant_id=staff.merchant_id,
+                                    staff_id=staff.id,action='package_view'))
+    db.commit()
+    assert receipt_packages(staff,db)[0]['ready_to_approve']
+    colleague=SimpleNamespace(id='another-manager',merchant_id=staff.merchant_id,role='manager')
+    assert not receipt_packages(colleague,db)[0]['ready_to_approve']
+
+
+def test_lost_confirmation_recovers_from_ledger_without_redeeming_again(scenario):
+    db,staff,program,member,reward,customer=scenario
+    before=main.redemption_status(reward.id,staff=staff,db=db)
+    assert before['status']=='not_confirmed' and before['can_retry']
+    result=confirm(db,staff)
+    assert db.get(Reward,reward.id).redemption_code is None
+    status=main.redemption_status(reward.id,staff=staff,db=db)
+    assert status['status']=='redeemed'
+    assert status['reconciliation_id']==result['reconciliation_id']
+    assert status['discount_minor']==500
+    assert status['sale_amount_minor']==1999
+    foreign=SimpleNamespace(merchant_id='other',role='owner')
+    with pytest.raises(HTTPException) as exc:
+        main.redemption_status(reward.id,staff=foreign,db=db)
+    assert exc.value.status_code==404
+    assert len(db.scalars(select(DiscountRedemption)).all())==1
+
+
+def test_verified_code_amount_is_server_authoritative_and_distinct(scenario,monkeypatch):
+    from business.models import PurchaseCode
+    import hashlib
+    monkeypatch.setenv('PRUVS_BUSINESS_RECEIPT_PILOT_ENABLED','true')
+    db,staff,program,member,reward,customer=scenario
+    code='A'*24
+    purchase=PurchaseCode(merchant_id=staff.merchant_id,program_id=program.id,
+        code_hash=hashlib.sha256(code.encode()).hexdigest(),amount_minor=1999,
+        expires_at=utcnow()+timedelta(minutes=5))
+    db.add(purchase);db.commit()
+    with pytest.raises(HTTPException):
+        main.confirm_redemption_code(main.RedemptionSaleIn(code='DEADBEEF2026',
+            purchase_code=code,sale_amount_minor=2000),staff=staff,db=db)
+    db.rollback()
+    result=main.confirm_redemption_code(main.RedemptionSaleIn(code='DEADBEEF2026',
+        reward_id=reward.id,purchase_code=code,sale_amount_minor=1999),staff=staff,db=db)
+    ledger=db.get(DiscountRedemption,result['reconciliation_id'])
+    assert ledger.sale_reference=='pruvs-purchase:'+purchase.id
+    assert code not in ledger.sale_reference
+    assert ledger.verification_source=='merchant_attested'
