@@ -150,6 +150,8 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     setup({rewards:[{id:'reward-01',program_id:id,status:'available'}]});mount();
     expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
     expect(screen.queryByText('Ready to use')).toBeNull();
+    expect(screen.queryByText(/receipt slots remaining/)).toBeNull();
+    expect(screen.getByRole('button',{name:'View available vouchers'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByText('Ready to use')).toBeTruthy();
     expect(screen.getByText('20.00 RON discount')).toBeTruthy();

@@ -372,14 +372,16 @@ function AccountRewards(){
       {walletTab==='available'&&<Panel title={t("Available vouchers")}>
         {availableVouchers.length?<div className="pruvs-rewards-cards">{availableVouchers.map(r=>{
           const program=byProgram.get(r.program_id)?.program;
+          const amount=r.reward_minor??program?.reward_minor;
+          const currency=r.currency||program?.currency;
           const reservedUntil=Date.parse(r.reserved_until||'');
           const voucherExpired=r.status==='reserved'&&(!r.code||!Number.isFinite(reservedUntil)||reservedUntil<=Date.now());
           const state=voucherExpired?'Voucher expired':r.status==='available'?'Ready to use':r.status==='reserved'?'Voucher active':r.status==='redeemed'?'Redeemed':r.status==='forfeited'?'Forfeited':r.status;
           return <article className="pruvs-reward-card" data-state={voucherExpired?"expired":r.status} key={r.id+'-'+state}>
             <span className={'pruvs-reward-card-icon '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'ready':'')}><TicketCheck size={21}/></span>
-            <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{byProgram.get(r.program_id)?.merchant_name||t('MERCHANT REWARD')}</span>
-              <h3>{program?.title||t('Your loyalty reward')}</h3>
-              <strong className="pruvs-reward-value">{program?money((program.reward_minor||0)/100,program.currency||'RON')+' '+t('discount'):t('Reward unlocked')}</strong>
+            <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{r.merchant_name||byProgram.get(r.program_id)?.merchant_name||t('MERCHANT REWARD')}</span>
+              <h3>{r.program_title||program?.title||t('Your loyalty reward')}</h3>
+              <strong className="pruvs-reward-value">{Number.isSafeInteger(amount)&&currency?money(amount/100,currency)+' '+t('discount'):t('Reward unlocked')}</strong>
               <span className={'pruvs-rewards-status '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'active':'muted')}><CircleCheck size={13}/>{t(state)}</span>
               <details className="voucher-info"><summary>{t("Voucher details")}</summary><p>{voucherExpired?t('This voucher expired. Generate a fresh checkout QR before paying.'):r.status==='available'?t('Show the checkout QR to the merchant before you pay.'):r.status==='reserved'?t('Present this voucher before it expires; the merchant confirms it after the sale.'):r.status==='redeemed'?t('This reward has been used.'):t('This reward is no longer available.')}</p></details>
               {r.status==='reserved'&&!voucherExpired&&<small>{t('Expires')} {new Date(reservedUntil).toLocaleString(document.documentElement.lang||undefined)}</small>}
@@ -428,18 +430,24 @@ function AccountRewards(){
                     perform('leave-'+m.program_id,()=>send('/loyalty/programs/'+m.program_id+'/leave',{confirm_forfeit:true}),()=>getLanguage()==='ro'?'Ai părăsit programul. Bonurile asociate nu pot fi refolosite.':'You left '+(m.title||'the program')+'. Its linked receipts cannot be reused.');
                 }}>{t("Leave program")}</button>
             </div>
+            {rewardCount>0&&<div className="pruvs-package-ready">
+              <TicketCheck size={20} aria-hidden="true"/> {t('Reward ready — redeem it before earning more receipts.')}
+              <button type="button" className="secondary" onClick={()=>setWalletTab('available')}>{t('View available vouchers')}</button>
+            </div>}
+            {rewardCount===0&&claimsState!=='unavailable'&&<>
             <div className="pruvs-rewards-progress-card">
               <div className="pruvs-rewards-progress-label"><strong>{collected} <small>{t('of')}</small> {target}</strong><span>{t('receipts collected')}</span></div>
               <Stamps target={target} approved={Number(m.stamps)||0} pending={pending.length} review={packageComplete}/>
               <progress max={target} value={collected} aria-label={t('Receipt collection progress')}/>
-              <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):rewardCount>0?t('Reward ready — redeem it before earning more receipts.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available vouchers.')}</p>
+              <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available vouchers.')}</p>
             </div>
-            <section className="pruvs-package-receipts" aria-label={t('Receipts for')+' '+(m.title||t('Loyalty program'))}>
+            </>}
+            {(rewardCount===0||linked.length>0||claimsState==='unavailable')&&<section className="pruvs-package-receipts" aria-label={t('Receipts for')+' '+(m.title||t('Loyalty program'))}>
               <div className="pruvs-package-head"><strong>{t("Receipts linked to this campaign")}</strong>
-                <small>{pending.length} {t("awaiting package review ·")} {remaining} {t(remaining===1?'receipt slot remaining':'receipt slots remaining')}</small>
+                {rewardCount===0&&claimsState==='ready'&&<small>{pending.length} {t("awaiting package review ·")} {remaining} {t(remaining===1?'receipt slot remaining':'receipt slots remaining')}</small>}
               </div>
-              {!offer&&<p className="muted">{t("This campaign is not currently accepting purchase verification.")}</p>}
-              {offer&&!status?.receipt_v06_enabled&&<p className="muted">{t("Campaign purchase verification is not enabled for this account in the current environment.")}</p>}
+              {rewardCount===0&&!offer&&<p className="muted">{t("This campaign is not currently accepting purchase verification.")}</p>}
+              {rewardCount===0&&offer&&!status?.receipt_v06_enabled&&<p className="muted">{t("Campaign purchase verification is not enabled for this account in the current environment.")}</p>}
               {claimsState==='unavailable'&&<p role="status">{t("Receipt status could not be loaded. Receipt submission is unavailable until verification is restored.")}</p>}
               {claimsState==='ready'&&<>
                 {linked.length>0?<ol className="pruvs-package-list">
@@ -454,7 +462,7 @@ function AccountRewards(){
                       </div>
                     </li>;
                   })}
-                </ol>:<p className="muted">{t("No receipts linked yet. Add one saved receipt per required purchase.")}</p>}
+                </ol>:rewardCount===0&&<p className="muted">{t("No receipts linked yet. Add one saved receipt per required purchase.")}</p>}
                 {verificationChoices.length>0&&offer&&status?.receipt_v06_enabled&&
                   <div className="pruvs-package-add">
                     <strong>{t("Add a receipt to this campaign")}</strong>
@@ -467,11 +475,9 @@ function AccountRewards(){
                       programs={[offer]} existingClaim={choice?.claim} onFinished={()=>refresh(null,'wallet')}/>
                   </div>}
                 {!receiptFailure&&!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">{t("Scan a receipt to continue this campaign")}</Link>}
-                {rewardCount>0&&<div className="pruvs-package-ready">{t("You have an unused reward. Redeem it before beginning another package of receipts.")} <button type="button" className="secondary" onClick={()=>setWalletTab('available')}>{t('View available vouchers')}</button></div>}
-                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">{t("All required receipts are linked. Your package is under review. Your voucher QR will appear after merchant approval.")}</p>}
                 {m.status!=='published'&&<p className="muted">{t("Program paused. Existing receipt records remain linked; new QR submissions require an active program.")}</p>}
               </>}
-            </section>
+            </section>}
           </div>;
         }):<p>{t("No programs joined yet. Start in Discover.")}</p>}
       </Panel>}

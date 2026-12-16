@@ -233,3 +233,13 @@ def test_conflicting_confirmation_rolls_back(scenario,monkeypatch):
     assert exc.value.status_code==409
     assert reward.status=='reserved'
     assert db.scalar(select(DiscountRedemption)) is None
+
+
+def test_earned_reward_details_survive_paused_discovery(scenario):
+    db,staff,program,member,reward,customer=scenario
+    program.status='paused'
+    db.commit()
+    row,=main.wallet(customer,db)['rewards']
+    assert (row['merchant_name'],row['program_title'])==('Cafe','3 coffees')
+    assert (row['reward_minor'],row['currency'])==(500,'RON')
+    assert main.wallet('other-customer',db)['rewards']==[]
