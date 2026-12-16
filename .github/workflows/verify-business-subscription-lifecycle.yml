@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Business frontend dependencies for backend integration tests
+        working-directory: backend/business_frontend
+        run: npm ci --no-audit --no-fund
       - name: Install dependencies and run isolated backend tests
         working-directory: backend
         env:
