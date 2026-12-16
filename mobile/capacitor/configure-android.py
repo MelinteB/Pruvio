@@ -11,7 +11,22 @@ gradle=app/'build.gradle'
 s=gradle.read_text()
 s,n=re.subn(r'versionCode\s+\d+', 'versionCode 1',s); assert n==1
 s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.0"',s); assert n==1
+# Give debug installs a separate identity; never overwrite the existing store app.
+s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 gradle.write_text(s)
+# Use the existing Pruvs store icon for the generated launcher resources.
+from PIL import Image
+icon=Image.open(root.parent/'google-play'/'icon.png').convert('RGBA')
+res=app/'src/main/res'
+for density,size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+    folder=res/('mipmap-'+density)
+    folder.mkdir(exist_ok=True)
+    for name in ['ic_launcher','ic_launcher_round']:
+        icon.resize((size,size),Image.Resampling.LANCZOS).save(folder/(name+'.png'))
+# Remove generated adaptive icon XML pointing at the default Capacitor foreground.
+for name in ['ic_launcher.xml','ic_launcher_round.xml']:
+    p=res/'mipmap-anydpi-v26'/name
+    if p.exists(): p.unlink()
 ns='http://schemas.android.com/apk/res/android'
 ET.register_namespace('android',ns)
 manifest=app/'src/main/AndroidManifest.xml'

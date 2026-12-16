@@ -23,7 +23,8 @@ public class MainActivity extends BridgeActivity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.getSettings().setAllowFileAccess(false);
-        view.getSettings().setAllowContentAccess(false);
+        // Content URIs selected through Android's file picker are needed for receipt uploads.
+        view.getSettings().setAllowContentAccess(true);
         view.setWebViewClient(new CoreClient(bridge));
         if (savedInstanceState == null) view.loadUrl("https://pruvs.io/");
     }

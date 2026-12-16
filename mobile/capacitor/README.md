@@ -11,6 +11,7 @@ cd backend/frontend && npm ci && npm test && cd ../../mobile/capacitor
 npm install
 npm run prepareCore
 npx cap add android
+python3 -m pip install Pillow==11.3.0
 python3 configure-android.py
 npx cap sync android
 cd android && ./gradlew :app:assembleDebug :app:bundleRelease
@@ -19,7 +20,7 @@ The prepare step modifies the checked-out frontend source only for the Android b
 
 ## Release gates
 - Verify real-device email login, recovery, registration, cookies, CSRF, live split, receipt camera/upload and crop, wallet/loyalty, share links, downloads, back navigation, safe areas, both themes and languages; test network loss.
-- Social sign-in and passkeys are intentionally suppressed until a native OAuth/verified app-link handoff is implemented; do not use embedded provider sign-in. Native push, verified app links and native sharing are not yet integrated. Web push is suppressed.
+- Social sign-in and passkeys are intentionally suppressed until a native OAuth/verified app-link handoff is implemented; do not use embedded provider sign-in. Native text/link sharing and Android back navigation are wired but not device-verified. Native push, verified app links and native file sharing are not yet integrated. Web push is suppressed.
 - Existing entitlement display is retained but paid actions must remain disabled until Google Play Billing or an applicable approved alternative is implemented and tested server-side. Do not publish this candidate.
 - Review origin interception and bridge security, especially redirects, external links, WebView permissions, API methods and production-origin cookie handling. Test against a dedicated staging build before enabling real-user access.
 - Complete signing locally with the existing upload key, verify the release AAB, and upload only after acceptance. Never commit signing keys.
