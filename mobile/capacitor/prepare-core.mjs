@@ -49,15 +49,32 @@ overlay('api.js',"async function performRequest(path,options){", `async function
 overlay('api.js',"return response.status===204?null:response.json();",`if(response.status===204)return null;
  const data=await response.json();
  if(path==='/config')return {...data,nativeBrowserLogin:data.passkeys===true,passkeys:false,passkey_signup:false};
- if(path==='/auth/social/providers'&&data.mobile_return!==2)return {...data,providers:[]};
+ // Preserve the server's provider status; the sign-in screen explains compatibility errors.
+ if(path==='/auth/social/providers')return {...data,providers:Array.isArray(data.providers)?data.providers:[]};
  return data;`);
 // Account linking needs its own authenticated web session. Do not send a
 // native session or link flow to the external browser.
 overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
 overlay('Auth.jsx',"  const [linkEmail,setLinkEmail]=useState('');","  const [mobileEmail,setMobileEmail]=useState('');\n  const [linkEmail,setLinkEmail]=useState('');");
-overlay('Auth.jsx',"{(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&",`{(mode==='login'||mode==='register')&&socialProviders.data?.mobile_return===2&&<label className="field"><span>{language==='ro'?'Adresa contului Pruvs pentru autentificare socială':'Pruvs account email for social sign-in'}</span><input type="email" autoComplete="email" value={mobileEmail} disabled={busy} onChange={e=>setMobileEmail(e.target.value)}/><small>{language==='ro'?'Autentificarea se finalizează numai pentru acest cont.':'Sign-in will complete only for this account.'}</small></label>}
+overlay('Auth.jsx',"{(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&",`{(mode==='login'||mode==='register')&&socialProviders.data?.mobile_return===2&&<label className="field"><span>{language==='ro'?'Adresa contului Pruvs pentru autentificare socială':'Pruvs account email for social sign-in'}</span><input type="email" autoComplete="email" value={mobileEmail} placeholder={form.identifier?.includes('@')?form.identifier:form.email||''} disabled={busy} onChange={e=>setMobileEmail(e.target.value)}/><small>{language==='ro'?'Autentificarea se finalizează numai pentru acest cont.':'Sign-in will complete only for this account.'}</small></label>}
  {(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&`);
+overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
+  const [refreshingProviders,setRefreshingProviders]=useState(false);
+  async function refreshProviders(){
+    if(refreshingProviders)return;
+    setRefreshingProviders(true);
+    try{await socialProviders.reload();}finally{setRefreshingProviders(false)}
+  }
+  useEffect(()=>{
+    const reload=()=>{socialProviders.reload().catch(()=>{})};
+    window.addEventListener('online',reload);
+    return()=>window.removeEventListener('online',reload);
+  },[]);`);
+overlay('Auth.jsx','    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}',`    <>
+    {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_return!==2||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
+    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_return===2&&p.enabled===true]))}`);
+overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','      disabled={busy||refreshingProviders} onChoose={chooseLoginMethod} /></>}');
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 import {signIn} from './native-sign-in.mjs';
@@ -66,8 +83,9 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
       encodeURIComponent(safeNext(returnTo)));`,`    return startMobileLogin(provider);
   }
   function startMobileLogin(provider){
-    if(busy||socialProviders.data?.mobile_return!==2)return;
-    const expectedEmail=mobileEmail.trim();
+    if(busy)return;
+    if(socialProviders.data?.mobile_return!==2){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
+    const expectedEmail=(mobileEmail||form.identifier||form.email||'').trim();
     if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(expectedEmail)){setError(language==='ro'?'Introdu adresa contului Pruvs înainte de autentificare.':'Enter your Pruvs account email before choosing a sign-in service.');return;}
     return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,expectedEmail,origin:${JSON.stringify(origin)}})));`);
 overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_return===2 &&
@@ -91,7 +109,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.6'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.7'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

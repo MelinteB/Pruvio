@@ -84,7 +84,7 @@ jobs:
           git rev-parse HEAD > SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-android-1.0.6-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.7-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
@@ -98,7 +98,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: pruvs-core-android-1.0.6-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.7-${{ matrix.environment }}
           path: delivery
       - name: Enable emulator acceleration
         run: |
@@ -125,7 +125,7 @@ jobs:
             adb exec-out screencap -p > pruvs-android-preview.png
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-android-1.0.6-emulator-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.7-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png
