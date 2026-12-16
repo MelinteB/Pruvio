@@ -26,6 +26,7 @@ import './login-actions.css';
 import InlineError,{userMessage} from './InlineError.jsx';
 import CampaignQRScanner from './CampaignQRScanner.jsx';
 import {readVoucherPhoto,normalizeVoucherCode} from './campaignQR.js';
+import {readPendingCheckout,savePendingCheckout,clearPendingCheckout} from './checkoutRecovery.js';
 import {restoreBusinessSession,saveBusinessSession,restoreBusinessPage,saveBusinessPage,restoreAdminSession,saveAdminSession} from './authSession.js';
 
 const API = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
@@ -53,6 +54,7 @@ async function request(path, token, method='GET', body) {
  return data;
 }
 function Notice({msg,onDismiss}){
+ const {t}=useBusinessLanguage();
  const ref=useRef(null);
  useEffect(()=>{if(msg?.error)ref.current?.focus?.({preventScroll:true});},[msg]);
  return msg&&<div ref={ref} tabIndex={-1} aria-live={msg.error?'assertive':'polite'} className={`notice ${msg.error?'error':''}`}>
@@ -178,20 +180,44 @@ function MerchantSession({token,updateSession}){
  {page==='billing'&&<MerchantBilling token={token} role={me.role}/>}
  {page==='team'&&<TeamAccounts token={token} api={request} currentEmail={me?.email}
    onPasswordChanged={()=>{updateSession('');setMe(null);inform('Password updated. Sign in with your new password.')}}/>}
- {page==='integrations'&&<><div className="integration-grid"><section className="panel pruvs-checkout-panel"><div className="row-between"><div className="row-icon"><ScanLine size={20}/></div><span className="pill good">{t('Checkout')}</span></div><h2>{t('Redeem a voucher')}</h2><RedemptionForm token={token} onSuccess={()=>{reload();inform(t('Discount recorded'))}} onError={x=>inform(x,true)}/></section><section className="panel"><div className="row-between"><div className="row-icon"><Plug size={20}/></div><span className="pill">{t('Not connected')}</span></div><h2>POS / SIBS</h2><p>{t('Apply the discount on your register. Pruvs does not send it to the POS.')}</p></section></div><PromotionConsole token={token} programs={programs} stores={stores} mode="pilot"/><ReconciliationPanel token={token}/></>}
+ {page==='integrations'&&<><div className="integration-grid"><section className="panel pruvs-checkout-panel"><div className="row-between"><div className="row-icon"><ScanLine size={20}/></div><span className="pill good">{t('Checkout')}</span></div><h2>{t('Redeem a voucher')}</h2><RedemptionForm key={me.merchant_id+':'+me.staff_id} account={me} token={token} onSuccess={()=>{reload();inform(t('Discount recorded'))}} onError={x=>inform(x,true)}/></section><section className="panel"><div className="row-between"><div className="row-icon"><Plug size={20}/></div><span className="pill">{t('Not connected')}</span></div><h2>POS / SIBS</h2><p>{t('Apply the discount on your register. Pruvs does not send it to the POS.')}</p></section></div><PromotionConsole token={token} programs={programs} stores={stores} mode="pilot"/><ReconciliationPanel token={token}/></>}
  </main></div>{modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal('')}}><div className="modal"><div className="modal-head"><div><span className="eyebrow">{t('Merchant setup')}</span><h2>{t(modal==='store'?'Add store location':modal==='program'?'Create loyalty program':'Campaign Studio')}</h2></div><button className="icon-btn" onClick={()=>setModal('')}><X size={20}/></button></div>{modal==='store'&&<StoreForm busy={busy} token={token} onSave={saveStore} onOpenBilling={me.role==='owner'?()=>{setModal('');navigate('billing')}:undefined}/>}{modal==='program'&&<ProgramForm stores={stores} busy={busy} onSave={x=>perform('/v1/merchant/programs',x)}/>}{modal==='campaign'&&<CampaignForm token={token} busy={busy} onSave={x=>perform('/v1/merchant/campaigns',x)} onError={x=>inform(x,true)}/>}</div></div>}</div>
 }
-function RedemptionForm({token,onSuccess,onError}){
+function RedemptionForm({token,account,onSuccess,onError}){
  const {t}=useBusinessLanguage();
  const scanInput=useRef(null);
  const [scanner,setScanner]=useState(false),[scanBusy,setScanBusy]=useState(false),[scanError,setScanError]=useState(''),[scanNotice,setScanNotice]=useState('');
  const [code,setCode]=useState(''),[quote,setQuote]=useState(null),[loading,setLoading]=useState(false);
  const [saleRef,setSaleRef]=useState(''),[saleAmount,setSaleAmount]=useState(''),[purchaseAmountSource,setPurchaseAmountSource]=useState('');
  const [expired,setExpired]=useState(false);
+ const [source,setSource]=useState('fiscal');
+ const [pending,setPending]=useState(()=>readPendingCheckout(account));
+ const [recovery,setRecovery]=useState(null),[recovering,setRecovering]=useState(false);
+ const flight=useRef(false);
+ async function recover(id=pending?.rewardId){
+   if(!id||flight.current)return;
+   flight.current=true;setRecovering(true);
+   try{
+     const result=await request('/v1/merchant/redemptions/status/'+encodeURIComponent(id),token);
+     if(result.reward_id!==id||!['redeemed','not_confirmed','needs_review'].includes(result.status))throw Error('Invalid recovery response');
+     setRecovery(result);
+     if(result.status==='redeemed'){
+       clearPendingCheckout(account);setPending(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+       onSuccess?.(result);
+     }
+   }catch{setRecovery({status:'unknown'});}
+   finally{flight.current=false;setRecovering(false)}
+ }
+ useEffect(()=>{if(pending?.rewardId)recover(pending.rewardId);},[pending?.rewardId,token]);
+ useEffect(()=>{
+   if(!pending)return;
+   const online=()=>recover(pending.rewardId);
+   window.addEventListener('online',online);return()=>window.removeEventListener('online',online)
+ },[pending?.rewardId,token]);
  const saleAmountMinor=readMinor(saleAmount);
  const saleAmountValid=saleAmountMinor!==null&&saleAmountMinor>=quote?.reward_minor;
  const checking=purchaseAmountSource==='checking';
- const canConfirm=quote&&!expired&&!checking&&!loading&&!scanner&&!scanBusy&&saleRef.trim().length>=3&&saleAmountValid;
+ const canConfirm=quote&&!pending&&!expired&&!checking&&!loading&&!scanner&&!scanBusy&&saleRef.trim().length>=3&&saleAmountValid&&(source==='fiscal'||purchaseAmountSource==='loaded');
  useEffect(()=>{
    if(!quote)return;
    const check=()=>setExpired(!(Date.parse(quote.expires_at)>Date.now()));
@@ -202,24 +228,24 @@ function RedemptionForm({token,onSuccess,onError}){
  },[quote]);
  useEffect(()=>{
   const normalized=saleRef.trim().toUpperCase();
-  if(!quote?.program_id||!(/^[A-F0-9]{24}$/.test(normalized))){setPurchaseAmountSource('');return;}
+  if(source!=='purchase'||!quote?.program_id||!(/^[A-F0-9]{24}$/.test(normalized))){setPurchaseAmountSource('');return;}
   let cancelled=false;
   setPurchaseAmountSource('checking');
   const timer=setTimeout(async()=>{
    try{
-    const result=await request('/v1/merchant/pilot/purchases/amount',token,'POST',{program_id:quote.program_id,code:normalized});
+    const result=await request('/v1/merchant/redemptions/purchase-preview',token,'POST',{code:quote.code,purchase_code:normalized});
     if(cancelled)return;
     if(result.currency!==quote.currency||result.program_id!==quote.program_id||!Number.isSafeInteger(result.amount_minor))throw Error(t('Check the sale amount and currency.'));
     setSaleAmount((result.amount_minor/100).toFixed(2));
     setPurchaseAmountSource('loaded');
    }catch(e){
     if(cancelled)return;
-    setPurchaseAmountSource('');
-    if(e.status!==404)onError(e.message);
+    setPurchaseAmountSource('invalid');
+    setSaleAmount('');
    }
   },300);
   return()=>{cancelled=true;clearTimeout(timer)};
- },[saleRef,quote,token]);
+ },[saleRef,quote,token,source]);
  function acceptScan(value){
    const next=normalizeVoucherCode(value);
    if(!next){setScanError('This is not a Pruvs campaign reward QR. Scan the voucher from the customer wallet.');return;}
@@ -235,27 +261,47 @@ function RedemptionForm({token,onSuccess,onError}){
  }
  async function lookup(){
    const verified=normalizeVoucherCode(code);
-   if(!verified||loading||scanner||scanBusy)return;
+   if(!verified||loading||scanner||scanBusy||pending)return;
    setLoading(true);setQuote(null);try{
    const result=await request('/v1/merchant/redemptions/lookup',token,'POST',{code:verified});
    if(!(Date.parse(result.expires_at)>Date.now())||!result.currency||!Number.isSafeInteger(result.reward_minor))throw Error(t('Verify the voucher again.'));
    setExpired(false);setQuote({...result,code:verified});setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
  }catch(e){onError(e.message)}finally{setLoading(false)}}
  async function confirm(){
-   if(!canConfirm||quote.code!==normalizeVoucherCode(code))return;
+   if(!canConfirm||flight.current||quote.code!==normalizeVoucherCode(code))return;
    if(!(Date.parse(quote.expires_at)>Date.now())){setExpired(true);return;}
-   setLoading(true);try{
-   const result=await request('/v1/merchant/redemptions/confirm',token,'POST',{
-     code:quote.code,sale_reference:saleRef.trim(),
-     sale_amount_minor:saleAmountMinor
-   });
-   setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
-   onSuccess?.(result);
- }catch(e){
-   if(e.status===409)setQuote(null);
-   onError(e.status===409?t('Check reconciliation before retrying this voucher.'):e.message);
- }finally{setLoading(false)}}
+   const attempt={rewardId:quote.reward_id};
+   if(!savePendingCheckout(account,attempt)){onError(t('Checkout recovery storage unavailable. Enable browser storage before confirming.'));return;}
+   flight.current=true;setLoading(true);setRecovery(null);setPending(attempt);
+   try{
+     const result=await request('/v1/merchant/redemptions/confirm',token,'POST',{
+       code:quote.code,reward_id:quote.reward_id,
+       ...(source==='purchase'?{purchase_code:saleRef.trim().toUpperCase()}:{sale_reference:saleRef.trim()}),
+       sale_amount_minor:saleAmountMinor
+     });
+     if(result.status!=='redeemed'||result.reward_id!==attempt.rewardId)throw Error('Unexpected confirmation response');
+     clearPendingCheckout(account);setPending(null);
+     setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+     onSuccess?.(result);
+   }catch(e){
+     // Even an HTTP error may arrive after commit via a proxy. Never auto-resubmit.
+     setRecovery({status:'unknown'});
+   }finally{
+     flight.current=false;setLoading(false);
+   }
+   if(readPendingCheckout(account)?.rewardId===attempt.rewardId)await recover(attempt.rewardId);
+ }
  return <div className="redeem-box">
+  {pending&&<section className="panel" role="status">
+    <strong>{t('Checkout recovery')}</strong>
+    <p>{t(recovery?.status==='not_confirmed'?'No completed redemption is recorded yet. Do not apply the discount again. Verify the same sale before retrying.':recovery?.status==='needs_review'?'Voucher state needs reconciliation. Contact support before continuing.':'Confirmation outcome is unknown. Do not apply the discount again.')}</p>
+    <button type="button" className="btn outline" disabled={recovering||loading} onClick={()=>recover()}>{t('Check confirmation status')}</button>
+    {recovery?.status==='not_confirmed'&&<button type="button" className="btn outline" disabled={recovering||loading} onClick={()=>{
+      if(!window.confirm(t('Continue only after checking the original sale. Do not apply the discount again.')))return;
+      clearPendingCheckout(account);setPending(null);setRecovery(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+    }}>{t('Return to voucher verification')}</button>}
+  </section>}
+  <fieldset disabled={!!pending||recovering} style={{border:0,padding:0,margin:0,minWidth:0}}>
   <div className="pruvs-checkout-step"><span>1</span><div><b>{t('Verify campaign code')}</b></div></div>
   <Field label={t("Campaign code")}><input placeholder="A1B2C3D4E5F6" value={code} disabled={loading||scanner||scanBusy} maxLength={64} onChange={e=>{setCode(e.target.value.toUpperCase());setQuote(null);setScanNotice('');setScanError('')}}/></Field>
   <div className="pruvs-code-actions"><button type="button" className="btn outline" disabled={loading||scanBusy||scanner||!normalizeVoucherCode(code)} onClick={lookup}>{t('Verify campaign code')}</button>
@@ -269,13 +315,19 @@ function RedemptionForm({token,onSuccess,onError}){
     <div className="pruvs-checkout-step"><span>2</span><div><b>{t('Apply the discount at checkout')}</b></div></div>
     <div className="redeem-quote"><b>{quote.program_title}</b><strong>{money(quote.reward_minor,quote.currency)}</strong>
     <p>{t('Confirm only after the sale is complete.')}</p></div>
-    <Field label={t('Completed sale / fiscal receipt reference')}><input required minLength={3} maxLength={120} placeholder={t('Receipt reference or Pruvs purchase code')} value={saleRef} disabled={loading} onChange={e=>{
+    <Field label={t('Sale reference type')}><select value={source} disabled={loading} onChange={e=>{setSource(e.target.value);setSaleRef('');setSaleAmount('');setPurchaseAmountSource('')}}>
+       <option value="fiscal">{t('Manual fiscal receipt reference')}</option>
+       <option value="purchase">{t('Verified Pruvs purchase code')}</option>
+    </select></Field>
+    <Field label={t(source==='purchase'?'Verified Pruvs purchase code':'Manual fiscal receipt reference')}><input required minLength={source==='purchase'?24:3} maxLength={source==='purchase'?24:120} placeholder={t(source==='purchase'?'24-character purchase code':'Enter fiscal receipt reference')} value={saleRef} disabled={loading} onChange={e=>{
       const next=e.target.value;
-      setSaleAmount('');setPurchaseAmountSource(/^[0-9A-F]{24}$/i.test(next.trim())?'checking':'');setSaleRef(next);
+      setSaleAmount('');setPurchaseAmountSource(source==='purchase'&&/^[0-9A-F]{24}$/i.test(next.trim())?'checking':'');setSaleRef(next);
     }}/></Field>
+    {source==='fiscal'&&<small>{t('Manually entered reference; not a verified Pruvs purchase code.')}</small>}
+    {purchaseAmountSource==='invalid'&&<small role="alert">{t('Purchase code could not be verified. Check the code or choose a manual fiscal reference.')}</small>}
     {purchaseAmountSource==='checking'&&<small role="status">{t('Looking up purchase code…')}</small>}
     {purchaseAmountSource==='loaded'&&<small role="status">{t('Sale total loaded from the purchase code. Confirm it is the same sale.')}</small>}
-    <Field label={t('Sale total before discount ({currency})',{currency:quote.currency})}><input type="number" min={(quote.reward_minor/100).toFixed(2)} step="0.01" required placeholder={t('Enter full sale total before applying the voucher')} max="100000" disabled={loading||checking} value={saleAmount} onChange={e=>{setSaleAmount(e.target.value);setPurchaseAmountSource('')}}/></Field>
+    <Field label={t('Sale total before discount ({currency})',{currency:quote.currency})}><input type="number" min={(quote.reward_minor/100).toFixed(2)} step="0.01" required placeholder={t('Enter full sale total before applying the voucher')} max="100000" disabled={loading||checking||source==='purchase'} value={saleAmount} onChange={e=>{setSaleAmount(e.target.value);setPurchaseAmountSource('')}}/></Field>
     <div className="pruvs-discount-breakdown" aria-live="polite">
      <div><span>{t('Sale before discount')}</span><strong>{saleAmountMinor!==null?money(saleAmountMinor,quote.currency):t('Amount not entered')}</strong></div>
      <div><span>{t('Voucher discount')}</span><strong>−{money(quote.reward_minor,quote.currency)}</strong></div>
@@ -285,6 +337,7 @@ function RedemptionForm({token,onSuccess,onError}){
     <small>{t('Pruvs records the discount only. It does not collect or verify payment.')}</small>
     <button type="submit" className="btn primary full" disabled={!canConfirm}>{t('Record completed sale')}</button>
    </form>}
+  </fieldset>
  </div>;
 }
 
@@ -308,7 +361,7 @@ function ReconciliationPanel({token}){
   {data&&<>{data.totals?.map(group=><p key={group.currency}>{t('All discounts')} · {group.count} · <strong>{money(group.discount_minor,group.currency)}</strong></p>)}
     <small>{t('Latest transactions shown: {count}. CSV includes up to 1,000.',{count:data.rows.length})}</small>
     <div className="pruvs-reconciliation-list">{data.rows.length?data.rows.map(r=><div className="pruvs-reconciliation-row" key={r.id}>
-      <div className="pruvs-reconciliation-meta"><strong>{r.sale_reference}</strong><small>{new Date(r.created_at).toLocaleString(language==='ro'?'ro-RO':'en-GB')} · {t('Receipt')} {r.source_receipt_ref?.slice(0,12)||t('Not linked')}</small></div>
+      <div className="pruvs-reconciliation-meta"><strong>{r.sale_reference_type==='verified_purchase_code'?t('Verified Pruvs purchase code'):r.sale_reference}</strong><small>{new Date(r.created_at).toLocaleString(language==='ro'?'ro-RO':'en-GB')} · {t('Receipt')} {r.source_receipt_ref?.slice(0,12)||t('Not linked')}</small></div>
       <div className="pruvs-reconciliation-amounts">
        <div><small>{t('Sale before discount')}</small><strong>{money(r.sale_amount_minor,r.currency)}</strong></div>
        <div><small>{t('Voucher discount')}</small><strong>−{money(r.discount_minor,r.currency)}</strong></div>

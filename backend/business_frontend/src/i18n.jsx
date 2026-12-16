@@ -3,6 +3,22 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Checkout recovery":"Recuperare tranzacție",
+ "No completed redemption is recorded yet. Do not apply the discount again. Verify the same sale before retrying.":"Nu există încă o utilizare confirmată. Nu aplica din nou reducerea. Verifică aceeași vânzare înainte de a reîncerca.",
+ "Voucher state needs reconciliation. Contact support before continuing.":"Starea voucherului necesită reconciliere. Contactează suportul înainte de a continua.",
+ "Confirmation outcome is unknown. Do not apply the discount again.":"Rezultatul confirmării este necunoscut. Nu aplica din nou reducerea.",
+ "Check confirmation status":"Verifică starea confirmării",
+ "Continue only after checking the original sale. Do not apply the discount again.":"Continuă doar după verificarea vânzării inițiale. Nu aplica din nou reducerea.",
+ "Return to voucher verification":"Revino la verificarea voucherului",
+ "Checkout recovery storage unavailable. Enable browser storage before confirming.":"Stocarea pentru recuperarea tranzacției nu este disponibilă. Activează stocarea în browser înainte de confirmare.",
+ "Sale reference type":"Tip referință vânzare",
+ "Manual fiscal receipt reference":"Referință bon fiscal introdusă manual",
+ "Verified Pruvs purchase code":"Cod de cumpărătură Pruvs verificat",
+ "Enter fiscal receipt reference":"Introdu referința bonului fiscal",
+ "24-character purchase code":"Cod de cumpărătură cu 24 de caractere",
+ "Manually entered reference; not a verified Pruvs purchase code.":"Referință introdusă manual, nu cod Pruvs verificat.",
+ "Purchase code could not be verified. Check the code or choose a manual fiscal reference.":"Codul nu a putut fi verificat. Verifică-l sau alege o referință fiscală manuală.",
+
  "Pilot environment":"Mediu pilot",
  "Verify vouchers and record completed sales.":"Verifică voucherele și înregistrează vânzările finalizate.",
  "Toggle workspace navigation":"Deschide sau închide meniul",

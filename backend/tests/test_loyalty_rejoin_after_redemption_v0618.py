@@ -277,3 +277,43 @@ def test_complete_package_not_starved_by_incomplete_queue(scenario):
     assert receipt_packages(staff,db)[0]['ready_to_approve']
     colleague=SimpleNamespace(id='another-manager',merchant_id=staff.merchant_id,role='manager')
     assert not receipt_packages(colleague,db)[0]['ready_to_approve']
+
+
+def test_lost_confirmation_recovers_from_ledger_without_redeeming_again(scenario):
+    db,staff,program,member,reward,customer=scenario
+    before=main.redemption_status(reward.id,staff=staff,db=db)
+    assert before['status']=='not_confirmed' and before['can_retry']
+    result=confirm(db,staff)
+    assert db.get(Reward,reward.id).redemption_code is None
+    status=main.redemption_status(reward.id,staff=staff,db=db)
+    assert status['status']=='redeemed'
+    assert status['reconciliation_id']==result['reconciliation_id']
+    assert status['discount_minor']==500
+    assert status['sale_amount_minor']==1999
+    foreign=SimpleNamespace(merchant_id='other',role='owner')
+    with pytest.raises(HTTPException) as exc:
+        main.redemption_status(reward.id,staff=foreign,db=db)
+    assert exc.value.status_code==404
+    assert len(db.scalars(select(DiscountRedemption)).all())==1
+
+
+def test_verified_code_amount_is_server_authoritative_and_distinct(scenario,monkeypatch):
+    from business.models import PurchaseCode
+    import hashlib
+    monkeypatch.setenv('PRUVS_BUSINESS_RECEIPT_PILOT_ENABLED','true')
+    db,staff,program,member,reward,customer=scenario
+    code='A'*24
+    purchase=PurchaseCode(merchant_id=staff.merchant_id,program_id=program.id,
+        code_hash=hashlib.sha256(code.encode()).hexdigest(),amount_minor=1999,
+        expires_at=utcnow()+timedelta(minutes=5))
+    db.add(purchase);db.commit()
+    with pytest.raises(HTTPException):
+        main.confirm_redemption_code(main.RedemptionSaleIn(code='DEADBEEF2026',
+            purchase_code=code,sale_amount_minor=2000),staff=staff,db=db)
+    db.rollback()
+    result=main.confirm_redemption_code(main.RedemptionSaleIn(code='DEADBEEF2026',
+        reward_id=reward.id,purchase_code=code,sale_amount_minor=1999),staff=staff,db=db)
+    ledger=db.get(DiscountRedemption,result['reconciliation_id'])
+    assert ledger.sale_reference=='pruvs-purchase:'+purchase.id
+    assert code not in ledger.sale_reference
+    assert ledger.verification_source=='merchant_attested'
