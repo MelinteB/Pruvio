@@ -12,7 +12,7 @@ export function NotificationOpen() {
   const [error, setError] = useState('');
   useEffect(() => {
     let active=true;setError('');
-    request('/notifications/' + id + '/target').then(r => {if(active)nav(safeNext(r.url,'/inbox'), {
+    request('/notifications/' + id + '/target').then(r => {if(active)nav((r.url&&safeNext(r.url)!=='/'?safeNext(r.url):'/inbox'), {
       replace: true,
       state: {message:r.message}
     })}).catch(e => {if(active)setError(e.message)});

@@ -132,8 +132,9 @@ export default function BillProjects(){
   const scope=useRef('');
   scope.current=String(user?.id||'')+':'+String(id||'');
   async function refresh({background=false}={}){
-    const sequence=++projectRevision.current,startedScope=scope.current;
+    const sequence=++projectRevision.current,startedScope=String(user?.id||'')+':'+String(id||'');
     const valid=()=>sequence===projectRevision.current&&scope.current===startedScope;
+    if(scope.current!==startedScope)return;
     if(!id){const res=await request('/bill-projects');if(valid())setProjects(res.projects||[]);return;}
     try{
       const detail=await request('/bill-projects/'+encodeURIComponent(id));
@@ -145,6 +146,7 @@ export default function BillProjects(){
       }
     }catch(e){
       if(!valid())return;
+      if(e.status===403){setProject(null);setPending(null);throw e;}
       if(e.status!==404)throw e;
       const res=await request('/bill-projects');
       if(!valid())return;
@@ -157,7 +159,7 @@ export default function BillProjects(){
     refresh().catch(e=>{if(!cancelled)setError(describeError(e))}).finally(()=>{if(!cancelled)setLoading(false)});
     return()=>{cancelled=true;projectRevision.current++};
   },[id,user?.id]);
-  useEffect(()=>{const changed=()=>refresh().catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
+  useEffect(()=>{const changed=()=>refresh({background:true}).catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
   useEffect(()=>{
     if(!id||view!=='add'||addType!=='existing')return;
     let cancelled=false;setListLoading(true);setError(null);
@@ -185,7 +187,7 @@ export default function BillProjects(){
   },[id,user?.id,view,Boolean(project),busy,loading]);
   async function action(fn,{refreshAfter=true}={}){
     if(busy)return false;
-    setBusy(true);setError(null);
+    projectRevision.current++;setBusy(true);setError(null);
     try{await fn();if(refreshAfter)await refresh();return true}
     catch(e){setError(describeError(e));return false}
     finally{setBusy(false)}

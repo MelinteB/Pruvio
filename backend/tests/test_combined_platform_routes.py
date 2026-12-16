@@ -800,3 +800,13 @@ def test_shared_campaign_time_policy():
     assert not promotion_is_current(promo,now)
     promo.expires_at=now+timedelta(days=2);promo.published_at=now+timedelta(days=1)
     assert not promotion_is_current(promo,now)
+
+
+def test_merchant_onboarding_node_regressions():
+    # Render installs Node for the frontend builds before invoking this suite.
+    import shutil, subprocess
+    import pytest
+    node=shutil.which('node')
+    if not node:
+        pytest.skip('Node is not available in this local backend environment')
+    subprocess.run([node,'--test','tests/merchantOnboarding.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=30)

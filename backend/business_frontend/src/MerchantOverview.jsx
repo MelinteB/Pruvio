@@ -13,11 +13,11 @@ import {useBusinessLanguage} from './i18n.jsx';
  * no fake growth KPIs or paid-transfer claims. All actions navigate to real views.
  */
 export default function MerchantOverview({
-  merchantName='',stats,stores=[],programs=[],claims=[],promotions=[],onNavigate,onAddStore,onAddProgram,canManage=false,selectedLocation='',onSelectLocation,onSetupAction,
+  merchantName='',stats,stores=[],programs=[],claims=[],promotions=[],onNavigate,onAddStore,onAddProgram,canManage=false,selectedLocation='',selectedProgram='',onSelectLocation,onSelectProgram,onSetupAction,
 }){
   const {t}=useBusinessLanguage();
   const published=programs.filter(p=>p.status==='published');
-  const setup=onboardingState({stores,programs,promotions,selectedLocation});
+  const setup=onboardingState({stores,programs,promotions,selectedLocation,selectedProgram});
   const completed=setup.steps.filter(step=>step.done).length;
   const next=setup.steps.find(step=>!step.done);
   const pending=Number(stats?.pending_claims??0);
@@ -68,6 +68,7 @@ export default function MerchantOverview({
       <section className="pruvs-biz-setup merchant-onboarding">
         <div className="pruvs-biz-panel-head"><div><span className="pruvs-biz-overline">{t('GET READY TO GROW')}</span><h2>{t('Launch your loyalty campaign')}</h2></div><span>{completed}/4</span></div>
         {setup.locations.length>0&&<label className="field"><span>{t('Store location')}</span><select value={setup.location?.id||''} onChange={event=>onSelectLocation?.(event.target.value)}>{setup.locations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}</select></label>}
+        {setup.candidates.length>1&&<label className="field"><span>{t('Loyalty program')}</span><select value={setup.program?.id||''} onChange={event=>onSelectProgram?.(event.target.value)}>{setup.candidates.map(program=><option key={program.id} value={program.id}>{program.title} · {t(program.status)}</option>)}</select></label>}
         <div className="pruvs-biz-setup-track" aria-label={t('{completed} of 4 onboarding steps complete',{completed})}><div style={{width:(completed/4*100)+'%'}}/></div>
         <div className="pruvs-biz-setup-steps">
           {setup.steps.map((step,index)=>{const [name,detail,Icon]=definitions[index];return <button type="button" key={step.id} disabled={!canManage||!step.enabled} onClick={()=>act(step.id)}>

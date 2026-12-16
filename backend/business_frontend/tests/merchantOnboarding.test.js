@@ -19,3 +19,10 @@ test('paused and expired campaigns never complete publish',()=>{
   assert.equal(state.steps[2].done,true);assert.equal(state.steps[3].done,false);
  }
 });
+
+test('explicit program choice cannot select a different location',()=>{
+ const stores=[{id:'a',active:true},{id:'b',active:true}];
+ const programs=[{id:'p1',store_id:'a',status:'published'},{id:'p2',store_id:'a',status:'draft'},{id:'p3',store_id:'b',status:'published'}];
+ assert.equal(onboardingState({stores,programs,selectedLocation:'a',selectedProgram:'p2'}).program.id,'p2');
+ assert.equal(onboardingState({stores,programs,selectedLocation:'a',selectedProgram:'p3'}).program.id,'p1');
+});

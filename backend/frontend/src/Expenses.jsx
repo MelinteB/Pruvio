@@ -53,7 +53,7 @@ export function ExpenseNew(){
     setPeriodStart(start);setPeriodEnd(end);
   }
   const sourceQuery=offsetValue=>'/expenses/sources/tree?'+new URLSearchParams({offset:String(offsetValue),...(periodStart?{from_date:periodStart}:{}),...(periodEnd?{to_date:periodEnd}:{})});
-  useEffect(()=>{let active=true;setLoading(true);setError('');setItems({});setGroups([]);setOffset(0);setHasMore(false);
+  useEffect(()=>{let active=true;setLoading(true);setError('');setItems({});setOnlySelected(false);setGroups([]);setOffset(0);setHasMore(false);
     if(periodStart&&periodEnd&&periodEnd<periodStart){setError(t('End date must be on or after start date.'));setLoading(false);return()=>{active=false}}
     request(sourceQuery(0)).then(data=>{if(active){setGroups(data.rows);setOffset(30);setHasMore(data.has_more)}}).catch(e=>active&&setError(e.message)).finally(()=>active&&setLoading(false));return()=>{active=false}},[periodStart,periodEnd,retry]);
   const chosen=Object.values(items);
