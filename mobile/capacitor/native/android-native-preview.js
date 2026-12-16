@@ -1,3 +1,4 @@
+import {installNavigation} from './mobile-navigation.mjs';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 const App=registerPlugin('App');
 const Share=registerPlugin('Share');
@@ -14,3 +15,5 @@ App.addListener('backButton',({canGoBack})=>{
   if(canGoBack)window.history.back();
   else App.exitApp();
 }).catch(()=>{});
+
+installNavigation();

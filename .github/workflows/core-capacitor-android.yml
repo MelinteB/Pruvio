@@ -32,6 +32,7 @@ jobs:
         working-directory: mobile/capacitor
         run: |
           npm install
+          node --test native/*.test.mjs
           npm run prepareCore
           npx cap add android
           python3 -m pip install Pillow==11.3.0
