@@ -24,7 +24,12 @@ class SubscriptionRequest(BaseModel):
 
 
 class NativeSubscription(BaseModel):
-    platform: str = Field(pattern=r'^(android|ios)
+    platform: str = Field(pattern=r'^(android|ios)$')
+    token: str = Field(min_length=32,max_length=4096)
+    app_id: str = Field(pattern=r'^io\.pruvs\.core(?:\.qa)?$')
+
+
+class DeviceRequest(BaseModel):
     device_id: str = Field(max_length=36)
 
 
@@ -103,195 +108,10 @@ def disable(payload: DeviceRequest, grant=Depends(authenticate), db: Session = D
 @router.post('/test')
 def test(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
     device=db.get(PushDevice,payload.device_id)
-    if not device or device.user_id!=grant.user_id or not service.delivery_enabled(device):
+    if not device or device.user_id!=grant.user_id:
+        raise HTTPException(404,'Device not found.')
+    if not service.delivery_enabled(device):
         raise HTTPException(503,'Device notifications have not been configured yet.')
-    try:
-        event = service.test_device(db, grant, payload.device_id)
-        return {'queued': True, 'event_id': event.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.post('/confirm')
-def confirm(payload: ConfirmationRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    try:
-        device = service.confirm_test(db, grant, payload.code)
-        return {'confirmed': True, 'device_id': device.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.put('/preferences')
-def save_preferences(payload: PreferenceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    pref = service.preferences(db, grant.user_id)
-    for key, value in payload.model_dump().items():
-        setattr(pref, key, value)
-    db.commit()
-    return {'saved': True}
-)
-    token: str = Field(min_length=32,max_length=4096)
-    app_id: str = Field(pattern=r'^io\.pruvs\.core(?:\.qa)?
-    device_id: str = Field(max_length=36)
-
-
-class ConfirmationRequest(BaseModel):
-    code: str = Field(min_length=20, max_length=100)
-
-
-class PreferenceRequest(BaseModel):
-    push_enabled: bool
-    email_enabled: bool
-    receipts: bool
-    bills: bool
-    reminders: bool
-
-
-@router.get('/state')
-def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    response.headers['Cache-Control'] = 'no-store'
-    pref = service.preferences(db, grant.user_id)
-    db.commit()
-    devices = db.query(PushDevice).filter_by(user_id=grant.user_id).order_by(PushDevice.updated_at.desc()).limit(50).all()
-    events = db.query(PushEvent).filter_by(user_id=grant.user_id).order_by(PushEvent.created_at.desc()).limit(50).all()
-    # Report only the caller's events. Never expose subscription endpoints,
-    # private payloads or another user's delivery attempts.
-    event_ids = [e.id for e in events]
-    deliveries = (db.query(PushDelivery).filter(PushDelivery.event_id.in_(event_ids)).all() if event_ids else [])
-    attempts = {}
-    for delivery in deliveries:
-        summary = attempts.setdefault(delivery.event_id, {'accepted': 0, 'pending': 0, 'failed': 0})
-        if delivery.status in summary:
-            summary[delivery.status] += 1
-    return {'enabled': service.enabled(), 'worker_enabled': os.getenv('PRUVS_PUSH_WORKER_ENABLED', 'true').lower() == 'true', 'public_key': os.getenv('PRUVS_VAPID_PUBLIC_KEY', ''),
-            'preferences': {key: bool(getattr(pref, key)) for key in PreferenceRequest.model_fields},
-            'devices': [{'id': d.id, 'label': d.label, 'active': d.active,
-                         'current_login': d.grant_hash == grant.token_hash,
-                         'confirmed_at': d.confirmed_at.isoformat() if d.confirmed_at else None} for d in devices],
-            'events': [{'id': e.id, 'title': e.title, 'body': e.body, 'status': e.status, 'email_status': e.email_status,
-                        'created_at': e.created_at.isoformat(), 'url': f'/notifications/open/{e.id}',
-                        'delivery': attempts.get(e.id, {'accepted': 0, 'pending': 0, 'failed': 0})} for e in events]}
-
-
-@router.post('/subscribe')
-def subscribe(payload: SubscriptionRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    if not service.enabled():
-        raise HTTPException(503, 'Device notifications have not been configured yet.')
-    try:
-        device = service.register_device(db, grant, payload.subscription, payload.label)
-        return {'device_id': device.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.post('/disable')
-def disable(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    device = db.get(PushDevice, payload.device_id)
-    if not device or device.user_id != grant.user_id:
-        raise HTTPException(404, 'Device not found.')
-    device.active = False
-    device.test_hash = None
-    db.commit()
-    return {'disabled': True}
-
-
-@router.post('/test')
-def test(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    if not service.enabled():
-        raise HTTPException(503, 'Device notifications have not been configured yet.')
-    try:
-        event = service.test_device(db, grant, payload.device_id)
-        return {'queued': True, 'event_id': event.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.post('/confirm')
-def confirm(payload: ConfirmationRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    try:
-        device = service.confirm_test(db, grant, payload.code)
-        return {'confirmed': True, 'device_id': device.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.put('/preferences')
-def save_preferences(payload: PreferenceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    pref = service.preferences(db, grant.user_id)
-    for key, value in payload.model_dump().items():
-        setattr(pref, key, value)
-    db.commit()
-    return {'saved': True}
-)
-
-
-class DeviceRequest(BaseModel):
-    device_id: str = Field(max_length=36)
-
-
-class ConfirmationRequest(BaseModel):
-    code: str = Field(min_length=20, max_length=100)
-
-
-class PreferenceRequest(BaseModel):
-    push_enabled: bool
-    email_enabled: bool
-    receipts: bool
-    bills: bool
-    reminders: bool
-
-
-@router.get('/state')
-def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    response.headers['Cache-Control'] = 'no-store'
-    pref = service.preferences(db, grant.user_id)
-    db.commit()
-    devices = db.query(PushDevice).filter_by(user_id=grant.user_id).order_by(PushDevice.updated_at.desc()).limit(50).all()
-    events = db.query(PushEvent).filter_by(user_id=grant.user_id).order_by(PushEvent.created_at.desc()).limit(50).all()
-    # Report only the caller's events. Never expose subscription endpoints,
-    # private payloads or another user's delivery attempts.
-    event_ids = [e.id for e in events]
-    deliveries = (db.query(PushDelivery).filter(PushDelivery.event_id.in_(event_ids)).all() if event_ids else [])
-    attempts = {}
-    for delivery in deliveries:
-        summary = attempts.setdefault(delivery.event_id, {'accepted': 0, 'pending': 0, 'failed': 0})
-        if delivery.status in summary:
-            summary[delivery.status] += 1
-    return {'enabled': service.enabled(), 'worker_enabled': os.getenv('PRUVS_PUSH_WORKER_ENABLED', 'true').lower() == 'true', 'public_key': os.getenv('PRUVS_VAPID_PUBLIC_KEY', ''),
-            'preferences': {key: bool(getattr(pref, key)) for key in PreferenceRequest.model_fields},
-            'devices': [{'id': d.id, 'label': d.label, 'active': d.active,
-                         'current_login': d.grant_hash == grant.token_hash,
-                         'confirmed_at': d.confirmed_at.isoformat() if d.confirmed_at else None} for d in devices],
-            'events': [{'id': e.id, 'title': e.title, 'body': e.body, 'status': e.status, 'email_status': e.email_status,
-                        'created_at': e.created_at.isoformat(), 'url': f'/notifications/open/{e.id}',
-                        'delivery': attempts.get(e.id, {'accepted': 0, 'pending': 0, 'failed': 0})} for e in events]}
-
-
-@router.post('/subscribe')
-def subscribe(payload: SubscriptionRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    if not service.enabled():
-        raise HTTPException(503, 'Device notifications have not been configured yet.')
-    try:
-        device = service.register_device(db, grant, payload.subscription, payload.label)
-        return {'device_id': device.id}
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.post('/disable')
-def disable(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    device = db.get(PushDevice, payload.device_id)
-    if not device or device.user_id != grant.user_id:
-        raise HTTPException(404, 'Device not found.')
-    device.active = False
-    device.test_hash = None
-    db.commit()
-    return {'disabled': True}
-
-
-@router.post('/test')
-def test(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    if not service.enabled():
-        raise HTTPException(503, 'Device notifications have not been configured yet.')
     try:
         event = service.test_device(db, grant, payload.device_id)
         return {'queued': True, 'event_id': event.id}
