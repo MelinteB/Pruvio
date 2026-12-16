@@ -582,6 +582,24 @@ def _tip_settings(session: SplitBillSession) -> tuple[str, float]:
     return mode, max(0.0, float(session.tip_value or 0))
 
 
+def participant_tip(session, item_total, count, role):
+    tip_mode, tip_value = _tip_settings(session)
+    people = max(count, 1)
+    fixed_tip_total = round(tip_value, 2) if tip_mode == "fixed" else 0.0
+    base_fixed_share = round(fixed_tip_total / people, 2) if fixed_tip_total else 0.0
+    fixed_residue = round(fixed_tip_total - base_fixed_share * people, 2)
+
+    if tip_mode == "percent":
+        tip_share = round(item_total * tip_value / 100.0, 2)
+    elif tip_mode == "fixed":
+        tip_share = base_fixed_share + (fixed_residue if role == "owner" else 0.0)
+        tip_share = round(tip_share, 2)
+    else:
+        tip_share = 0.0
+
+    return tip_share
+
+
 def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, ensure_translations: bool = True) -> dict:
     items = get_session_items(db, session)
     if ensure_translations:
@@ -647,11 +665,7 @@ def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, en
         })
 
     tip_mode, tip_value = _tip_settings(session)
-    people = max(len(participants), 1)
-    fixed_tip_total = round(tip_value, 2) if tip_mode == "fixed" else 0.0
-    base_fixed_share = round(fixed_tip_total / people, 2) if fixed_tip_total else 0.0
-    fixed_residue = round(fixed_tip_total - base_fixed_share * people, 2)
-
+    people_count = len(participants)
     # v7.1.19: load linked users and owner in one query, not N per participant.
     referenced_user_ids = {p.user_id for p in participants if p.user_id is not None}
     if session.owner_user_id is not None:
@@ -673,13 +687,7 @@ def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, en
         # This keeps the owner and every participant on the same rule and avoids
         # allocating a receipt-wide percentage equally between people with very
         # different shares.
-        if tip_mode == "percent":
-            tip_share = round(item_total * tip_value / 100.0, 2)
-        elif tip_mode == "fixed":
-            tip_share = base_fixed_share + (fixed_residue if participant.role == "owner" else 0.0)
-            tip_share = round(tip_share, 2)
-        else:
-            tip_share = 0.0
+        tip_share = participant_tip(session, item_total, people_count, participant.role)
 
         linked_user = linked_users.get(participant.user_id)
         participant_rows.append({
@@ -964,7 +972,7 @@ def list_split_bill_sessions_for_user(
     rows = (
         db.query(SplitBillParticipant, SplitBillSession)
         .join(SplitBillSession, SplitBillSession.id == SplitBillParticipant.session_id)
-        .filter(SplitBillParticipant.user_id == user_id)
+        .filter(SplitBillParticipant.user_id == user_id, SplitBillParticipant.status == 'joined')
         .order_by(SplitBillSession.created_at.desc())
         .limit(limit)
         .all()
@@ -976,7 +984,7 @@ def list_split_bill_sessions_for_user(
         if session.id in seen_session_ids:
             continue
         seen_session_ids.add(session.id)
-        summary = get_split_bill_session_summary(db, session)
+        summary = get_split_bill_session_summary(db, session, ensure_translations=False)
         current = next(
             (row for row in summary["participants"] if row["participant_id"] == participant.id),
             None,

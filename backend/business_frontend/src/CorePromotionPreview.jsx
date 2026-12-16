@@ -5,6 +5,7 @@ import {useBusinessLanguage} from './i18n.jsx';
 import '../../frontend/src/promotions-preview.css';
 import '../../frontend/src/campaign-creative.css';
 import '../../frontend/src/campaign-creative-v7162.css';
+import '../../frontend/src/campaign-carousel.css';
 import '../../shared_ui/pruvs-campaign-card-2027.css';
 import './core-promotion-preview.css';
 import CampaignGallery,{campaignMediaAssets} from './CampaignGallery.jsx';
@@ -17,12 +18,14 @@ const amount=(minor,currency)=>`${(Number(minor||0)/100).toFixed(2)} ${currency|
  * frontend/src/CampaignCreative.jsx. No promotion is published here.
  */
 export default function CorePromotionPreview({
-  program,merchantName,headline,message,mediaUrl,mediaType,
-  onMediaError,onMediaReady,mediaPending=false,gallery=[],
+  program,merchantName,merchantLogo,headline,message,mediaUrl,mediaType,
+  onMediaError,onMediaReady,mediaPending=false,gallery=[],showMovie=false,
 }){
   const {t}=useBusinessLanguage();
   const [viewport,setViewport]=useState('phone');
   const [imageBroken,setImageBroken]=useState(false);
+  const [logoBroken,setLogoBroken]=useState(false);
+  useEffect(()=>setLogoBroken(false),[merchantLogo]);
   useEffect(()=>setImageBroken(false),[mediaUrl]);
   const campaignSlides=campaignMediaAssets({media_url:mediaUrl,media_type:mediaType},gallery);
   const hasMedia=campaignSlides.length>0;
@@ -54,10 +57,10 @@ export default function CorePromotionPreview({
           <span className="pruvs-core-preview-media-kind">
             {video?<Film size={13}/>:<ImageIcon size={13}/>} {mediaKind}
           </span>
-          <CampaignGallery assets={campaignSlides} alt={title} translate={t}
+          <CampaignGallery assets={campaignSlides} alt={title} translate={t} initialMediaUrl={showMovie?mediaUrl:undefined} mediaControls
             onMediaError={()=>{setImageBroken(true);onMediaError?.()}} onMediaReady={()=>onMediaReady?.()}/>
           <div className="pruvs-campaign-creative-overlay">
-            <span className="pruvs-campaign-creative-kicker">PRUVS · {merchant}</span>
+            <span className="pruvs-campaign-creative-kicker" style={{display:'inline-flex',alignItems:'center',gap:10,fontSize:14}}>{merchantLogo&&!logoBroken&&<img src={merchantLogo} alt="" onError={()=>setLogoBroken(true)} style={{width:48,height:48,objectFit:'contain',background:'#fff',borderRadius:8}}/>}{merchant}</span>
             <h3>{title}</h3>
             <p>{copy}</p>
           </div>
@@ -65,7 +68,7 @@ export default function CorePromotionPreview({
           {mediaUrl&&imageBroken?<div className="pruvs-core-preview-missing" role="alert">
             <ImageIcon size={23}/> {t('The selected image could not be loaded. Check the stored media URL.')}
           </div>:null}
-          <small className="pruvs-promo-tag">{t('Local rewards')} · {merchant}</small>
+          <small className="pruvs-promo-tag">{merchantLogo&&!logoBroken&&<img src={merchantLogo} alt="" onError={()=>setLogoBroken(true)} style={{width:48,height:48,objectFit:'contain',background:'#fff',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}{merchant}</small>
           <h3>{title}</h3><p>{copy}</p>
         </>}
         <div className="pruvs-promo-meta"><Gift size={16}/>

@@ -15,12 +15,12 @@ class PruvsInboxRead(Base):
     read_at=Column(DateTime,nullable=False,default=datetime.utcnow)
 
 router=APIRouter(prefix='/api/v1/inbox')
-KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')
+KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')
 
 def incoming(db,uid):
     # Includes historical v6.12 kind names. Current membership is checked on opening.
     own=exists().where(and_(SplitBillSession.owner_user_id==uid,or_(PushEvent.url=='/bill/'+SplitBillSession.token,PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/join',PushEvent.url=='/split-bill/sessions/'+SplitBillSession.token+'/widget-ui')))
-    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat')),~own))
+    return db.query(PushEvent).filter(PushEvent.user_id==uid,PushEvent.kind.in_(KINDS),or_(PushEvent.kind.in_(('payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')),~own))
 
 def count_unread(db, uid):
     return (incoming(db, uid)
@@ -56,6 +56,8 @@ def destination(db,uid,url):
 def event_destination(db,uid,event):
     """Resolve the current authorized destination; preserve canonical stored bill URLs."""
     target=destination(db,uid,event.url)
+    if target and event.kind=='bill_chat' and target.startswith('/bill/'):
+        return target+'?view=chat'
     if target and event.kind=='reminder' and target.startswith('/bill/'):
         return target+'?view=people&payment=1'
     return target
@@ -63,12 +65,12 @@ def event_destination(db,uid,event):
 
 @router.get('/chat-alerts')
 def chat_alerts(identity=Depends(current),db=Depends(get_db)):
-    return _live_alerts(db,identity[0].id,('project_chat',))
+    return _live_alerts(db,identity[0].id,('project_chat','bill_chat'))
 
 
 @router.get('/live-alerts')
 def live_alerts(identity=Depends(current),db=Depends(get_db)):
-    return _live_alerts(db,identity[0].id,('project_chat','reminder','project_reminder'))
+    return _live_alerts(db,identity[0].id,('project_chat','bill_chat','reminder','project_reminder'))
 
 
 def _live_alerts(db,uid,kinds):

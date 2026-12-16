@@ -2,9 +2,15 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {t} from './i18n';
 import './campaign-carousel.css';
+import {campaignMediaAssets} from './CampaignGallery.jsx';
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const ROTATION_DELAY = 8000;
+// Gallery photos use five seconds each; reserve time for the generated movie.
+export function campaignDwell(campaign){
+  const assets=campaignMediaAssets(campaign,campaign?.gallery||[]);
+  return Math.max(ROTATION_DELAY, assets.reduce((ms,a)=>ms+(a.media_type.startsWith('video/')?15000:5000),0)+3000);
+}
 
 export function livePromotions(promotions) {
   const byId = new Map();
@@ -21,7 +27,7 @@ export function livePromotions(promotions) {
 
 export default function CampaignCarousel({campaigns, label, initialCampaignId, renderCampaign, spotlight=false, freeze=false}) {
   const region = useRef(null);
-  const remainingDelay = useRef(ROTATION_DELAY);
+  const remainingDelay = useRef(null);
   const pointerStartX = useRef(null);
   const [selectedId, setSelectedId] = useState(initialCampaignId);
   const [direction, setDirection] = useState('next');
@@ -36,6 +42,8 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
   const count = campaigns.length;
   const index = Math.max(0, campaigns.findIndex(campaign => campaign.id === selectedId));
   const current = campaigns[index];
+  const dwell=spotlight?campaignDwell(current):ROTATION_DELAY;
+  useEffect(()=>{remainingDelay.current=null},[current?.id,dwell]);
   const nextId = campaigns[(index + 1) % count]?.id;
   const shownCount = Math.min(spotlight?1:visibleCount, count);
   const visibleCampaigns = Array.from({length: shownCount}, (_, offset) => campaigns[(index + offset) % count]);
@@ -45,7 +53,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
 
   const move = offset => {
     if (count <= shownCount) return;
-    remainingDelay.current = ROTATION_DELAY;
+    remainingDelay.current = null;
     setDirection(offset > 0 ? 'next' : 'previous');
     setSelectedId(campaigns[(index + offset + count) % count].id);
   };
@@ -91,11 +99,12 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
 
   useEffect(() => {
     if (!rotating) return;
+    if(remainingDelay.current===null)remainingDelay.current=dwell;
     const startedAt = Date.now();
     let completed = false;
     const timer = window.setTimeout(() => {
       completed = true;
-      remainingDelay.current = ROTATION_DELAY;
+      remainingDelay.current = null;
       setDirection('next');
       setSelectedId(nextId);
     }, remainingDelay.current);
@@ -103,7 +112,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
       window.clearTimeout(timer);
       if (!completed) remainingDelay.current = Math.max(0, remainingDelay.current - (Date.now() - startedAt));
     };
-  }, [rotating, current?.id, nextId]);
+  }, [rotating, current?.id, nextId,dwell]);
 
   return <div ref={region} className="campaign-carousel" role="region" aria-label={label}
     aria-roledescription={count > 1 ? t('carousel') : undefined}
@@ -153,7 +162,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     {count > 1 && <div className="campaign-carousel-status">
       <div className="campaign-carousel-position" aria-hidden="true">
         <span>{index + 1} / {count}</span>
-        <div className="campaign-carousel-progress"><i key={current?.id} data-active={rotationAvailable}
+        <div className="campaign-carousel-progress"><i key={current?.id} style={{animationDuration:dwell+'ms'}} data-active={rotationAvailable}
           data-paused={pausedByInteraction}/></div>
       </div>
       {count > shownCount && <div className="campaign-carousel-navigation">

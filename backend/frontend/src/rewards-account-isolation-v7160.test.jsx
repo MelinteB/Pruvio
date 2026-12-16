@@ -59,6 +59,7 @@ describe('Pruvs Rewards account boundary',()=>{
     });
     const view=render(<MemoryRouter><Rewards/></MemoryRouter>);
     fireEvent.click(screen.getByRole('button',{name:'My wallet'}));
+    fireEvent.click(await screen.findByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByRole('button',{name:'Show checkout QR'})).toBeTruthy();
 
     current.userId=202;
@@ -66,6 +67,7 @@ describe('Pruvs Rewards account boundary',()=>{
     // Account switch resets to Discover; no previous user's voucher remains visible.
     expect(screen.queryByRole('button',{name:'Show checkout QR'})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'My wallet'}));
+    fireEvent.click(await screen.findByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByText('No rewards unlocked yet')).toBeTruthy();
     expect(screen.queryByRole('button',{name:'Show checkout QR'})).toBeNull();
   });

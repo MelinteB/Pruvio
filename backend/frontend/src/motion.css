@@ -8,7 +8,6 @@
 #main-content .motion-heading h1,#main-content .membership-heading h2{margin:0;min-width:0}
 #main-content .motion-mark{display:block;width:clamp(44px,12vw,64px);flex:none;height:auto}
 .motion-symbol{width:var(--symbol);flex:none}
-.motion-ticket,.motion-spark{transform-box:fill-box;transform-origin:center}
 #main-content .page-title>div:first-child{min-width:0}
 #main-content .auth-card>.motion-mark{margin:0 auto 12px 0}
 #main-content .auth-card p:empty{display:none}
@@ -57,8 +56,6 @@
 @media(prefers-reduced-motion:no-preference){
  .core-experience :is(button,a,summary){transition:background-color var(--beat),box-shadow var(--beat),scale var(--touch) var(--ease)}
  .core-experience :is(button:enabled,a,summary):active{scale:.98}
- .motion-ticket{animation:ticket-in var(--art) var(--ease)}
- .motion-spark{animation:pop-mark var(--art) 120ms var(--ease) backwards}
  .motion-placeholder i{animation:breathe 1s ease-in-out infinite alternate}
  .motion-placeholder i:nth-child(2){animation-delay:120ms}
  .motion-placeholder i:last-child{animation-delay:240ms}
@@ -70,8 +67,7 @@
  #main-content .pruvs-v7151-voucher[open]{animation:none}
 }
 @keyframes reveal-section{from{opacity:.35;transform:translateY(7px)}}
-@keyframes ticket-in{from{transform:translate(-5px,4px) rotate(-17deg)}}
-@keyframes pop-mark{from{opacity:.35;transform:scale(.84)}65%{transform:scale(1.045)}}
+@keyframes pop-mark{from{opacity:.35;transform:scale(.84)}}
 @keyframes allocate{from{opacity:.4;transform:translate(10px,-9px) scale(.93)}}
 @keyframes breathe{to{opacity:.4}}
 @keyframes draw-level{from{transform:scaleX(.06)}}
@@ -99,3 +95,99 @@
 #main-content .auth-card form{clear:both}
 #main-content .pj-intro>.motion-mark{float:right}
 #main-content .pj-intro{display:flow-root}
+
+/* Core vector choreography. The resting path is also the reduced-motion state. */
+#main-content .welcome-copy h1 .motion-mark{display:inline-block;width:1.24em;vertical-align:-.19em;margin-right:.24em}
+#main-content .core-bill-page-header .motion-mark,#main-content .receipt-heading .motion-mark{width:42px}
+.pdf-assembly{display:flex;align-items:center;gap:12px}
+.seat-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;stroke:var(--tint);stroke-width:1}
+.motion-mark path,.scan-art path{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ .form-base{animation:form-in var(--view) var(--ease) both}
+ .form-layer{animation:form-in 340ms 70ms var(--ease) both;--from-x:-7px;--from-y:0px}
+ .form-line,.seat-lines path,.scan-corner{stroke-dasharray:1;animation:draw-stroke 400ms 110ms var(--ease) backwards}
+ [data-scene=home] .form-base{--from-x:9px;--from-y:-6px}
+ [data-scene=home] .form-layer{--from-x:-6px;--from-y:7px}
+ [data-scene=bills] .form-layer{--from-x:0px;--from-y:12px}
+ [data-scene=split] .form-layer{transform-origin:50% -80%;animation-name:divide-shares}
+ [data-scene=receipt] .form-layer,.pruvs-reward-card[data-state=available] .pruvs-reward-value{transform-origin:top;animation:unfold 380ms var(--ease) both}
+ [data-scene=history] .form-layer{--from-x:9px;--from-y:4px}
+ [data-scene=report] .form-base{--from-x:-10px}
+ [data-scene=report] .form-layer{--from-x:12px}
+ [data-scene=secure] .form-layer,[data-scene=profile] .form-base{animation-name:protect}
+ [data-scene=wallet] .form-layer{--from-x:0px;--from-y:10px}
+ [data-scene=signal] .form-layer{animation-name:unfold;transform-origin:top}
+ [data-scene=subscription] .form-layer{--from-x:0px;--from-y:12px}
+ [data-scene=projects] .form-layer,[data-scene=expenses] .form-layer{animation-name:divide-shares}
+ .paper-front,.paper-back{animation:form-in 240ms var(--ease) both;--from-x:10px}
+ .paper-back{--from-x:-12px}
+ .scan-corner{animation-duration:180ms;animation-delay:calc(80ms + var(--order)*40ms)}
+ .scan-line{animation:read-paper 360ms 220ms var(--ease) both}
+ .reading .scan-line{animation:reading-paper 1.25s ease-in-out infinite alternate}
+ .scan-rows{animation:reveal-data 320ms 290ms var(--ease) both}
+ #main-content .mobile-share-status svg path,#main-content .status-received svg polyline{stroke-dasharray:70;animation:confirm-path 440ms var(--ease)}
+ #main-content .message.error{animation:form-in 180ms var(--ease)}
+ #main-content .welcome-scan{animation:form-in var(--view) 60ms var(--ease) backwards}
+ #main-content .home-activity{animation-delay:110ms;animation-fill-mode:backwards}
+ .core-experience[data-paused] *,.core-experience[data-paused] *:before,.core-experience[data-paused] *:after{animation-play-state:paused!important}
+}
+@keyframes form-in{from{transform:translate(var(--from-x,0px),var(--from-y,5px));opacity:.15}}
+@keyframes draw-stroke{from{stroke-dashoffset:1}}
+@keyframes confirm-path{from{stroke-dashoffset:70}}
+@keyframes unfold{from{transform:perspective(220px) rotateX(-56deg);opacity:.2}}
+@keyframes protect{from{transform:scale(1.18);opacity:0}}
+@keyframes divide-shares{from{transform:scale(.3);opacity:.2}}
+@keyframes read-paper{0%{transform:translateY(-46px);opacity:0}20%,80%{opacity:1}100%{transform:translateY(38px);opacity:0}}
+@keyframes reading-paper{from{transform:translateY(-46px)}to{transform:translateY(38px)}}
+@keyframes reveal-data{from{clip-path:inset(0 0 100%)}to{clip-path:inset(0)}}
+
+/* Distinct functional choreography; the icons remain readable without animation. */
+@media(prefers-reduced-motion:no-preference){
+ [data-scene=invitation] .form-line{animation-delay:150ms}
+ [data-scene=contact] .form-layer{--from-x:-9px;--from-y:0px}
+ [data-scene=payment] .form-layer{--from-x:0px;--from-y:7px}
+ [data-scene=voucher] .form-layer{animation-name:draw-perforation}
+ [data-scene=notification] .form-layer{--from-x:0px;--from-y:5px}
+ [data-scene=preferences] .form-layer{--from-x:8px;--from-y:0px}
+ [data-scene=companies] .form-base{--from-x:0px;--from-y:8px}
+ [data-scene=support] .form-layer{animation-name:protect}
+ [data-scene=otp] .form-layer{--from-x:0px;--from-y:-4px}
+ [data-scene=reset] .form-base{animation-name:reset-mark;transform-origin:center}
+}
+@keyframes draw-perforation{from{opacity:0;transform:translateY(-5px)}}
+@keyframes reset-mark{from{opacity:.15;transform:rotate(-18deg)}}
+
+/* Layered, finite, functional motion. The resting object is complete. */
+.app.core-experience{--motion-bright:#477ff0;--motion-deep:#204cba;--motion-mid:#759ce9;--motion-pale:#bdd0f5;--motion-on-blue:#fff;--motion-pop:cubic-bezier(.18,.83,.28,1.14)}
+[data-appearance=dark] .app.core-experience{--motion-bright:#5483df;--motion-deep:#234ca9;--motion-mid:#5f8bdc;--motion-pale:#345182}
+#main-content .motion-heading .motion-mark{width:clamp(42px,4.7vw,58px);overflow:visible}
+.motion-object{transform-box:view-box;transform-origin:center}
+.motion-piece,.motion-back,.motion-plinth{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ .motion-object{animation:object-pop 460ms var(--motion-pop) both}
+ .motion-plinth{animation:plinth-in 280ms var(--ease) both}
+ .motion-mark[data-layered] .form-base{animation:face-rise 380ms 35ms var(--motion-pop) both}
+ .motion-mark[data-layered] .motion-back{animation:rear-rise 400ms 75ms var(--ease) both}
+ .motion-mark[data-layered] .form-line{animation:draw-stroke 260ms 210ms var(--ease) backwards}
+ .motion-piece{animation:piece-rise 360ms 110ms var(--motion-pop) both}
+ .motion-piece[data-piece=left]{--piece-x:16px;--piece-y:-14px}
+ .motion-piece[data-piece=middle]{--piece-y:-18px;animation-delay:145ms}
+ .motion-piece[data-piece=right]{--piece-x:-16px;--piece-y:-14px;animation-delay:180ms}
+ .motion-piece[data-piece=stack]{--piece-x:3px;--piece-y:13px}
+ .motion-piece[data-piece=frame]{animation:frame-open 340ms 100ms var(--ease) both}
+ .motion-piece[data-piece=beam]{animation:beam-sweep 420ms 170ms var(--ease) both}
+ .motion-piece[data-piece=fold]{animation:unfold 380ms 130ms var(--ease) both;transform-origin:top}
+ .motion-piece[data-piece=clasp]{--piece-x:8px;--piece-y:0px;animation-delay:180ms}
+ .motion-piece[data-piece=lock]{animation-delay:190ms}
+ .motion-piece:is([data-piece=bar1],[data-piece=bar2],[data-piece=bar3]){transform-origin:bottom;animation:bar-rise 320ms 100ms var(--motion-pop) both}
+ .motion-piece[data-piece=bar2]{animation-delay:145ms}
+ .motion-piece[data-piece=bar3]{animation-delay:190ms}
+}
+@keyframes object-pop{0%{opacity:0;transform:translateY(7px) scale(.8)}72%{opacity:1;transform:translateY(-1px) scale(1.035)}100%{opacity:1;transform:none}}
+@keyframes plinth-in{from{opacity:0;transform:scale(.88)}}
+@keyframes face-rise{from{opacity:.3;transform:translateY(5px) scale(.9)}}
+@keyframes rear-rise{from{opacity:0;transform:translate(-3px,7px)}}
+@keyframes piece-rise{from{opacity:.15;transform:translate(var(--piece-x,0),var(--piece-y,8px)) scale(.9)}}
+@keyframes frame-open{from{opacity:0;transform:scale(.76)}}
+@keyframes beam-sweep{0%{opacity:0;transform:translateY(-14px)}25%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes bar-rise{from{opacity:.2;transform:scaleY(.08)}}

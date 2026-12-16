@@ -132,3 +132,16 @@ it('keeps the movie format, its link and all source photos when reopening and sa
   expect(body.rendered_media_key).toBe('story.mp4');
   expect(fetchMock.mock.calls.some(([url])=>url.endsWith('/media/render'))).toBe(false);
 });
+
+it('allows immediate movie selection without dropping the gallery',()=>{
+ render(<CampaignGallery assets={[...photos,movie]} mediaControls/>);
+ fireEvent.click(screen.getByRole('button',{name:'Play story'}));
+ expect(document.querySelector('video')?.getAttribute('src')).toBe(movie.media_url);
+ fireEvent.click(screen.getByRole('button',{name:'Next media'}));
+ expect(screen.getByAltText('Photo 0')).toBeTruthy();
+});
+it('reserves enough Welcome time for every photo and the story',async()=>{
+ const {campaignDwell}=await import('./CampaignCarousel');
+ expect(campaignDwell(promotion)).toBeGreaterThan(31000);
+ expect(campaignDwell({})).toBe(8000);
+});

@@ -24,3 +24,13 @@ it('renders a dismissible payment reminder with a safe bill deep link',()=>{
  fireEvent.click(screen.getByRole('button',{name:'Close notification'}));
  expect(onClose).toHaveBeenCalledOnce();
 });
+
+it('opens a bill conversation without accepting external destinations',()=>{
+ const alert={kind:'bill_chat',title:'New message · Cafe',body:'Alex sent a message in the bill.',url:'/bill/example?view=chat'};
+ const open=vi.fn();
+ expect(isAlertDestination(alert)).toBe(true);
+ expect(isAlertDestination({...alert,url:'/bill/example?view=other'})).toBe(false);
+ render(<ChatAlert alert={alert} onOpen={open} onClose={vi.fn()}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Open bill chat'}));
+ expect(open).toHaveBeenCalledOnce();
+});

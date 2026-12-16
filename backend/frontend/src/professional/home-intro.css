@@ -120,9 +120,7 @@
 }
 @media(prefers-reduced-motion:no-preference){
  .welcome-scan{position:relative;overflow:hidden}
- .welcome-scan:after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#ffffff72 50%,transparent 65%);animation:receipt-glint .86s .24s both;pointer-events:none}
 }
-@keyframes receipt-glint{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 
 /* Home activity is a separate, in-flow surface on every viewport. On phones
    the animated welcome and campaign stay together above it. */

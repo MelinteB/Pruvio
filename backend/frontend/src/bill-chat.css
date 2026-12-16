@@ -1,0 +1,18 @@
+#main-content .combined-bill-tabs.has-chat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#main-content .combined-bill-tabs.has-chat button{min-width:0;padding:8px 6px}
+#main-content .combined-bill-tabs.has-chat .core-bill-tab-copy strong{overflow-wrap:anywhere}
+.bill-chat-panel{display:grid;gap:12px;min-width:0}
+.bill-chat-heading{display:flex;align-items:center;gap:10px;color:var(--ink)}
+.bill-chat-heading svg{color:var(--action)}
+.bill-chat-heading h2{margin:0;font-size:1.1rem}
+.bill-chat-heading small{color:var(--dim)}
+.bill-chat-log{display:flex;flex-direction:column;gap:10px;overflow-y:auto;min-height:180px;max-height:min(50vh,420px);padding:4px}
+.bill-chat-bubble{align-self:flex-start;max-width:88%;min-width:0;background:var(--soft);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 12px;color:var(--ink);overflow-wrap:anywhere}
+.bill-chat-bubble.own{align-self:flex-end;background:var(--tint);border-radius:14px 14px 4px 14px}
+.bill-chat-bubble strong{font-size:.77rem}
+.bill-chat-bubble p{margin:4px 0;white-space:pre-wrap}
+.bill-chat-bubble small{color:var(--dim);font-size:.68rem}
+.bill-chat-compose{display:flex;gap:8px;align-items:center}
+.bill-chat-compose input{flex:1;min-width:0;min-height:44px;background:var(--surface);color:var(--ink)}
+.bill-chat-compose button{display:flex;align-items:center;gap:6px;min-height:44px}
+@media(max-width:480px){#main-content .combined-bill-tabs.has-chat button{flex-direction:column;gap:4px}#main-content .combined-bill-tabs.has-chat .core-bill-tab-copy strong{font-size:.76rem}.bill-chat-compose button span{display:none}}

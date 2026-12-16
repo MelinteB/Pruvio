@@ -1,4 +1,61 @@
 const ro={
+ "Voucher purchases":"Cumpărături cu vouchere",
+ "Purchases completed using vouchers from participating Pruvs Business merchants.":"Cumpărături finalizate cu vouchere de la comercianții participanți Pruvs Business.",
+ "Voucher savings are temporarily unavailable. Your purchase records have not been deleted.":"Economiile din vouchere nu sunt disponibile temporar. Înregistrările cumpărăturilor nu au fost șterse.",
+ "Total saved":"Total economisit",
+ "Original purchase value":"Valoarea inițială a cumpărăturilor",
+ "confirmed voucher purchases":"cumpărături confirmate cu vouchere",
+ "Purchase details":"Detalii cumpărătură",
+ "Savings reflect merchant-confirmed discounts, not independent POS or bank verification.":"Economiile reflectă reducerile confirmate de comerciant, nu verificări independente POS sau bancare.",
+
+ "Wallet categories":"Categorii portofel",
+ "Joined campaigns":"Campanii la care participi",
+ "Available vouchers":"Vouchere disponibile",
+ "Redeemed vouchers":"Vouchere utilizate",
+ "Purchase history":"Istoric cumpărături",
+ "View available vouchers":"Vezi voucherele disponibile",
+ "You reached the purchase goal. Check Available vouchers.":"Ai atins obiectivul. Verifică voucherele disponibile.",
+ "Registered program location":"Locația înregistrată a programului",
+ "Actual checkout location not recorded":"Locația efectivă a plății nu este înregistrată",
+ "Discount details unavailable":"Detaliile reducerii nu sunt disponibile",
+ "Purchases submitted to loyalty campaigns. Original receipts remain in History.":"Cumpărături trimise în campanii. Bonurile originale rămân în Istoric.",
+ "Purchase history is temporarily unavailable.":"Istoricul cumpărăturilor nu este disponibil temporar.",
+ "Loyalty purchase":"Cumpărătură în campanie",
+ "No campaign purchases yet.":"Nu există încă cumpărături în campanii.",
+
+ 'Play story':'Redă povestea','Story slides':'Slide-uri poveste','Previous media':'Imagine anterioară','Next media':'Imagine următoare',
+  "Bill chat":"Chat notă de plată",
+  "Bill messages":"Mesajele notei de plată",
+  "New bill message":"Mesaj nou în nota de plată",
+  "Open bill chat":"Deschide chatul notei",
+  "Joined participants only":"Doar participanții înscriși",
+  "Message to bill participants":"Mesaj către participanți",
+  "Conversation":"Conversație",
+  "Bill workspace":"Gestionare note de plată",
+  "Manage splits, participants and payment confirmations.":"Gestionează împărțirile, participanții și confirmările de plată.",
+  "Your chronological record of scans and shared receipts. Manage live splits in Bills.":"Istoricul cronologic al bonurilor scanate și primite. Gestionează împărțirile active în Note de plată.",
+  "Manage bills":"Gestionează notele de plată",
+  "My bills":"Notele mele",
+  "Received bills":"Note primite",
+  "Open bill":"Deschide nota",
+  "People & Payment":"Participanți și plată",
+  "Bill total":"Total notă",
+  "Unassigned amount":"Sumă nealocată",
+  "No bills match these filters.":"Nicio notă de plată nu corespunde filtrelor.",
+  "Scan to create a bill":"Scanează pentru a crea o notă",
+  "Bill actions":"Acțiuni notă de plată",
+  "Bill status":"Starea notei",
+  "Bill ownership":"Proprietarul notei",
+  "Bill visibility":"Vizibilitatea notei",
+  "Personal note":"Notă personală",
+  "Remove from my list? Other participants retain their access.":"Elimini din lista ta? Ceilalți participanți își păstrează accesul.",
+  "Your payment status":"Starea plății tale",
+  "On this page":"Pe această pagină",
+  "Payment reported":"Plată declarată",
+  "Receipt confirmed":"Încasare confirmată",
+  "Payment not reported":"Plată nedeclarată",
+  "View receipt":"Vezi bonul",
+
   "We couldn't connect to Pruvs right now. Check your internet connection and try again.":"Nu ne-am putut conecta la Pruvs acum. Verifică conexiunea la internet și încearcă din nou.",
   "We couldn't complete this request right now. Try again in a moment. If it continues, contact support.":"Nu am putut finaliza această solicitare acum. Încearcă din nou peste puțin timp. Dacă problema persistă, contactează asistența.",
   "Something went wrong on our side. Please try again in a moment. If it continues, contact support.":"A apărut o problemă la noi. Încearcă din nou peste puțin timp. Dacă problema persistă, contactează asistența.",
@@ -1847,4 +1904,18 @@ Object.assign(ro,{
  'Shared':'Partajat','Removed':'Eliminate','Manage removed':'Vezi bonurile eliminate','Show archived':'Vezi arhiva',
  'Permanently delete this receipt, its OCR data and its cloud copy (if applicable)? This cannot be undone.':'Ștergi definitiv bonul, datele extrase și copia din cloud, dacă există? Acțiunea este ireversibilă.',
  'The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.':'Originalul este disponibil doar pe dispozitivul folosit la scanare. Ștergerea datelor browserului poate elimina copia locală.'
+});
+
+Object.assign(ro,{
+ 'Expand page':'Extinde pagina','Collapse all':'Restrânge tot','Clear filters':'Șterge filtrele',
+ 'PDF ready':'PDF pregătit','Received · owner confirmed':'Primire confirmată de organizator',
+ 'Payment not reported':'Plată neraportată','Payment reported':'Plată raportată',
+ 'Bill ownership':'Origine','Bill visibility':'Vizibilitate','Bill status':'Stare',
+ 'Bill workspace':'Note comune','bill':'notă','bills':'note'
+});
+Object.assign(ro,{'Confirmed':'Confirmată','Unreported':'Neraportată'});
+Object.assign(ro,{
+ 'Appearance':'Aspect','Light':'Luminos','Dark':'Întunecat','Dark mode':'Mod întunecat',
+ 'This preference is temporary because device storage is unavailable.':'Preferința este temporară deoarece stocarea pe dispozitiv nu este disponibilă.',
+ 'View offer':'Vezi oferta','Details':'Detalii','Browse':'Caută','Wallet':'Portofel','reward':'recompensă'
 });

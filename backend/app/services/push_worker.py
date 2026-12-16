@@ -88,6 +88,12 @@ def deliver(db, event):
     if not user:
         event.status = 'cancelled'; db.commit(); return
     pref = preferences(db, user.id)
+    if event.kind == 'bill_chat':
+        from app.react_app.inbox import event_destination
+        if not event_destination(db,event.user_id,event):
+            event.status = 'in_app_only'
+            db.commit()
+            return
     category = 'receipts' if event.kind.startswith('receipt') else ('reminders' if event.kind == 'reminder' else 'bills')
     if event.kind != 'test' and (not user.notifications_opt_in or not getattr(pref, category)):
         event.status = 'muted'; db.commit(); return

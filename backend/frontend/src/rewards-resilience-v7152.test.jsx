@@ -103,8 +103,7 @@ describe('Rewards partial failure handling',()=>{
       }]};
       throw Error('Unexpected request '+path);
     });
-    mount();
-    fireEvent.click(screen.getByRole('button',{name:'Saved receipts'}));
+    mount('/rewards?tab=receipts');
     expect(await screen.findByText('Pilot Cafe')).toBeTruthy();
     expect(screen.getByRole('link',{name:'View receipt'}).getAttribute('href')).toBe('/receipt/7');
     const row=within(screen.getByText('Pilot Cafe').closest('.rewards-wallet-row'));

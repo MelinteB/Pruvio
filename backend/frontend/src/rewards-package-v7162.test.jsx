@@ -30,7 +30,7 @@ const offer={
   store:{name:'Bistro Central',address:'Bucharest'},
   program:{id,title:'Three visits',status:'published',stamps_required:3,reward_minor:2000,currency:'RON'},
 };
-function setup({claimsFail=false,rewards=[],pendingCount=1}={}){
+function setup({claimsFail=false,rewards=[],pendingCount=1,voucherPurchases={rows:[],totals:[],count:0,next_offset:null}}={}){
   request.mockImplementation(async path=>{
     if(path==='/loyalty/status')return {
       enabled:true,receipt_claims_enabled:true,receipt_v06_enabled:true,
@@ -45,6 +45,7 @@ function setup({claimsFail=false,rewards=[],pendingCount=1}={}){
     if(path==='/loyalty/offers')return [offer];
     if(path==='/loyalty/promotions')return [];
     if(path==='/loyalty/redemptions')return [];
+    if(path==='/loyalty/voucher-purchases?offset=0')return voucherPurchases;
     if(path==='/loyalty/receipts')return {receipts:[
       {case_id:14,merchant_name:'Bistro Central',receipt_total:34.50,currency:'RON',receipt_ref:receiptA},
       {case_id:15,merchant_name:'Bistro Central',receipt_total:41.00,currency:'RON',receipt_ref:receiptB},
@@ -94,6 +95,7 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(screen.getByText('Under review')).toBeTruthy();
     expect(screen.queryByRole('button',{name:'Show checkout QR'})).toBeNull();
     approved=true;await act(async()=>vi.advanceTimersByTime(15000));
+    fireEvent.click(screen.getByRole('button',{name:/Available vouchers/}));
     expect(screen.getByRole('button',{name:'Show checkout QR'})).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
     send.mockResolvedValue({reward_id:'earned-voucher',code:'VOUCHER123',expires_at:new Date(Date.now()+600000).toISOString()});
@@ -105,6 +107,7 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
   it('lets the customer renew an expired voucher instead of reopening its stale code',async()=>{
     setup({rewards:[{id:'expired-voucher',program_id:id,status:'reserved',code:'STALECODE12',
       reserved_until:new Date(Date.now()-1000).toISOString()}]});mount();
+    fireEvent.click(await screen.findByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByText('Voucher expired')).toBeTruthy();
     expect(screen.getByText(/This voucher expired/)).toBeTruthy();
     expect(screen.queryByText('STALECODE12')).toBeNull();
@@ -139,12 +142,28 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
   });
   it('keeps rewards categories in separate views and explains an earned reward',async()=>{
     setup({rewards:[{id:'reward-01',program_id:id,status:'available'}]});mount();
+    expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
+    expect(screen.queryByText('Ready to use')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByText('Ready to use')).toBeTruthy();
     expect(screen.getByText('20.00 RON discount')).toBeTruthy();
     expect(screen.getByText('Show the checkout QR to the merchant before you pay.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:'Saved receipts'}));
-    expect(await screen.findByRole('heading',{name:'Saved receipts'})).toBeTruthy();
-    expect(screen.getAllByRole('link',{name:'View receipt'})).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button',{name:/Purchase history/}));
+    expect(await screen.findByRole('heading',{name:'Purchase history'})).toBeTruthy();
+    expect(screen.getAllByRole('link',{name:'View receipt'})).toHaveLength(1);
+    expect(screen.queryByRole('button',{name:'Saved receipts'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Voucher purchases/}));
+    expect(await screen.findByText('No redeemed discounts yet.')).toBeTruthy();
     expect(screen.queryByText('Loyalty progress')).toBeNull();
   });
+});
+
+it('shows actual lifetime voucher savings by currency, not the current voucher value or visible rows only',async()=>{
+ setup({rewards:[{id:'unused',program_id:id,status:'available'}],voucherPurchases:{count:120,next_offset:50,totals:[{currency:'RON',count:119,discount_minor:15500,sale_amount_minor:80000},{currency:'EUR',count:1,discount_minor:500,sale_amount_minor:2000}],rows:[{id:'used',program_store_name:'Bistro Central',created_at:'2026-12-15T10:00:00Z',currency:'RON',discount_minor:2000,sale_amount_minor:10000,sale_reference:'sale-1'}]}});
+ mount();fireEvent.click(await screen.findByRole('button',{name:/Voucher purchases/}));
+ expect(await screen.findByText('155.00 RON')).toBeTruthy();
+ expect(screen.getByText('5.00 EUR')).toBeTruthy();
+ expect(screen.getByText('−20.00 RON')).toBeTruthy();
+ expect(screen.queryByText('Ready to use')).toBeNull();
+ expect(screen.getByText('120 confirmed voucher purchases')).toBeTruthy();
 });

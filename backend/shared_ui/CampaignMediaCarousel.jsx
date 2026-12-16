@@ -19,7 +19,7 @@ function uniqueMedia(assets){
   });
 }
 
-export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onMediaReady,translate=t=>t}){
+export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onMediaReady,translate=t=>t,initialMediaUrl,mediaControls=false}){
   const items=uniqueMedia(assets).slice(0,6);
   const signature=items.map(a=>a.media_url+'|'+a.media_type).join('\n');
   const [index,setIndex]=useState(0),[readyUrl,setReadyUrl]=useState('');
@@ -35,7 +35,7 @@ export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onM
   const isVideo=current?.media_type?.startsWith('video/');
   const advance=()=>setIndex(i=>(i+1)%Math.max(1,items.length));
 
-  useEffect(()=>{setIndex(0);setReadyUrl('');setBlocked(false)},[signature]);
+  useEffect(()=>{setIndex(Math.max(0,items.findIndex(a=>a.media_url===initialMediaUrl)));setReadyUrl('');setBlocked(false)},[signature,initialMediaUrl]);
   useEffect(()=>setBlocked(false),[current?.media_url]);
   useEffect(()=>{
     const preference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -99,6 +99,12 @@ export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onM
       onEnded={()=>{if(!paused&&items.length>1)advance()}}/>:
       <img key={current.media_url} className="pruvs-campaign-creative-media" src={current.media_url}
         alt={current.media_alt||alt} onLoad={loaded} onError={failed}/>}
+    {mediaControls&&items.length>1&&<div className="pruvs-media-stepper" role="group" aria-label={translate('Story slides')}>
+      <button type="button" aria-label={translate('Previous media')} onClick={()=>setIndex(i=>(i+items.length-1)%items.length)}>‹</button>
+      <span>{index+1}/{items.length}</span>
+      <button type="button" aria-label={translate('Next media')} onClick={advance}>›</button>
+      {items.some(a=>a.media_type.startsWith('video/'))&&<button type="button" aria-label={translate('Play story')} onClick={()=>{setIndex(items.findIndex(a=>a.media_type.startsWith('video/')));setIntent(true)}}>▷</button>}
+    </div>}
     {(items.length>1||isVideo)&&<button type="button" className="pruvs-campaign-playback"
       aria-label={translate(playing?'Pause carousel':'Play carousel')}
       onClick={()=>setIntent(!playing)}>

@@ -20,10 +20,11 @@ def migrate(connection, expected_database):
         connection.execute("SET LOCAL search_path TO public, pg_catalog")
         connection.execute("SET LOCAL lock_timeout TO '5s'")
         connection.execute("SET LOCAL statement_timeout TO '30s'")
-        for filename in (*FILES, "c1_expense_logo_7190.sql"):
+        for filename in (*FILES, "c1_expense_logo_7190.sql", "c1_bill_chat_7201.sql"):
             connection.execute((MIGRATIONS / filename).read_text(encoding="utf-8"))
         connection.execute("SELECT id, user_id, provider, subject, display_name, connected_at, last_used_at FROM pruvs_social_accounts LIMIT 0")
         connection.execute("SELECT user_id, attempt_key, request_json, mode, session_id, created_at FROM pruvs_checkout_attempts LIMIT 0")
+        connection.execute("SELECT id,session_id,user_id,body,created_at FROM public.bill_chat_messages_v7201 LIMIT 0")
 
 
 if __name__ == "__main__":

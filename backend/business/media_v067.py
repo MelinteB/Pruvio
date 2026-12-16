@@ -162,6 +162,34 @@ async def upload_campaign_picture(file:UploadFile=File(...),staff:Staff=Depends(
     client,cfg=storage()
     return put(client,cfg,key,buffer.getvalue(),'image/jpeg')
 
+@router.post('/v1/merchant/promotions/logo/upload')
+async def upload_campaign_logo(file:UploadFile=File(...),staff:Staff=Depends(merchant_actor),
+                               db:Session=Depends(get_db)):
+    require_manager(staff)
+    from .media_assets_v0725 import media_registry_ready, register_media
+    if not media_registry_ready(db):
+        raise HTTPException(503,'Campaign media registry is not ready.')
+    if file.content_type not in ('image/jpeg','image/png','image/webp'):
+        raise HTTPException(415,'Upload a JPEG, PNG or WebP logo')
+    raw=await file.read(2_000_001)
+    if not raw or len(raw)>2_000_000:
+        raise HTTPException(413,'Logo must be under 2 MB')
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format not in ('JPEG','PNG','WEBP'):
+                raise ValueError('Invalid logo')
+            picture=ImageOps.exif_transpose(image).convert('RGBA')
+            picture.thumbnail((384,384),Image.Resampling.LANCZOS)
+            buffer=io.BytesIO()
+            picture.save(buffer,format='PNG',optimize=True)
+    except (ValueError,OSError,Image.DecompressionBombError):
+        raise HTTPException(422,'This logo cannot be processed') from None
+    key=f'campaigns/{staff.merchant_id}/logos/{uuid4().hex}.png'
+    register_media(db,staff.merchant_id,key,'logo')
+    client,cfg=storage()
+    return put(client,cfg,key,buffer.getvalue(),'image/png')
+
+
 class RenderArtworkIn(BaseModel):
     media_key:str=Field(min_length=20,max_length=300)
     format:str=Field(pattern='^(png|gif|mp4)$')
@@ -387,7 +415,11 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
     photos=[]
     for key in payload.gallery_keys:
         raw=read_merchant_campaign_source(staff,key)
-        try:photos.append(Image.open(io.BytesIO(raw)).convert('RGB'))
+        try:
+            with Image.open(io.BytesIO(raw)) as original:
+                photo=original.convert('RGB')
+                photo.thumbnail((1280,1280),Image.Resampling.LANCZOS)
+                photos.append(photo)
         except (ValueError,OSError,Image.DecompressionBombError):
             raise HTTPException(422,'A selected campaign photo is invalid') from None
     # The final edited campaign text is authoritative for visible story captions.
@@ -433,7 +465,7 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
             for i,im in enumerate(sequence):im.save(Path(temp)/f'frame_{i:03d}.jpg',format='JPEG',quality=82)
             out=Path(temp)/'story.mp4'
             command=[encoder,'-nostdin','-hide_banner','-loglevel','error','-y','-framerate','15',
-                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-preset','veryfast',
+                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-threads','2','-preset','veryfast',
                 '-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',str(out)]
             try:subprocess.run(command,check=True,timeout=45,capture_output=True)
             except (OSError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
