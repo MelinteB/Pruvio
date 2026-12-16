@@ -27,6 +27,14 @@ for(const config of ['capacitor.config.json','capacitor.ios.config.json']){
 fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-sign-in.mjs'));
 fs.copyFileSync(path.join(here,'native/mobile-navigation.mjs'),path.join(root,'src/mobile-navigation.mjs'));
 
+fs.copyFileSync(path.join(here,'native/foreground-location.mjs'),path.join(root,'src/foreground-location.mjs'));
+for(const name of ['PromotionsPreview.jsx','Rewards.jsx']){
+  const p=path.join(root,'src',name);
+  const s=fs.readFileSync(p,'utf8');
+  if(!s.includes('navigator.geolocation'))throw Error('Review location overlay: '+name);
+  fs.writeFileSync(p,"import {registerPlugin as registerGeoPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';\nimport {makeLocation} from './foreground-location.mjs';\nconst mobileLocation=makeLocation(registerGeoPlugin('Geolocation'));\n"+s.replaceAll('navigator.geolocation','mobileLocation'));
+}
+overlay('Rewards.jsx','Map preview requires a Google Maps Embed API key','Map preview unavailable');
 const adapter=path.join(root,'src/android-native-preview.js');
 fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
 fs.copyFileSync(path.join(here,'native/android-native-preview.js'),adapter);
@@ -83,7 +91,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.5'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.6'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

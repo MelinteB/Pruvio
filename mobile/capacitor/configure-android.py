@@ -9,8 +9,8 @@ assert java.is_file(), java
 shutil.copyfile(root/'native/MainActivity.java',java)
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 6',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.5"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 7',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.6"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 gradle.write_text(s)
@@ -36,6 +36,9 @@ a.set('{'+ns+'}allowBackup','false')
 if not any(x.get('{'+ns+'}name')=='android.permission.CAMERA' for x in r.findall('uses-permission')):
     ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.CAMERA'})
 ET.SubElement(r,'uses-feature',{'{'+ns+'}name':'android.hardware.camera','{'+ns+'}required':'false'})
+for permission in ('android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_FINE_LOCATION'):
+    if not any(x.get('{'+ns+'}name')==permission for x in r.findall('uses-permission')):
+        ET.SubElement(r,'uses-permission',{'{'+ns+'}name':permission})
 activity=next(x for x in a.findall('activity') if x.get('{'+ns+'}name','').endswith('MainActivity'))
 callback=ET.SubElement(activity,'intent-filter')
 for element,value in [('action','android.intent.action.VIEW'),('category','android.intent.category.DEFAULT'),('category','android.intent.category.BROWSABLE')]:
