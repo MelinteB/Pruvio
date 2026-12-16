@@ -253,6 +253,8 @@ function App() {
     try { localStorage.setItem('pruvs-language', next); } catch {}
   }
   if(loading)return <div className="app core-experience boot"><Spinner/></div>;
+  // Authorization is a dedicated return screen, never the full web dashboard.
+  if(location.pathname==='/mobile-return'&&user)return <Context.Provider value={{user,loading,config,accept,refresh,language,chooseLanguage,logout}}><div className="app core-experience"><main className="content"><MobileReturn/></main></div></Context.Provider>;
   const nav = [['/', t("Home"), Home], ['/upload', t("Scan"), ScanLine], ['/bills', t("Bills"), Users], ...(CORE_PROJECTS_ENABLED ? [['/projects',t('Projects'),FolderKanban]] : []), ['/history', t("History"), ReceiptText], ['/expenses', t("Expenses"), BriefcaseBusiness], ...(PRUVS_REWARDS_UI_ENABLED ? [['/rewards', t("Wallet & Rewards"), Wallet]] : []), ['/inbox', t("Inbox"), Bell], ['/account', t("Account"), UserRound], ...(user?.is_admin ? [['/admin', t("Admin"), ShieldCheck]] : [])];
   return <Context.Provider value={{
     user,
