@@ -1,4 +1,13 @@
 const ro={
+ "Voucher purchases":"Cumpărături cu vouchere",
+ "Purchases completed using vouchers from participating Pruvs Business merchants.":"Cumpărături finalizate cu vouchere de la comercianții participanți Pruvs Business.",
+ "Voucher savings are temporarily unavailable. Your purchase records have not been deleted.":"Economiile din vouchere nu sunt disponibile temporar. Înregistrările cumpărăturilor nu au fost șterse.",
+ "Total saved":"Total economisit",
+ "Original purchase value":"Valoarea inițială a cumpărăturilor",
+ "confirmed voucher purchases":"cumpărături confirmate cu vouchere",
+ "Purchase details":"Detalii cumpărătură",
+ "Savings reflect merchant-confirmed discounts, not independent POS or bank verification.":"Economiile reflectă reducerile confirmate de comerciant, nu verificări independente POS sau bancare.",
+
  "Wallet categories":"Categorii portofel",
  "Joined campaigns":"Campanii la care participi",
  "Available vouchers":"Vouchere disponibile",

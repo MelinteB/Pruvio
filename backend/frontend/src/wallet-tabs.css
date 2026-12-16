@@ -5,3 +5,14 @@
 .wallet-category-tabs button:focus-visible{outline:2px solid var(--action);outline-offset:2px}
 @media(max-width:760px){.wallet-category-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-category-tabs button{justify-content:flex-start}}
 @media(max-width:360px){.wallet-category-tabs button{font-size:.76rem;gap:4px}}
+
+.wallet-savings-summary{display:grid;gap:6px;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--soft);color:var(--ink);margin:12px 0}
+.wallet-savings-summary>span{font-size:.85rem;font-weight:600}.wallet-savings-summary strong{font-size:clamp(1.7rem,5vw,2.4rem);font-variant-numeric:tabular-nums;letter-spacing:-.04em;color:var(--action)}
+.wallet-savings-currency{display:grid;gap:3px}.wallet-savings-summary small,.wallet-voucher-purchase small{color:var(--dim);font-size:.8rem}
+.wallet-voucher-purchase{border-bottom:1px solid var(--line);padding:11px 0;color:var(--ink)}
+.wallet-voucher-purchase-head{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:9px;align-items:center}
+.wallet-voucher-purchase-head>div{display:grid;gap:3px;overflow-wrap:anywhere}
+.wallet-voucher-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--soft);color:var(--action)}
+.wallet-purchase-saving{color:var(--action);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wallet-voucher-purchase details{margin:5px 0 0 43px;font-size:.81rem}.wallet-voucher-purchase details small{display:block;margin:4px 0;overflow-wrap:anywhere}
+.wallet-voucher-pages{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}

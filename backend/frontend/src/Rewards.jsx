@@ -56,6 +56,20 @@ function AccountRewards(){
     return window.location.hash.startsWith('#loyalty=')?'wallet':'offers';
   });
   const [walletTab,setWalletTab]=useState('joined');
+  const [voucherPurchases,setVoucherPurchases]=useState(null);
+  const [voucherPurchasesState,setVoucherPurchasesState]=useState('loading');
+  const [voucherPage,setVoucherPage]=useState(0);
+  const [voucherReload,setVoucherReload]=useState(0);
+  useEffect(()=>{
+    if(tab!=='wallet'||walletTab!=='redeemed')return;
+    let active=true;
+    setVoucherPurchasesState('loading');
+    request('/loyalty/voucher-purchases?offset='+voucherPage).then(data=>{
+      if(!Array.isArray(data?.rows)||!Array.isArray(data?.totals)||!Number.isSafeInteger(data.count)||data.count<0)throw Error('Invalid purchase response');
+      if(active){setVoucherPurchases(data);setVoucherPurchasesState('ready');}
+    }).catch(()=>{if(active)setVoucherPurchasesState('unavailable')});
+    return()=>{active=false};
+  },[tab,walletTab,voucherPage,voucherReload]);
   const [busy,setBusy]=useState('');
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -354,9 +368,9 @@ function AccountRewards(){
         {[
           ['joined',Gift,'Joined campaigns',(wallet.memberships||[]).length],
           ['available',TicketCheck,'Available vouchers',availableVouchers.length],
-          ['redeemed',CircleCheck,'Redeemed vouchers',redemptionsState==='ready'?redemptions.length+redeemedRewards.length:null],
+          ['redeemed',CircleCheck,'Voucher purchases',voucherPurchasesState==='ready'?voucherPurchases.count:null],
           ['purchases',ReceiptText,'Purchase history',claimsState==='ready'?claims.length:null]
-        ].map(([id,Icon,label,count])=><button type="button" key={id} aria-current={walletTab===id?'page':undefined} onClick={()=>setWalletTab(id)}><Icon size={18}/><span>{t(label)}</span>{count!=null&&<small>{count}</small>}</button>)}
+        ].map(([id,Icon,label,count])=><button type="button" key={id} aria-current={walletTab===id?'page':undefined} onClick={()=>{if(id==='redeemed'&&walletTab!==id)setVoucherPage(0);setWalletTab(id)}}><Icon size={18}/><span>{t(label)}</span>{count!=null&&<small>{count}</small>}</button>)}
       </nav>
       {walletTab==='available'&&<Panel title={t("Available vouchers")}>
         {availableVouchers.length?<div className="pruvs-rewards-cards">{availableVouchers.map(r=>{
@@ -464,21 +478,42 @@ function AccountRewards(){
           </div>;
         }):<p>{t("No programs joined yet. Start in Discover.")}</p>}
       </Panel>}
-      {walletTab==='redeemed'&&<Panel title={t('Redeemed vouchers')}>
-        <p className="muted">{t('Sale totals are reported by the merchant and are not independently verified by a POS or bank system.')}</p>
-        {redemptionsState==='unavailable'?<p role="status">{t("Discount history is temporarily unavailable while the Business reconciliation service is being updated.")}</p>:
-         redemptions.length?redemptions.map(item=><div className="rewards-wallet-row" key={item.id}>
-         <div><strong>{item.merchant_name||byProgram.get(item.program_id)?.merchant_name||t('MERCHANT REWARD')} · {new Date(item.created_at).toLocaleDateString()}</strong>
-          {item.program_title&&<small>{item.program_title}</small>}
-          {(item.program_store_name||byProgram.get(item.program_id)?.store?.name)&&<small>{t('Registered program location')}: {item.program_store_name||byProgram.get(item.program_id)?.store?.name}{item.program_store_address?' · '+item.program_store_address:''}</small>}
-          <small>{t('Actual checkout location not recorded')}</small>
-          <small>{t('Sale before discount')}: {money((item.sale_amount_minor||0)/100,item.currency)}</small>
-          <small>{t('Voucher discount')}: −{money((item.discount_minor||0)/100,item.currency)}</small>
-          <small>{t('Customer paid')}: {money(Math.max(0,(item.sale_amount_minor||0)-(item.discount_minor||0))/100,item.currency)}</small>
-          <small>{t('Merchant sale')}: {item.sale_reference} · {t('Linked receipt')}: {item.source_receipt_ref?.slice(0,12)||t('Not linked')}</small>
-          <small>{t('Evidence')}: {item.verification_source==='merchant_attested'?t('Merchant confirmed'):t('Pending reconciliation')}</small></div>
-        </div>):!redeemedRewards.length&&<p>{t('No redeemed discounts yet.')}</p>}
-        {redeemedRewards.map(r=><div className="rewards-wallet-row" key={r.id}><div><strong>{byProgram.get(r.program_id)?.program?.title||t('Your loyalty reward')}</strong><small>{t('Redeemed')} · {t('Discount details unavailable')}</small></div></div>)}
+      {walletTab==='redeemed'&&<Panel title={t('Voucher purchases')}>
+        <p className="muted">{t('Purchases completed using vouchers from participating Pruvs Business merchants.')}</p>
+        {voucherPurchasesState==='loading'?<p role="status">{t('Loading…')}</p>:
+         voucherPurchasesState==='unavailable'?<><p role="status">{t('Voucher savings are temporarily unavailable. Your purchase records have not been deleted.')}</p><button type="button" className="secondary" onClick={()=>setVoucherReload(n=>n+1)}>{t('Retry')}</button></>:
+         <>
+         <div className="wallet-savings-summary">
+           <span>{t('Total saved')}</span>
+           {voucherPurchases.totals.length?voucherPurchases.totals.map(total=><div className="wallet-savings-currency" key={total.currency}>
+             <strong>{money(total.discount_minor/100,total.currency)}</strong>
+             <small>{t('Original purchase value')}: {money(total.sale_amount_minor/100,total.currency)} · {t('Customer paid')}: {money((total.sale_amount_minor-total.discount_minor)/100,total.currency)}</small>
+           </div>):<strong>{money(0,'RON')}</strong>}
+           <small>{voucherPurchases.count} {t('confirmed voucher purchases')}</small>
+         </div>
+         {voucherPurchases.rows.length?voucherPurchases.rows.map(item=><div className="wallet-voucher-purchase" key={item.id}>
+           <div className="wallet-voucher-purchase-head">
+             <span className="wallet-voucher-icon"><CircleCheck size={19}/></span>
+             <div><strong>{item.program_store_name||item.merchant_name||byProgram.get(item.program_id)?.merchant_name||t('MERCHANT REWARD')}</strong>
+             <small>{new Date(item.created_at).toLocaleDateString(document.documentElement.lang||undefined)}{item.program_title?' · '+item.program_title:''}</small></div>
+             <strong className="wallet-purchase-saving">−{money(item.discount_minor/100,item.currency)}</strong>
+           </div>
+           <details><summary>{t('Purchase details')}</summary>
+             <small>{t('Sale before discount')}: {money(item.sale_amount_minor/100,item.currency)}</small>
+             <small>{t('Customer paid')}: {money((item.sale_amount_minor-item.discount_minor)/100,item.currency)}</small>
+             {item.program_store_name&&<small>{t('Registered program location')}: {item.program_store_name}{item.program_store_address?' · '+item.program_store_address:''}</small>}
+             <small>{t('Actual checkout location not recorded')}</small>
+             <small>{t('Merchant sale')}: {item.sale_reference}</small>
+             <small>{t('Merchant confirmed')}</small>
+           </details>
+         </div>):<p>{t('No redeemed discounts yet.')}</p>}
+         {(voucherPage>0||voucherPurchases.next_offset!=null)&&<div className="wallet-voucher-pages">
+           <button type="button" className="secondary" disabled={voucherPage===0} onClick={()=>setVoucherPage(n=>Math.max(0,n-50))}>{t('Previous')}</button>
+           <small>{voucherPage+1}–{voucherPage+voucherPurchases.rows.length} / {voucherPurchases.count}</small>
+           <button type="button" className="secondary" disabled={voucherPurchases.next_offset==null} onClick={()=>setVoucherPage(voucherPurchases.next_offset)}>{t('Next')}</button>
+         </div>}
+         <small className="muted">{t('Savings reflect merchant-confirmed discounts, not independent POS or bank verification.')}</small>
+         </>}
        </Panel>}
        {walletTab==='purchases'&&<Panel title={t('Purchase history')}>
          <p className="muted">{t('Purchases submitted to loyalty campaigns. Original receipts remain in History.')}</p>
