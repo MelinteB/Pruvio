@@ -24,8 +24,14 @@ fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-
 
 const ios=process.env.PRUVS_MOBILE_PLATFORM==='ios';
 const adapter=path.join(root,'src/android-native-preview.js');
+if(ios){
 fs.copyFileSync(path.join(here,ios?'native/ios-native-preview.js':'native/android-native-preview.js'),adapter);
 fs.writeFileSync(entry,"import './android-native-preview.js';\n"+fs.readFileSync(entry,'utf8'));
+}else{
+fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
+fs.copyFileSync(path.join(here,'native/android-native-preview.js'),adapter);
+fs.writeFileSync(entry,fs.readFileSync(entry,'utf8').replace("import './panorama.css';","import './panorama.css';\nimport './mobile-viewport.css';")+"\nimport './android-native-preview.js';\n");
+}
 // Prevent browser-only service workers and unsupported authentication/paid checkout.
 overlay('main.jsx',"if ('serviceWorker' in navigator) navigator.serviceWorker.register", "if (false && 'serviceWorker' in navigator) navigator.serviceWorker.register");
 overlay('main.jsx',"if ('serviceWorker' in navigator) {", "if (false && 'serviceWorker' in navigator) {");

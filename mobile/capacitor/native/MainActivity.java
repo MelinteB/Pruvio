@@ -1,6 +1,12 @@
 package io.pruvs.core;
 
 import android.os.Bundle;
+import android.graphics.Color;
+import android.view.View;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowCompat;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.WebView;
@@ -20,6 +26,21 @@ public class MainActivity extends BridgeActivity {
         Bridge bridge = getBridge();
         if (bridge == null) return;
         WebView view = bridge.getWebView();
+        // Own native insets instead of relying on WebView CSS env() availability.
+        // Keep the entire Core viewport between the real system bars/cutout.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        View content = findViewById(android.R.id.content);
+        content.setBackgroundColor(Color.rgb(9,18,37));
+        WindowCompat.getInsetsController(getWindow(), content).setAppearanceLightStatusBars(false);
+        WindowCompat.getInsetsController(getWindow(), content).setAppearanceLightNavigationBars(false);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (target, insets) -> {
+            Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            target.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return new WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                .build();
+        });
+        ViewCompat.requestApplyInsets(content);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.getSettings().setAllowFileAccess(false);
@@ -49,7 +70,12 @@ public class MainActivity extends BridgeActivity {
         CoreClient(Bridge bridge) { super(bridge); }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            if (!core(url)) return super.shouldInterceptRequest(view, request);
+            if (!core(url)) {
+                // Remote campaign images and videos are ordinary HTTPS resources,
+                // not files in the locally bundled SPA. Never intercept their range requests.
+                return "https".equals(url.getScheme()) && !request.isForMainFrame() ? null :
+                    super.shouldInterceptRequest(view, request);
+            }
             String p = url.getPath();
             if (p == null) return blocked();
             if (network(p)) {

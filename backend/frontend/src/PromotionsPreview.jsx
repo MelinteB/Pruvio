@@ -139,6 +139,12 @@ export function Feature({campaign:p,onRead,onReady}){
   useEffect(()=>{
     if(ready||failed||!media.length)notify.current?.();
   },[ready,failed,media.length]);
+  useEffect(()=>{
+    // A stalled remote video/image can otherwise leave an empty artwork canvas forever.
+    if(ready||failed||!media.length)return;
+    const timeout=window.setTimeout(()=>setFailed(true),12000);
+    return()=>window.clearTimeout(timeout);
+  },[signature,ready,failed,media.length]);
   function mediaFailed(event){
     failedUrls.current.add(event.target?.currentSrc||event.target?.src||media[0]?.media_url);
     if(media.length===1||failedUrls.current.size>=media.length)setFailed(true);
@@ -151,7 +157,7 @@ export function Feature({campaign:p,onRead,onReady}){
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t} onMediaReady={()=>setReady(true)}
       onMediaError={mediaFailed} mediaControls/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
-      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.store_name||p.merchant_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.store_name||p.merchant_name}</strong>{p.store_name&&p.merchant_name&&normalize(p.store_name)!==normalize(p.merchant_name)&&<> · <span>{p.merchant_name}</span></>}</span></div>
+      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.store_name||p.merchant_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.store_name||p.merchant_name}</strong>{p.store_name&&p.merchant_name&&normalize(p.store_name)!==normalize(p.merchant_name)&&<small>{p.merchant_name}</small>}</span></div>
       <h3>{p.headline}</h3></div>
       <p className="feature-terms">
         <span>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
