@@ -31,7 +31,8 @@ from .campaign_availability import campaign_availability, campaign_accepts_new_a
 from .schemas import LoginIn, StoreIn, StoreUpdate, ProgramIn, CampaignGoal, CampaignIn, ReceiptProofIn, ConfirmIn, DemoReceiptIn
 
 settings=get_settings()
-app=FastAPI(title='Pruvs Business API',version='0.6.50',docs_url='/docs' if settings.app_env!='production' else None)
+BUSINESS_RELEASE='0.6.51'
+app=FastAPI(title='Pruvs Business API',version=BUSINESS_RELEASE,docs_url='/docs' if settings.app_env!='production' else None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=False,
                    allow_methods=['GET','POST','PUT','PATCH','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(merchant_enrollment_router)
@@ -94,7 +95,7 @@ def aware(dt):
 
 @app.get('/health')
 def health():
-    return {'service':'Pruvs Business','version':'0.6.47','status':'ok'}
+    return {'service':'Pruvs Business','version':BUSINESS_RELEASE,'status':'ok'}
 
 @app.get('/ready', include_in_schema=False)
 def readiness():
@@ -103,10 +104,10 @@ def readiness():
     try:
         checks=check_schema(engine())
         if not all(checks.values()):
-            return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.47'})
-        return {'status':'ready','version':'0.6.47'}
+            return JSONResponse(status_code=503,content={'status':'unavailable','version':BUSINESS_RELEASE})
+        return {'status':'ready','version':BUSINESS_RELEASE}
     except Exception:
-        return JSONResponse(status_code=503,content={'status':'unavailable','version':'0.6.47'})
+        return JSONResponse(status_code=503,content={'status':'unavailable','version':BUSINESS_RELEASE})
 
 @app.get('/v1/merchant/login-options', include_in_schema=False)
 def merchant_login_options(response: Response):

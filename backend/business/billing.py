@@ -61,6 +61,7 @@ def flag(key):
 
 def sandbox():
     return (flag('PRUVS_PLATFORM_COMBINED_STAGING')
+            and not flag('PRUVS_PLATFORM_COMBINED_PRODUCTION')
             and os.getenv('PRUVS_STRIPE_MODE', 'test').strip().lower() == 'test')
 
 def configured():

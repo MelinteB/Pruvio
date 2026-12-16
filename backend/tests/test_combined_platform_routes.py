@@ -810,3 +810,16 @@ def test_merchant_onboarding_node_regressions():
     if not node:
         pytest.skip('Node is not available in this local backend environment')
     subprocess.run([node,'--test','tests/merchantOnboarding.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=30)
+
+# Release-readiness tests: synthetic accounts, in-memory databases and mocked transports only.
+from test_release_readiness_v7212 import (test_full_merchant_enrollment_recovery_and_session_revocation, test_one_core_subscription_change_route_and_explicit_modes, test_business_billing_rejects_conflicting_environment_flags, test_business_release_health_matches_api_version)  # noqa: E402,F401
+from test_merchant_review_approval import (review_db,test_approval_activates_only_verified_pending_owner_and_audits,test_rejection_requires_reason_and_keeps_owner_inactive,test_pending_owner_cannot_approve_their_own_merchant,test_unverified_signup_cannot_be_approved,test_merchant_owner_cannot_call_platform_review)  # noqa: E402,F401
+from test_stripe_configuration import (test_config,test_restricted_sandbox_key_accepted,test_non_test_key_rejected,test_staging_rejects_live_mode,test_missing_webhook_secret_rejected,test_disabled_stripe_rejected,test_production_read_only_probe_requires_live_credentials)  # noqa: E402,F401
+from test_business_account_security_v0623 import (test_password_bound_reset_is_not_reusable,test_reset_link_requires_https_origin,test_cross_merchant_updates_denied,test_cannot_disable_sole_merchant_owner)  # noqa: E402,F401
+
+def test_business_checkout_and_scanner_node_regressions():
+    import shutil,subprocess
+    import pytest
+    node=shutil.which('node')
+    if not node:pytest.skip('Node unavailable')
+    subprocess.run([node,'--test','tests/checkoutRecovery.test.js','tests/campaignQR.test.js','tests/saleAmount.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=60)

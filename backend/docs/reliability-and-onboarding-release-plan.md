@@ -27,3 +27,10 @@ Staging only for this batch. Critical release gates before production. Existing 
 - Expense selection filter, clear selection, rate preview request versioning and converted estimate (not a pinned report quote). 
 - Project refresh request sequencing, foreground/reconnect refresh and no editing resets during background polling; notification destination labels and inbox fallback. Remaining multi-user write conflict/version checks require backend work. 
 - No new DDL. Keep production unchanged; manual registration, reset and Stripe sandbox journeys remain required before release.
+
+## 7.2.12 / 0.6.51 — release readiness
+- Remove duplicate Core subscription change handler, preserving existing explicit production/staging checks and live-mode validation. Do not enable live Business billing: it is deliberately sandbox-only and conflicting environment flags now fail closed.
+- Single Business API release constant for health/readiness and API schema; synchronize sidebar version.
+- Expand the existing Render test gate: isolated full signup, duplicate address, incorrect OTP, approval, pending-owner recovery, token replay, post-reset session revocation, merchant review permissions, Stripe mode checks, checkout recovery and QR decoding. Test mail transport mocked; no real emails or provider charges. 
+- Browser/hosted checkout and email delivery are separate manual staging gates. No production approval until sandbox checkout, upgrade, deferred downgrade, payment failure, webhook replay, invoice and entitlement reconciliation are documented for both apps; no live Business billing activation or fiscal issuance authorized.
+- For project concurrency, completed claim history and full campaign feed pagination, retain roadmap items rather than claim completion. Infrastructure PR remains separate.
