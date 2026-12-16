@@ -42,7 +42,13 @@ fs.writeFileSync(entry,fs.readFileSync(entry,'utf8').replace("import './panorama
 // Prevent browser-only service workers and unsupported authentication/paid checkout.
 overlay('main.jsx',"if ('serviceWorker' in navigator) navigator.serviceWorker.register", "if (false && 'serviceWorker' in navigator) navigator.serviceWorker.register");
 overlay('main.jsx',"if ('serviceWorker' in navigator) {", "if (false && 'serviceWorker' in navigator) {");
-overlay('Notifications.jsx',"supported = window.isSecureContext", "supported = false && window.isSecureContext");
+fs.copyFileSync(path.join(here,'native/NativeNotifications.jsx'),path.join(root,'src/NativeNotifications.jsx'));
+fs.copyFileSync(path.join(here,'native/notification-route.mjs'),path.join(root,'src/notification-route.mjs'));
+overlay('Notifications.jsx','export default function Notifications({ embedded = false }) {','function LegacyNotifications({ embedded = false }) {');
+fs.appendFileSync(path.join(root,'src/Notifications.jsx'),"\nexport {default} from './NativeNotifications.jsx';\n");
+overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {NativeNotificationBridge,clearNativeNotifications} from './NativeNotifications.jsx';");
+overlay('main.jsx',"    await send('/auth/logout');","    await send('/auth/logout');\n    await clearNativeNotifications();");
+overlay('main.jsx',"}}><div className={user ?", "}}><NativeNotificationBridge/><div className={user ?");
 overlay('api.js',"async function performRequest(path,options){", `async function performRequest(path,options){
  if (options.method && options.method !== 'GET' && (/^\\/commerce\\/(?:billing|upgrade-request|credits)(?:\\/|$)/.test(path))) throw new Error('Paid plan changes are not available in this Android preview.');
 `);
@@ -113,7 +119,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.8'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.9'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
