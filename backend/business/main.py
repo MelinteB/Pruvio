@@ -526,6 +526,9 @@ def create_campaign(payload:CampaignIn,staff:Staff=Depends(merchant_actor),db:Se
 @app.get('/v1/discover')
 def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:float|None=Query(default=None,ge=-180,le=180),
              radius_km:float=Query(default=10,gt=0,le=50),db:Session=Depends(get_db)):
+    return _discover_rows(latitude,longitude,radius_km,db)[:100]
+
+def _discover_rows(latitude,longitude,radius_km,db):
     if (latitude is None)!=(longitude is None):raise HTTPException(422,'Both coordinates required')
     published=db.scalars(select(Program).where(Program.status=='published')).all()
     results=[]
@@ -546,7 +549,44 @@ def discover(latitude:float|None=Query(default=None,ge=-90,le=90),longitude:floa
                         'program':program_json(p),'receipt_pilot_allowed':eligibility[p.id],
                         'campaign_expires_at':campaign['campaign_expires_at'],
                         'distance_km':round(distance,2) if distance is not None else None})
-    return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0))[:100]
+    return sorted(results,key=lambda r:(r['distance_km'] is None,r['distance_km'] or 0,r['program']['id']))
+
+@app.get('/v1/discover/page')
+def discover_page(offset:int=Query(0,ge=0),city:str=Query('',max_length=80),
+                  program_id:str=Query('',max_length=36),
+                  latitude:float|None=Query(None,ge=-90,le=90),
+                  longitude:float|None=Query(None,ge=-180,le=180),
+                  radius_km:float=Query(10,gt=0,le=50),db:Session=Depends(get_db)):
+    """One eligible program page and its current creative, under the same policy."""
+    from unicodedata import normalize, combining
+    from .pilot_v05 import promo_json, campaign_schema_ready
+    from .campaign_availability import promotion_time_filters
+    def key(value):
+        return ''.join(x for x in normalize('NFD',str(value or '')) if not combining(x)).casefold()
+    campaign_schema_ready(db)
+    rows=_discover_rows(latitude,longitude,radius_km,db)
+    if city.strip():
+        needle=key(city.strip())
+        rows=[row for row in rows if any(needle in key(value) for value in
+              (row['merchant_name'],row['store'].get('name'),row['store'].get('address')))]
+    if program_id:
+        rows.sort(key=lambda row:row['program']['id']!=program_id)
+    size=12
+    page=rows[offset:offset+size]
+    ids=[row['program']['id'] for row in page]
+    now=utcnow()
+    creatives=[]
+    seen=set()
+    if ids:
+        for promotion in db.scalars(select(Promotion).where(Promotion.program_id.in_(ids),
+                *promotion_time_filters(now)).order_by(Promotion.published_at.desc(),Promotion.id.desc())):
+            if promotion.program_id in seen:continue
+            creative=promo_json(promotion,db,now=now)
+            if creative['is_live']:
+                creatives.append(creative);seen.add(promotion.program_id)
+    return {'offers':page,'promotions':creatives,'count':len(rows),
+            'next_offset':offset+size if offset+size<len(rows) else None}
+
 
 @app.post('/v1/customer/programs/{program_id}/join')
 def join_program(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):

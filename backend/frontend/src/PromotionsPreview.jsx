@@ -25,7 +25,7 @@ export default function PromotionsPreview(){
       setItems(livePromotions(data));setState('ready');
     }catch{
       // Service failure is not proof that merchants have no published campaigns.
-      if(version===requestVersion.current)setState('unavailable');
+      if(version===requestVersion.current){setItems([]);setState('unavailable');}
     }
   }
   useEffect(()=>{
@@ -33,10 +33,11 @@ export default function PromotionsPreview(){
     // Refresh visibility whenever customers return to Core. Unpublished
     // campaigns disappear without requiring a hard browser reload.
     const onFocus=()=>{if(!document.hidden&&Date.now()-lastRefresh.current>=30000)refresh()};
+    const timer=window.setInterval(onFocus,30000);
     window.addEventListener('focus',onFocus);
     document.addEventListener('visibilitychange',onFocus);
     return()=>{
-      requestVersion.current++;
+      requestVersion.current++;window.clearInterval(timer);
       window.removeEventListener('focus',onFocus);
       document.removeEventListener('visibilitychange',onFocus);
     };

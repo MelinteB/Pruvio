@@ -37,6 +37,7 @@ function AccountRewards(){
   const promotedProgram=new URLSearchParams(location.search).get('program');
   const [status,setStatus]=useState(null);
   const [loadedOffers,setOffers]=useState([]);
+  const [discoveryPage,setDiscoveryPage]=useState(null);
   const [offerClock,setOfferClock]=useState(()=>Date.now());
   const offers=currentOffers(loadedOffers,offerClock);
   const [promotions,setPromotions]=useState([]);
@@ -154,7 +155,7 @@ function AccountRewards(){
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',poll)};
   },[tab,walletState,loading,busy,activeVoucher,claims.some(claim=>claim.status==='pending')]);
 
-  async function refresh(locationOverride=coordinates, activeTab=tab){
+  async function refresh(locationOverride=coordinates, activeTab=tab, pageOffset=0, cityOverride=cityFilter){
     const current=++revision.current;
     receiptSearchRevision.current++;setReceiptSearchPage(null);setReceiptSearching(false);setReceiptSearchError(false);
     setError('');setLoading(true);setReceiptFailure(false);
@@ -173,13 +174,16 @@ function AccountRewards(){
       // Voucher history is independent of the Wallet and campaign feeds.
       if(activeTab==='voucher-purchases')return;
       const qp=locationOverride ? '?latitude='+encodeURIComponent(locationOverride.latitude)+'&longitude='+encodeURIComponent(locationOverride.longitude)+'&radius_km=10' : '';
+      const paged=activeTab==='offers'&&s.discovery_page_enabled===true;
+      const pageQuery=new URLSearchParams({offset:String(pageOffset),city:cityOverride||'',program_id:promotedProgram||''});
+      if(locationOverride){pageQuery.set('latitude',locationOverride.latitude);pageQuery.set('longitude',locationOverride.longitude)}
       const walletView=activeTab==='wallet';
       const needsReceipts=activeTab!=='offers';
       const canReadClaims=needsReceipts&&(s.receipt_v06_enabled||s.customer_codes_v12_enabled||s.claims_read_enabled);
       // One status gate, then independent reads. An old tab cannot publish a later response.
       const [account,programs,media,saved,history]=await Promise.allSettled([
         request(walletView?'/loyalty/wallet':'/loyalty/memberships'),
-        request('/loyalty/offers'+(activeTab==='offers'?qp:'')),request('/loyalty/promotions'),
+        paged?request('/loyalty/discovery-page?'+pageQuery):request('/loyalty/offers'+(activeTab==='offers'?qp:'')),paged?null:request('/loyalty/promotions'),
         needsReceipts?request('/loyalty/receipts'):null,
         canReadClaims?request('/loyalty/claims'):null
       ]);
@@ -188,9 +192,19 @@ function AccountRewards(){
       const known=Array.isArray(snapshot?.memberships);
       setMemberships(known?snapshot.memberships:[]);
       setMembershipsState(known?'ready':'unavailable');
-      setOffers(Array.isArray(programs.value)?programs.value:[]);
-      setPromotions(Array.isArray(media.value)?media.value:[]);
-      setCampaignState(Array.isArray(media.value)?'ready':'unavailable');
+      if(paged){
+        const result=programs.value;
+        if(!Array.isArray(result?.offers)||!Array.isArray(result?.promotions)||!Number.isSafeInteger(result.count)){
+          setOffers([]);setPromotions([]);setDiscoveryPage(null);setCampaignState('unavailable');
+          throw programs.reason||Error(t('Campaign feed temporarily unavailable.'));
+        }
+        setOffers(result.offers);setPromotions(result.promotions);setDiscoveryPage({offset:pageOffset,count:result.count,next:result.next_offset});setCampaignState('ready');
+      }else{
+        setDiscoveryPage(null);
+        setOffers(Array.isArray(programs.value)?programs.value:[]);
+        setPromotions(Array.isArray(media.value)?media.value:[]);
+        setCampaignState(Array.isArray(media.value)?'ready':'unavailable');
+      }
       if(needsReceipts){
         const valid=Array.isArray(saved.value?.receipts);
         setReceipts(valid?saved.value.receipts:[]);setReceiptFailure(!valid);
@@ -224,16 +238,24 @@ function AccountRewards(){
       if(document.hidden||inFlight)return;
       inFlight=true;
       try{
-        const [o,pr]=await Promise.all([request('/loyalty/offers'+qp),request('/loyalty/promotions')]);
-        if(active){setOffers(Array.isArray(o)?o:[]);setPromotions(Array.isArray(pr)?pr:[]);setCampaignState('ready');}
-      }catch{ /* Local expiration still removes already-known ended campaigns. */ }
+        if(tab==='offers'&&status.discovery_page_enabled){
+          const query=new URLSearchParams({offset:String(discoveryPage?.offset||0),city:cityFilter||'',program_id:promotedProgram||''});
+          if(coordinates){query.set('latitude',coordinates.latitude);query.set('longitude',coordinates.longitude)}
+          const page=await request('/loyalty/discovery-page?'+query);
+          if(!Array.isArray(page?.offers)||!Array.isArray(page?.promotions)||!Number.isSafeInteger(page.count))throw Error('Invalid feed');
+          if(active){setOffers(page.offers);setPromotions(page.promotions);setDiscoveryPage({offset:discoveryPage?.offset||0,count:page.count,next:page.next_offset});setCampaignState('ready')}
+        }else{
+          const [o,pr]=await Promise.all([request('/loyalty/offers'+qp),request('/loyalty/promotions')]);
+          if(active){setOffers(Array.isArray(o)?o:[]);setPromotions(Array.isArray(pr)?pr:[]);setCampaignState('ready');}
+        }
+      }catch{if(active&&tab==='offers'&&status.discovery_page_enabled){setOffers([]);setPromotions([]);setCampaignState('unavailable')}}
       finally{inFlight=false;}
     }
     const timer=window.setInterval(poll,15000);
     window.addEventListener('focus',poll);document.addEventListener('visibilitychange',poll);
     const tick=window.setInterval(()=>setOfferClock(Date.now()),1000);
     return()=>{active=false;window.clearInterval(timer);window.clearInterval(tick);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
-  },[coordinates,tab,walletTab,loading,status?.enabled]);
+  },[coordinates,tab,walletTab,loading,status?.enabled,status?.discovery_page_enabled,discoveryPage?.offset,cityFilter,promotedProgram]);
   useEffect(()=>{
     const requested=new URLSearchParams(location.search).get('tab');
     if(['offers','wallet','voucher-purchases','receipts'].includes(requested)&&requested!==tab)setTab(requested);
@@ -256,7 +278,7 @@ function AccountRewards(){
     navigator.geolocation.getCurrentPosition(pos=>{
       if(current!==revision.current)return;
       const where={latitude:pos.coords.latitude,longitude:pos.coords.longitude};
-      setCityFilter('');setCoordinates(where);refresh(where);
+      setCityFilter('');setCoordinates(where);refresh(where,'offers',0,'');
     },()=>{if(current===revision.current)setCityOpen(true);},
     {enableHighAccuracy:false,timeout:9000,maximumAge:60000});
   }
@@ -265,7 +287,7 @@ function AccountRewards(){
     const city=cityQuery.trim();
     if(city.length<2)return;
     setCityFilter(city);setCoordinates(null);setTab('offers');setCityOpen(false);
-    refresh(null,'offers');
+    refresh(null,'offers',0,city);
   }
   async function perform(key,fn,success){
     setBusy(key);setError('');setMessage('');
@@ -287,7 +309,7 @@ function AccountRewards(){
   // It does not claim that Google Maps businesses are registered with Pruvs.
   const cityKey=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const cityMatches=(text,city)=>cityKey(text).includes(cityKey(city));
-  const shownOffers=(cityFilter?offers.filter(o=>cityMatches(o.store?.address,cityFilter)||cityMatches(o.store?.name,cityFilter)||cityMatches(o.merchant_name,cityFilter)):offers)
+  const shownOffers=(cityFilter&&!status?.discovery_page_enabled?offers.filter(o=>cityMatches(o.store?.address,cityFilter)||cityMatches(o.store?.name,cityFilter)||cityMatches(o.merchant_name,cityFilter)):offers)
     .slice().sort((a,b)=>Number(b.program.id===promotedProgram)-Number(a.program.id===promotedProgram));
   const areaPreviewOffers=offers.filter(o=>!cityQuery.trim()||cityMatches(o.store?.address,cityQuery.trim())||cityMatches(o.store?.name,cityQuery.trim())||cityMatches(o.merchant_name,cityQuery.trim()));
   const mappedOffer=areaPreviewOffers.find(o=>o.program.id===mapProgram)||areaPreviewOffers[0];
@@ -356,8 +378,8 @@ function AccountRewards(){
         <p>{t("We could not verify which programs you have already joined. Joining is temporarily disabled to avoid accidental duplicate actions.")}</p>
         <button type="button" onClick={()=>refresh(null,'offers')}><RefreshCcw size={16}/> {t("Retry membership check")}</button>
       </Panel>}
-      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning"> {t("Featured campaigns are currently unavailable. Published loyalty programs are still available below.")} </p>}
-      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> {t("Offers near me")}</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> {t("Search area on map")}</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null);}} disabled={!!busy}><Compass size={17}/> {t("All offers")}</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> {t("Refresh")}</button></div>
+      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning"> {t(status?.discovery_page_enabled?'Campaign feed temporarily unavailable.':'Featured campaigns are currently unavailable. Published loyalty programs are still available below.')} </p>}
+      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> {t("Offers near me")}</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> {t("Search area on map")}</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null,'offers',0,'');}} disabled={!!busy}><Compass size={17}/> {t("All offers")}</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> {t("Refresh")}</button></div>
       {cityFilter&&<p className="pruvs-v7150-city-status">{t("Showing Pruvs merchant programs matching")} <strong>{cityFilter}</strong>. <button type="button" onClick={()=>setCityOpen(true)}>{t("Change city")}</button></p>}
       {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">{t("Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.")}</p>}
       {featuredPromotions.length>0&&<section className="rewards-featured">
@@ -389,7 +411,8 @@ function AccountRewards(){
         <button type="button" className="primary" disabled={!!busy || !canJoin || joined.has(o.program.id)} onClick={()=>perform(o.program.id,()=>send('/loyalty/programs/'+o.program.id+'/join'),()=> 'Joined '+o.program.title+'.')}>{joined.has(o.program.id)?<><CheckCircle2 size={16}/> {t("Joined")}</>:busy===o.program.id?'Joining…':'Join loyalty program'}</button>
       </Panel>)}
       </div>
-      {!remainingOffers.length&&!featuredPromotions.length&&!error&&<Panel><p>{cityFilter?'No published Pruvs loyalty programs match this city. Try another city or choose All offers.':'No published merchant programs are available yet. Once merchants publish programs, they will appear here.'}</p></Panel>}
+      {discoveryPage&&<div className="row wrap"><button type="button" disabled={!discoveryPage.offset||!!busy} onClick={()=>refresh(coordinates,'offers',Math.max(0,discoveryPage.offset-12))}>{t('Previous')}</button><small>{discoveryPage.count?Math.min(discoveryPage.offset+1,discoveryPage.count):0}–{Math.min(discoveryPage.offset+offers.length,discoveryPage.count)} / {discoveryPage.count}</small><button type="button" disabled={discoveryPage.next==null||!!busy} onClick={()=>refresh(coordinates,'offers',discoveryPage.next)}>{t('Next')}</button></div>}
+      {!remainingOffers.length&&!featuredPromotions.length&&!error&&campaignState!=='unavailable'&&<Panel><p>{cityFilter?'No published Pruvs loyalty programs match this city. Try another city or choose All offers.':'No published merchant programs are available yet. Once merchants publish programs, they will appear here.'}</p></Panel>}
     </>}
     {!loading && status?.enabled && tab==='wallet' && walletState!=='ready' &&
       <Panel title={t("Wallet temporarily unavailable")}>
@@ -584,6 +607,7 @@ function AccountRewards(){
         <form onSubmit={browseCity} className="pruvs-v7150-city-form"><label htmlFor="pruvs-city-query">{t("City name")}</label><input id="pruvs-city-query" autoFocus value={cityQuery} maxLength={80} placeholder={t("e.g. Bucharest, Cluj-Napoca")} onChange={e=>setCityQuery(e.target.value)}/><button className="primary" type="submit" disabled={cityQuery.trim().length<2}><Search size={16}/> {t("Find offers")}</button></form>
         {cityQuery.trim().length>=2&&<div className="pruvs-v7150-map-box">
           {mapKey?<iframe title={'Google Maps — '+(mappedOffer?.store?.name||cityQuery)} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src={'https://www.google.com/maps/embed/v1/place?key='+encodeURIComponent(mapKey)+'&q='+encodeURIComponent(mappedOffer?mappedOffer.store.latitude+','+mappedOffer.store.longitude:cityQuery)} />:<div className="pruvs-v7150-map-fallback"><MapPin size={26}/><strong>{t("Map preview requires a Google Maps Embed API key")}</strong><small>{t("Area search and merchant map links remain available without device location.")}</small></div>}
+          {status?.discovery_page_enabled&&<small>{t('Map previews the current page. Search a city to browse matching offers.')}</small>}
           {areaPreviewOffers.length>0&&<div className="pruvs-v7166-map-offers" aria-label={t("Rewards in selected area")}>{areaPreviewOffers.map(o=><button type="button" key={o.program.id} className={mappedOffer?.program.id===o.program.id?'selected':''} onClick={()=>setMapProgram(o.program.id)}><MapPin size={16}/><span><strong>{o.program.title}</strong><small>{o.store.name} · {o.store.address}</small></span></button>)}</div>}
           {mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mappedOffer.store.latitude+','+mappedOffer.store.longitude)} target="_blank" rel="noopener noreferrer">{t("Open")} {mappedOffer.store.name} {t("in Google Maps")}</a>}
           {!mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(cityQuery)} target="_blank" rel="noopener noreferrer">{t("Open")} {cityQuery} {t("in Google Maps")}</a>}

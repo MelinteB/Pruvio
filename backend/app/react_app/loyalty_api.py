@@ -15,7 +15,7 @@ router = APIRouter(prefix='/api/v1/loyalty', tags=['Rewards'])
 def status(identity=Depends(current)):
     # Policy lives outside the OCR/import path and always uses authenticated Core identity.
     from app.react_app.loyalty_pilot_access_v7158 import receipt_status
-    return receipt_status(identity[0].id)
+    return {**receipt_status(identity[0].id),'discovery_page_enabled':True}
 
 @router.get('/offers')
 def offers(latitude:float|None=Query(None,ge=-90,le=90),
@@ -27,6 +27,16 @@ def offers(latitude:float|None=Query(None,ge=-90,le=90),
     if latitude is not None:
         params.update(latitude=latitude,longitude=longitude)
     return call_business('/v1/discover', params=params)
+
+@router.get('/discovery-page')
+def discovery_page(offset:int=Query(0,ge=0),city:str=Query('',max_length=80),
+                   program_id:str=Query('',max_length=36),latitude:float|None=Query(None,ge=-90,le=90),
+                   longitude:float|None=Query(None,ge=-180,le=180),radius_km:float=Query(10,gt=0,le=50),
+                   identity=Depends(current)):
+    if (latitude is None)!=(longitude is None):raise HTTPException(422,'Both coordinates required.')
+    params={'offset':offset,'city':city,'program_id':program_id,'radius_km':radius_km}
+    if latitude is not None:params.update(latitude=latitude,longitude=longitude)
+    return call_business('/v1/discover/page',params=params)
 
 @router.post('/programs/{program_id}/join')
 def join(program_id:str,identity=Depends(current)):

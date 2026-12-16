@@ -1,4 +1,7 @@
 const ro={
+ 'Campaign feed temporarily unavailable.':'Campaniile nu sunt disponibile temporar.',
+ 'Map previews the current page. Search a city to browse matching offers.':'Harta afișează pagina curentă. Caută un oraș pentru ofertele corespunzătoare.',
+ 'Project settings changed on another device. Refresh before saving.':'Setările proiectului au fost modificate pe alt dispozitiv. Reîncarcă înainte de salvare.',
  'Review voucher savings':'Vezi economiile din vouchere',
  "Clear all selected expenses?":"Ștergi toate cheltuielile selectate?",
  "Clear selection":"Șterge selecția",
