@@ -12,8 +12,9 @@ const overlay=(file,oldText,newText)=>{
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
 const adapter=path.join(root,'src/android-native-preview.js');
+fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
 fs.copyFileSync(path.join(here,'native/android-native-preview.js'),adapter);
-fs.writeFileSync(entry,"import './android-native-preview.js';\n"+fs.readFileSync(entry,'utf8'));
+fs.writeFileSync(entry,fs.readFileSync(entry,'utf8').replace("import './panorama.css';","import './panorama.css';\nimport './mobile-viewport.css';")+"\nimport './android-native-preview.js';\n");
 // Prevent browser-only service workers and unsupported authentication/paid checkout.
 overlay('main.jsx',"if ('serviceWorker' in navigator) navigator.serviceWorker.register", "if (false && 'serviceWorker' in navigator) navigator.serviceWorker.register");
 overlay('main.jsx',"if ('serviceWorker' in navigator) {", "if (false && 'serviceWorker' in navigator) {");

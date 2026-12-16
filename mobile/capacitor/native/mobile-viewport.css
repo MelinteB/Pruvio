@@ -1,0 +1,21 @@
+/* Android preview only: native system-bar insets are handled outside the WebView. */
+#main-content .home-dashboard-v2 .feature-visual .home-feature-art .pruvs-campaign-creative-media{
+  mask-image:none!important;-webkit-mask-image:none!important;mask-composite:add!important;
+  -webkit-mask-composite:source-over!important;opacity:1!important;filter:none!important;
+  object-fit:cover;transform:none!important;
+}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .home-feature-art{animation:none!important}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .home-feature-art{
+  height:104px;min-height:0;
+}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .home-feature-art{
+  height:clamp(140px,48vw,245px);
+}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .home-feature-art::before{
+  content:"";width:24px;height:24px;position:absolute;top:50%;left:50%;
+  border:2px solid var(--line);border-top-color:var(--offer-accent);
+  border-radius:50%;animation:pruvs-mobile-media-spin 850ms linear infinite;
+}
+@keyframes pruvs-mobile-media-spin{to{transform:rotate(360deg)}}
+#main-content .home-dashboard-v2 .merchant-brand>span:last-child{display:flex;flex-direction:column;gap:3px}
+#main-content .home-dashboard-v2 .feature-image-heading .merchant-brand small{display:block;color:inherit;opacity:.85}

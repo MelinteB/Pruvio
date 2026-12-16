@@ -91,3 +91,14 @@ describe('Core v7.1.55 customer campaign discovery',()=>{
     expect(await screen.queryByText('Lunch Rewards')).toBeNull();
   });
 });
+
+it('replaces stalled campaign media with a fallback rather than leaving a blank canvas',async()=>{
+  vi.useFakeTimers();
+  request.mockResolvedValue([campaign]);
+  await act(async()=>mount());
+  expect(screen.getByAltText('Lunch campaign creative')).toBeTruthy();
+  await act(()=>vi.advanceTimersByTime(12000));
+  expect(screen.queryByAltText('Lunch campaign creative')).toBeNull();
+  expect(document.querySelector('.home-feature').dataset.mediaState).toBe('fallback');
+  expect(screen.getByRole('link',{name:'See loyalty program'})).toBeTruthy();
+});

@@ -18,6 +18,9 @@
     },
     "CapacitorCookies": {
       "enabled": false
+    },
+    "SystemBars": {
+      "insetsHandling": "disable"
     }
   }
 }
