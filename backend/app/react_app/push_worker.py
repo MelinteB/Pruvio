@@ -141,8 +141,12 @@ def deliver(db, event):
         event.status = 'expired'; db.commit(); return
     devices = []
     if pref.push_enabled or event.kind == 'test':
-        from app.services.push_service import delivery_enabled
-        devices = [d for d in db.query(PushDevice).filter_by(user_id=user.id,active=True).all() if delivery_enabled(d)]
+        from app.services.push_service import device_transport
+        from app.services.native_push import enabled as native_enabled
+        for d in db.query(PushDevice).filter_by(user_id=user.id,active=True).all():
+            transport=device_transport(d)
+            if (enabled() if transport=='web' else native_enabled(transport)):
+                devices.append(d)
     if event.device_id:
         devices = [d for d in devices if d.id == event.device_id]
     retry = False
