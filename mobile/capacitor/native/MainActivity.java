@@ -41,6 +41,8 @@ public class MainActivity extends BridgeActivity {
                 .build();
         });
         ViewCompat.requestApplyInsets(content);
+        // Request a fresh dispatch once the native hierarchy is laid out.
+        content.post(() -> ViewCompat.requestApplyInsets(content));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         view.getSettings().setAllowFileAccess(false);

@@ -19,3 +19,49 @@
 @keyframes pruvs-mobile-media-spin{to{transform:rotate(360deg)}}
 #main-content .home-dashboard-v2 .merchant-brand>span:last-child{display:flex;flex-direction:column;gap:3px}
 #main-content .home-dashboard-v2 .feature-image-heading .merchant-brand small{display:block;color:inherit;opacity:.85}
+
+/* Keep the campaign art and copy in separate rows on a handset. A failed
+   creative must not reserve a full-height poster or leave floating controls. */
+@media(max-width:780px){
+ #main-content .home-dashboard-v2 .home-feature .feature-visual{
+   grid-template-rows:auto auto auto;min-height:0;gap:8px;
+ }
+ #main-content .home-dashboard-v2 .home-feature .feature-visual .home-feature-art{
+   grid-area:1/1/2/2;position:relative;align-self:start;
+   width:calc(100% - 2 * var(--gutter));margin:0 var(--gutter);
+   height:clamp(150px,48vw,260px);min-height:0;max-height:260px;
+   border-radius:16px;overflow:hidden;background:var(--soft);
+ }
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .feature-visual .home-feature-art{
+   height:clamp(120px,38vw,180px);
+ }
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-visual .home-feature-art{
+   height:64px;max-height:64px;
+ }
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-mark{width:34px;height:34px}
+ #main-content .home-dashboard-v2 .home-feature .feature-image-heading{
+   align-content:start;gap:6px;margin:0 var(--gutter);
+   color:var(--offer-ink);text-shadow:none;pointer-events:auto;
+ }
+ #main-content .home-dashboard-v2 .home-feature .feature-image-heading :is(h3,.merchant-brand,.merchant-brand strong,.merchant-brand small,.merchant-brand svg){
+   color:var(--offer-ink);text-shadow:none;filter:none;-webkit-text-stroke:0;
+ }
+ #main-content .home-dashboard-v2 .home-feature .merchant-brand{gap:9px;line-height:1.2}
+ #main-content .home-dashboard-v2 .home-feature .merchant-brand>span:last-child{display:flex;flex-direction:column;gap:3px;min-width:0}
+ #main-content .home-dashboard-v2 .home-feature .merchant-brand small::before{content:none!important;display:none!important}
+ #main-content .home-dashboard-v2 .home-feature :is(.merchant-widget-logo,.merchant-widget-initial){width:40px;height:40px;border-radius:10px;font-size:1.15rem}
+ #main-content .home-dashboard-v2 .home-feature .feature-image-heading h3{font-size:clamp(1.05rem,4.7vw,1.42rem);line-height:1.22}
+ #main-content .home-dashboard-v2 .home-feature .feature-terms{margin:0 var(--gutter);padding:9px 10px;gap:4px 10px}
+ #main-content .home-dashboard-v2 .home-feature .feature-copy{margin:0;padding:8px var(--gutter) 10px}
+ #main-content .home-dashboard-v2 .campaign-carousel-status{
+   position:absolute;top:8px;left:auto;right:calc(var(--gutter) + 52px);width:auto;gap:4px;z-index:5;
+ }
+ #main-content .home-dashboard-v2 .home-feature-art .pruvs-campaign-playback{top:8px;right:8px;min-height:38px;width:38px;height:38px}
+ #main-content .home-dashboard-v2 .home-feature .pruvs-campaign-creative-media{object-position:center}
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .feature-image-heading,
+ #main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-image-heading{animation:none}
+}
+.core-experience .core-language-switch button[aria-pressed=true]{
+  box-shadow:inset 0 0 0 1px currentColor!important;font-weight:800;
+}
+.core-experience .core-language-switch button[aria-pressed=false]{opacity:.75}
