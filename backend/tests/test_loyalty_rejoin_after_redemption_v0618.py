@@ -243,3 +243,37 @@ def test_earned_reward_details_survive_paused_discovery(scenario):
     assert (row['merchant_name'],row['program_title'])==('Cafe','3 coffees')
     assert (row['reward_minor'],row['currency'])==(500,'RON')
     assert main.wallet('other-customer',db)['rewards']==[]
+
+
+def test_complete_package_not_starved_by_incomplete_queue(scenario):
+    from business.receipt_packages_v0618 import receipt_packages
+    from business.models_v06 import ReceiptEvidenceAccess
+    from sqlalchemy import event
+    db,staff,program,member,reward,customer=scenario
+    for n in range(201):
+        consumer=f'customer-number-{n:010}'
+        db.add(Membership(consumer_id=consumer,program_id=program.id,stamps=0))
+        for j in range(3 if n==200 else 1):
+            db.add(ReceiptClaim(consumer_id=consumer,merchant_id=staff.merchant_id,
+                program_id=program.id,amount_minor=2500,external_receipt_id=consumer+str(j)))
+    db.commit()
+    calls=[]
+    def count(*args):
+        calls.append(1)
+    event.listen(db.bind,'before_cursor_execute',count)
+    try:
+        packages=receipt_packages(staff,db)
+        assert len(calls)<=4
+    finally:
+        event.remove(db.bind,'before_cursor_execute',count)
+    first=packages[0]
+    assert first['consumer_id']==consumer and first['ready_for_review']
+    assert not first['ready_to_approve']
+    assert len(first['items'])==3 and sum(len(p['items']) for p in packages)==200
+    for item in first['items']:
+        db.add(ReceiptEvidenceAccess(claim_id=item['claim_id'],merchant_id=staff.merchant_id,
+                                    staff_id=staff.id,action='package_view'))
+    db.commit()
+    assert receipt_packages(staff,db)[0]['ready_to_approve']
+    colleague=SimpleNamespace(id='another-manager',merchant_id=staff.merchant_id,role='manager')
+    assert not receipt_packages(colleague,db)[0]['ready_to_approve']

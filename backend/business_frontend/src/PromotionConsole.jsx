@@ -96,8 +96,9 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   }
   function finishAIProgress(){
     if(aiProgressTimer.current)clearInterval(aiProgressTimer.current);
-    aiProgressTimer.current=null;setAiProgress(current=>current?{...current,percent:100}:null);
-    window.setTimeout(()=>setAiProgress(null),1400);
+    // This cleanup also runs on failure. Only the result or error signals completion.
+    aiProgressTimer.current=null;
+    setAiProgress(null);
   }
   const hasValidCopy=headline.trim().length>=5&&headline.trim().length<=100&&message.trim().length>=10&&message.trim().length<=500;
   function advanceStudio(){
