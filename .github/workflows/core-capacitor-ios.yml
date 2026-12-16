@@ -10,6 +10,12 @@ permissions:
   contents: read
 jobs:
   package:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    env:
+      PRUVS_MOBILE_ENV: ${{ matrix.environment }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -41,24 +47,31 @@ jobs:
         run: |
           mkdir -p artifacts
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.4 CURRENT_PROJECT_VERSION=5 build | tee artifacts/simulator-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.5 CURRENT_PROJECT_VERSION=6 build | tee artifacts/simulator-build.log
           APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
           test -f "$APP/public/index.html"
           test -f "$APP/public/build-manifest.json"
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist" | grep -Fx io.pruvs.core.qa
           ditto -c -k --sequesterRsrc --keepParent "$APP" artifacts/pruvs-core-ios-simulator.zip
       - name: Create unsigned device archive for future signing
+        if: matrix.environment == 'production'
         working-directory: mobile/capacitor
         run: |
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.4 CURRENT_PROJECT_VERSION=5 archive | tee artifacts/device-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.5 CURRENT_PROJECT_VERSION=6 archive | tee artifacts/device-build.log
           test -f build-device/Pruvs.xcarchive/Products/Applications/App.app/public/index.html
           ditto -c -k --sequesterRsrc --keepParent build-device/Pruvs.xcarchive artifacts/pruvs-core-ios-unsigned-xcarchive.zip
+
+      - name: Verify environment metadata
+        working-directory: mobile/capacitor
+        run: |
+          cp build-simulator/Build/Products/Debug-iphonesimulator/App.app/public/mobile-environment.json artifacts/MOBILE-ENVIRONMENT.json
+          python3 -c 'import json,os; d=json.load(open("artifacts/MOBILE-ENVIRONMENT.json")); assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
           cp package-lock.json artifacts/capacitor-package-lock.json
           git rev-parse HEAD > artifacts/SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-ios-preview
+          name: pruvs-core-ios-1.0.5-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
       - name: Launch bundled app in an iPhone simulator
@@ -75,6 +88,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruvs-core-ios-simulator-evidence
+          name: pruvs-core-ios-1.0.5-evidence-${{ matrix.environment }}
           if-no-files-found: warn
           path: mobile/capacitor/artifacts/pruvs-ios-preview.png

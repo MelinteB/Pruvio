@@ -5,7 +5,7 @@ const state='a'.repeat(64),code='c'.repeat(43),verifier='b'.repeat(43);
 for(const id of ['io.pruvs.core','io.pruvs.core.qa']){
   const callback=id+'://auth/complete#state='+state+'&code='+code;
   test(id+' uses only a fixed origin and a bound callback',()=>{
-    for(const provider of ['google','linkedin','yahoo','facebook','tiktok','instagram','browser']){
+    for(const provider of ['google','linkedin','yahoo','facebook','tiktok','instagram','apple','browser']){
       const url=new URL(browserUrl(provider,state,id));
       assert.equal(url.origin,'https://pruvs-core-staging.onrender.com');
       assert.equal(url.searchParams.get('next'),'/mobile-return?state='+state+'&app='+id);
@@ -41,4 +41,10 @@ test('wrong account is rejected and unexpected app session revoked',async()=>{
  const Browser={addListener:async()=>({remove(){}}),open:async()=>handler({url:id+'://auth/complete#state='+state+'&code='+code}),close:async()=>{}};
  await assert.rejects(signIn({App,Browser,send:async path=>path==='/mobile/begin-verified'?{state,verifier}:session,request:async(path,options)=>{if(path==='/auth/logout'){revoked=true;assert.equal(options.headers['X-CSRF-Token'],'verified');return null;}return session;},provider:'google',language:'en',expectedEmail:'chosen@example.test'}),/did not finish/);
  assert.equal(revoked,true);
+});
+
+test('production authorization stays on pruvs.io',()=>{
+ const url=new URL(browserUrl('google',state,'io.pruvs.core.qa','https://pruvs.io'));
+ assert.equal(url.origin,'https://pruvs.io');
+ assert.throws(()=>browserUrl('google',state,'io.pruvs.core.qa','https://other.invalid'));
 });

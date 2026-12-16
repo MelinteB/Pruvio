@@ -1,5 +1,5 @@
 from pathlib import Path
-import json, plistlib
+import json, plistlib, os
 from PIL import Image
 root=Path(__file__).resolve().parent
 app=root/'ios/App/App'
@@ -8,7 +8,7 @@ with p.open('rb') as f: info=plistlib.load(f)
 info['NSCameraUsageDescription']='Pruvs uses the camera to scan receipts and QR codes.'
 info['NSPhotoLibraryUsageDescription']='Select receipt images to upload and organize your expenses.'
 info['NSLocationWhenInUseUsageDescription']='Find loyalty offers near you when you choose to share your location.'
-info['CFBundleDisplayName']='Pruvs'
+info['CFBundleDisplayName']='Pruvs Stage' if os.environ.get('PRUVS_MOBILE_ENV','staging')=='staging' else 'Pruvs'
 info['CFBundleURLTypes']=[*info.get('CFBundleURLTypes',[]),{
     'CFBundleURLName':'Pruvs Sign In','CFBundleURLSchemes':['$(PRODUCT_BUNDLE_IDENTIFIER)']
 }]

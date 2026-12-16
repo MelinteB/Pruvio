@@ -1,21 +1,38 @@
-/* Android preview only: native system-bar insets are handled outside the WebView. */
-#main-content .home-dashboard-v2 .feature-visual .home-feature-art .pruvs-campaign-creative-media{
-  mask-image:none!important;-webkit-mask-image:none!important;mask-composite:add!important;
-  -webkit-mask-composite:source-over!important;opacity:1!important;filter:none!important;
-  object-fit:cover;transform:none!important;
+/* Mobile only: native system-bar insets are handled outside WebView.
+   Loaded campaign artwork, overlays, motion and typography come from panorama.css. */
+#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-visual{
+  min-height:0;grid-template-rows:auto auto auto;
 }
-#main-content .home-dashboard-v2 .home-feature[data-media-state=ready] .home-feature-art{animation:none!important}
-#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .home-feature-art{
-  height:104px;min-height:0;
+#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-visual .home-feature-art{
+  height:76px;min-height:0;
 }
-#main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .home-feature-art{
-  height:clamp(140px,48vw,245px);
+#main-content .home-dashboard-v2 .home-feature[data-media-state=fallback] .feature-mark{width:38px;height:38px}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .feature-visual{
+  min-height:0;grid-template-rows:auto auto auto;
+}
+#main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .feature-visual .home-feature-art{
+  height:clamp(120px,38vw,180px);min-height:0;
 }
 #main-content .home-dashboard-v2 .home-feature[data-media-state=loading] .home-feature-art::before{
-  content:"";width:24px;height:24px;position:absolute;top:50%;left:50%;
+  content:"";width:24px;height:24px;position:absolute;top:calc(50% - 12px);left:calc(50% - 12px);
   border:2px solid var(--line);border-top-color:var(--offer-accent);
   border-radius:50%;animation:pruvs-mobile-media-spin 850ms linear infinite;
 }
 @keyframes pruvs-mobile-media-spin{to{transform:rotate(360deg)}}
-#main-content .home-dashboard-v2 .merchant-brand>span:last-child{display:flex;flex-direction:column;gap:3px}
-#main-content .home-dashboard-v2 .feature-image-heading .merchant-brand small{display:block;color:inherit;opacity:.85}
+@media(prefers-reduced-motion:reduce){#main-content .home-dashboard-v2 .home-feature-art::before{animation:none}}
+/* Keep campaign selection separate from story slides without changing the poster. */
+@media(max-width:780px){
+ #main-content .home-dashboard-v2 .campaign-carousel-status{
+   top:8px;left:var(--gutter);right:auto;width:auto;z-index:5;gap:4px;
+ }
+ #main-content .home-dashboard-v2 .campaign-carousel-position{width:auto;padding:6px;min-width:0}
+ #main-content .home-dashboard-v2 .campaign-carousel-navigation{gap:3px}
+ #main-content .home-dashboard-v2 .campaign-carousel-navigation button{width:32px;height:36px}
+ #main-content .home-dashboard-v2 .home-feature-art .pruvs-media-stepper{
+   top:58px;right:8px;left:auto;max-width:calc(100% - 16px);
+ }
+}
+.core-experience .core-language-switch button[aria-pressed=true]{
+  box-shadow:inset 0 0 0 1px currentColor!important;font-weight:800;
+}
+.core-experience .core-language-switch button[aria-pressed=false]{opacity:.75}

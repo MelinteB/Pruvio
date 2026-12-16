@@ -11,13 +11,17 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const stage='pruvs-core-staging.onrender.com';
+const environment=process.env.PRUVS_MOBILE_ENV||'staging';
+if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
+const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
+const origin='https://'+stage;
 // Both internal preview workflows must agree on API and browser origin.
 for(const config of ['capacitor.config.json','capacitor.ios.config.json']){
   const file=path.join(here,config);
   if(!fs.existsSync(file))continue;
   const data=JSON.parse(fs.readFileSync(file,'utf8'));
   data.server.hostname=stage;
+  data.appName=environment==='staging'?'Pruvs Stage':'Pruvs';
   fs.writeFileSync(file,JSON.stringify(data,null,2));
 }
 fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-sign-in.mjs'));
@@ -27,7 +31,8 @@ const ios=process.env.PRUVS_MOBILE_PLATFORM==='ios';
 const adapter=path.join(root,'src/android-native-preview.js');
 if(ios){
 fs.copyFileSync(path.join(here,ios?'native/ios-native-preview.js':'native/android-native-preview.js'),adapter);
-fs.writeFileSync(entry,"import './android-native-preview.js';\n"+fs.readFileSync(entry,'utf8'));
+fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
+fs.writeFileSync(entry,"import './android-native-preview.js';\n"+fs.readFileSync(entry,'utf8').replace("import './panorama.css';","import './panorama.css';\nimport './mobile-viewport.css';"));
 }else{
 fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
 fs.copyFileSync(path.join(here,'native/android-native-preview.js'),adapter);
@@ -47,7 +52,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
  return data;`);
 // Account linking needs its own authenticated web session. Do not send a
 // native session or link flow to the external browser.
-overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card"><small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small><Mark kind={challenge?`);
+overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
 overlay('Auth.jsx',"  const [linkEmail,setLinkEmail]=useState('');","  const [mobileEmail,setMobileEmail]=useState('');\n  const [linkEmail,setLinkEmail]=useState('');");
 overlay('Auth.jsx',"{(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&",`{(mode==='login'||mode==='register')&&socialProviders.data?.mobile_return===2&&<label className="field"><span>{language==='ro'?'Adresa contului Pruvs pentru autentificare socială':'Pruvs account email for social sign-in'}</span><input type="email" autoComplete="email" value={mobileEmail} disabled={busy} onChange={e=>setMobileEmail(e.target.value)}/><small>{language==='ro'?'Autentificarea se finalizează numai pentru acest cont.':'Sign-in will complete only for this account.'}</small></label>}
@@ -63,7 +68,7 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
     if(busy||socialProviders.data?.mobile_return!==2)return;
     const expectedEmail=mobileEmail.trim();
     if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(expectedEmail)){setError(language==='ro'?'Introdu adresa contului Pruvs înainte de autentificare.':'Enter your Pruvs account email before choosing a sign-in service.');return;}
-    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,expectedEmail})));`);
+    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,expectedEmail,origin:${JSON.stringify(origin)}})));`);
 overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_return===2 &&
     <button className="secondary full" type="button" disabled={busy} onClick={()=>startMobileLogin('browser')}>
       <Fingerprint size={18}/>{language==='ro'?'Cheie de acces sau autentificare în browser':'Passkey or browser sign-in'}
@@ -81,7 +86,7 @@ if(ios){
   for(const name of ['Bill.jsx','Receipts.jsx','BillProjects.jsx']){
     const p=path.join(root,'src',name);
     const s=fs.readFileSync(p,'utf8');
-    fs.writeFileSync(p,s.replaceAll('window.location.origin','"https://pruvs-core-staging.onrender.com"'));
+    fs.writeFileSync(p,s.replaceAll('window.location.origin',JSON.stringify(origin)));
   }
   // Existing authenticated HTTP API is used for conservative visible-screen polling.
   // Never send a WebSocket handshake from the custom local scheme.
@@ -96,6 +101,7 @@ if(ios){
   const p=path.join(root,'src/Membership.jsx');
   fs.writeFileSync(p,fs.readFileSync(p,'utf8').replaceAll('Android de test','iOS de test').replaceAll('Android test release','iOS test release'));
 }
+overlay('PromotionsPreview.jsx','window.setTimeout(()=>setFailed(true),12000)','window.setTimeout(()=>setFailed(true),6000)');
 for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
 }
@@ -111,6 +117,7 @@ if(ios){
   }
   fs.copyFileSync(path.join(staticRoot,'favicon.ico'),path.join(out,'favicon.ico'));
 }
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.5'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
