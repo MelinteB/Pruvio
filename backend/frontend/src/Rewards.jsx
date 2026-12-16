@@ -10,7 +10,8 @@ import './rewards.css';
 import './rewards-v05.css';
 import './rewards-package-v7162.css';
 import './wallet-tabs.css';
-import CampaignCarousel,{livePromotions} from './CampaignCarousel.jsx';
+import './rewards-vertical-feed.css';
+import {livePromotions} from './CampaignCarousel.jsx';
 import CampaignCreative,{hasCampaignCreative} from './CampaignCreative.jsx';
 import OfferLocation from './OfferLocation.jsx';
 import CustomerReceiptCode from './CustomerReceiptCode';
@@ -36,6 +37,7 @@ function AccountRewards(){
   const promotedProgram=new URLSearchParams(location.search).get('program');
   const [status,setStatus]=useState(null);
   const [loadedOffers,setOffers]=useState([]);
+  const [discoveryPage,setDiscoveryPage]=useState(null);
   const [offerClock,setOfferClock]=useState(()=>Date.now());
   const offers=currentOffers(loadedOffers,offerClock);
   const [promotions,setPromotions]=useState([]);
@@ -46,13 +48,30 @@ function AccountRewards(){
   const [memberships,setMemberships]=useState([]);
   const [membershipsState,setMembershipsState]=useState('loading');
   const [walletState,setWalletState]=useState('loading');
-  const [redemptionsState,setRedemptionsState]=useState('loading');
+  const revision=React.useRef(0);
+  const [receiptFailure,setReceiptFailure]=useState(false);
   const [campaignState,setCampaignState]=useState('loading');
   const [receipts,setReceipts]=useState([]);
+  const [receiptQuery,setReceiptQuery]=useState(''),[receiptSearch,setReceiptSearch]=useState(''),[receiptOffset,setReceiptOffset]=useState(0);
+  const [receiptSearchPage,setReceiptSearchPage]=useState(null),[receiptSearching,setReceiptSearching]=useState(false),[receiptSearchError,setReceiptSearchError]=useState(false);
+  const receiptSearchRevision=React.useRef(0);
+  async function findOlderReceipts(q=receiptQuery.trim(),offset=0){
+    const id=++receiptSearchRevision.current;
+    setReceiptSearching(true);setReceiptSearchError(false);
+    try{
+      const result=await request('/loyalty/receipts/search?q='+encodeURIComponent(q)+'&offset='+offset);
+      if(!Array.isArray(result?.receipts)||!Number.isSafeInteger(result.count))throw Error('Invalid receipt search response');
+      if(id!==receiptSearchRevision.current)return;
+      setReceiptSearch(q);setReceiptOffset(offset);setReceiptSearchPage(result);
+      setReceipts(current=>[...new Map([...current,...result.receipts].map(row=>[row.case_id,row])).values()]);
+    }catch{if(id===receiptSearchRevision.current)setReceiptSearchError(true)}
+    finally{if(id===receiptSearchRevision.current)setReceiptSearching(false)}
+  }
+  useEffect(()=>()=>{receiptSearchRevision.current++},[]);
   const [tab,setTab]=useState(()=>{
     if(typeof window==='undefined')return 'offers';
     const requested=new URLSearchParams(window.location.search).get('tab');
-    if(['offers','wallet','receipts'].includes(requested))return requested;
+    if(['offers','wallet','voucher-purchases','receipts'].includes(requested))return requested;
     return window.location.hash.startsWith('#loyalty=')?'wallet':'offers';
   });
   const [walletTab,setWalletTab]=useState('joined');
@@ -61,7 +80,7 @@ function AccountRewards(){
   const [voucherPage,setVoucherPage]=useState(0);
   const [voucherReload,setVoucherReload]=useState(0);
   useEffect(()=>{
-    if(tab!=='wallet'||walletTab!=='redeemed')return;
+    if(tab!=='voucher-purchases'||!status?.enabled)return;
     let active=true;
     setVoucherPurchasesState('loading');
     request('/loyalty/voucher-purchases?offset='+voucherPage).then(data=>{
@@ -69,151 +88,149 @@ function AccountRewards(){
       if(active){setVoucherPurchases(data);setVoucherPurchasesState('ready');}
     }).catch(()=>{if(active)setVoucherPurchasesState('unavailable')});
     return()=>{active=false};
-  },[tab,walletTab,voucherPage,voucherReload]);
+  },[tab,status?.enabled,voucherPage,voucherReload]);
   const [busy,setBusy]=useState('');
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [coordinates,setCoordinates]=useState(null);
   const voucherRef=React.useRef(null);
-  const [redemptions,setRedemptions]=useState([]),[activeVoucher,setActiveVoucher]=useState(null);
+  const [activeVoucher,setActiveVoucher]=useState(null);
   const [copyStatus,setCopyStatus]=useState('');
   useEffect(()=>{
     if(!activeVoucher)return;
-    setCopyStatus('');
     const dialog=voucherRef.current;
-    if(!dialog)return;
-    dialog.showModal();
-    return ()=>dialog.close();
-  },[activeVoucher]);
+    if(!dialog||tab!=='wallet'){setActiveVoucher(null);return;}
+    setCopyStatus('');
+    if(dialog.showModal)dialog.showModal();
+    else dialog.setAttribute('open','');
+    const remaining=Date.parse(activeVoucher.expires_at)-Date.now();
+    const timer=window.setTimeout(()=>setActiveVoucher(null),Math.min(2147483647,Math.max(0,remaining)));
+    return ()=>{window.clearTimeout(timer);dialog.close?.();};
+  },[activeVoucher,tab]);
+  async function openVoucher(reward){
+    const current=revision.current;
+    setBusy(reward.id);setError('');setMessage('');
+    try{
+      const data=await send('/loyalty/rewards/'+reward.id+'/reserve');
+      if(current!==revision.current)return;
+      if(data?.reward_id!==reward.id||!data.code||!(Date.parse(data.expires_at)>Date.now())){
+        setError(t('Voucher expired'));return;
+      }
+      setWallet(previous=>({...previous,rewards:previous.rewards.map(r=>r.id===reward.id
+        ? {...r,status:'reserved',code:data.code,reserved_until:data.expires_at}:r)}));
+      setActiveVoucher(data);
+    }catch(e){if(current===revision.current)setError(e.message);}
+    finally{setBusy('');}
+  }
   const [cityOpen,setCityOpen]=useState(()=>location.state?.openMap===true),[cityQuery,setCityQuery]=useState(''),[cityFilter,setCityFilter]=useState('');
   const [mapProgram,setMapProgram]=useState('');
   const mapKey=(import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY||'').trim();
 
   useEffect(()=>{
-    if(tab!=='wallet'||!claims.some(claim=>claim.status==='pending'))return;
+    const pending=claims.some(claim=>claim.status==='pending');
+    if(tab!=='wallet'||walletState!=='ready'||loading||busy||(!pending&&!activeVoucher))return;
     let active=true,inFlight=false;
     async function poll(){
       if(document.hidden||inFlight)return;
+      if(activeVoucher&&Date.parse(activeVoucher.expires_at)<=Date.now()){setActiveVoucher(null);return;}
       inFlight=true;
       try{
-        const [latestClaims,latestWallet]=await Promise.all([request('/loyalty/claims'),request('/loyalty/wallet')]);
-        if(active&&Array.isArray(latestClaims)&&Array.isArray(latestWallet?.memberships)&&Array.isArray(latestWallet?.rewards)){
-          setClaims(latestClaims);setWallet(latestWallet);setClaimsState('ready');setWalletState('ready');
+        const [snapshot,history]=await Promise.allSettled([request('/loyalty/wallet'),pending?request('/loyalty/claims'):null]);
+        if(!active)return;
+        const w=snapshot.value;
+        if(Array.isArray(w?.memberships)&&Array.isArray(w?.rewards)){
+          setWallet(w);setMemberships(w.memberships);
+          const current=w.rewards.find(r=>r.id===activeVoucher?.reward_id);
+          if(activeVoucher&&(current?.status!=='reserved'||current.code!==activeVoucher.code)){
+            setActiveVoucher(null);
+            if(current?.status==='redeemed')setMessage(t('Redeemed'));
+          }
+          if(Array.isArray(history.value)){setClaims(history.value);setClaimsState('ready');}
         }
-      }catch{ /* Preserve the current wallet; the existing refresh action can retry. */ }
-      finally{inFlight=false}
+      }finally{inFlight=false;}
     }
-    const timer=window.setInterval(poll,15000);
+    const timer=window.setInterval(poll,activeVoucher?10000:15000);
     document.addEventListener('visibilitychange',poll);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',poll)};
-  },[tab,claims.some(claim=>claim.status==='pending')]);
+  },[tab,walletState,loading,busy,activeVoucher,claims.some(claim=>claim.status==='pending')]);
 
-  async function refresh(locationOverride=coordinates, activeTab=tab){
-    setError('');setLoading(true);
-    if(activeTab==='wallet'){setWalletState('loading');setRedemptionsState('loading');setClaimsState('loading');}
+  async function refresh(locationOverride=coordinates, activeTab=tab, pageOffset=0, cityOverride=cityFilter){
+    const current=++revision.current;
+    receiptSearchRevision.current++;setReceiptSearchPage(null);setReceiptSearching(false);setReceiptSearchError(false);
+    setError('');setLoading(true);setReceiptFailure(false);
+    if(activeTab==='wallet'){setWalletState('loading');setClaimsState('loading');}
     if(activeTab==='offers'||activeTab==='receipts')setMembershipsState('loading');
     if(activeTab==='receipts')setClaimsState('loading');
     try{
-      const s=await request('/loyalty/status');setStatus(s);
+      const s=await request('/loyalty/status');
+      if(current!==revision.current)return;
+      setStatus(s);
       if(!s.enabled){
         setOffers([]);setPromotions([]);setClaims([]);setWallet({memberships:[],rewards:[]});
         setMemberships([]);setMembershipsState('unavailable');setWalletState('unavailable');
         return;
       }
+      // Voucher history is independent of the Wallet and campaign feeds.
+      if(activeTab==='voucher-purchases')return;
       const qp=locationOverride ? '?latitude='+encodeURIComponent(locationOverride.latitude)+'&longitude='+encodeURIComponent(locationOverride.longitude)+'&radius_km=10' : '';
-      // Browsing programs does not depend on the newer reward reconciliation schema.
-      if(activeTab==='offers'){
-        const o=await request('/loyalty/offers'+qp);setOffers(Array.isArray(o)?o:[]);
-        try{
-          const snapshot=await request('/loyalty/memberships');
-          setMemberships(Array.isArray(snapshot?.memberships)?snapshot.memberships:[]);
-          setMembershipsState('ready');
-        }catch{setMembershipsState('unavailable');}
-        try{
-          const pr=await request('/loyalty/promotions');
-          setPromotions(Array.isArray(pr)?pr:[]);
-          setCampaignState('ready');
-        }catch{
-          setPromotions([]);setCampaignState('unavailable');
+      const paged=activeTab==='offers'&&s.discovery_page_enabled===true;
+      const pageQuery=new URLSearchParams({offset:String(pageOffset),city:cityOverride||'',program_id:promotedProgram||''});
+      if(locationOverride){pageQuery.set('latitude',locationOverride.latitude);pageQuery.set('longitude',locationOverride.longitude)}
+      const walletView=activeTab==='wallet';
+      const needsReceipts=activeTab!=='offers';
+      const canReadClaims=needsReceipts&&(s.receipt_v06_enabled||s.customer_codes_v12_enabled||s.claims_read_enabled);
+      // One status gate, then independent reads. An old tab cannot publish a later response.
+      const [account,programs,media,saved,history]=await Promise.allSettled([
+        request(walletView?'/loyalty/wallet':'/loyalty/memberships'),
+        paged?request('/loyalty/discovery-page?'+pageQuery):request('/loyalty/offers'+(activeTab==='offers'?qp:'')),paged?null:request('/loyalty/promotions'),
+        needsReceipts?request('/loyalty/receipts'):null,
+        canReadClaims?request('/loyalty/claims'):null
+      ]);
+      if(current!==revision.current)return;
+      const snapshot=account.value;
+      const known=Array.isArray(snapshot?.memberships);
+      setMemberships(known?snapshot.memberships:[]);
+      setMembershipsState(known?'ready':'unavailable');
+      if(paged){
+        const result=programs.value;
+        if(!Array.isArray(result?.offers)||!Array.isArray(result?.promotions)||!Number.isSafeInteger(result.count)){
+          setOffers([]);setPromotions([]);setDiscoveryPage(null);setCampaignState('unavailable');
+          throw programs.reason||Error(t('Campaign feed temporarily unavailable.'));
         }
-      }else if(activeTab==='wallet'){
-        try{
-          const w=await request('/loyalty/wallet');
-          setWallet(w||{memberships:[],rewards:[]});
-          setWalletState('ready');
-          setMemberships(Array.isArray(w?.memberships)?w.memberships:[]);
-          setMembershipsState('ready');
-        }catch(e){
-          // Do not present empty data as "No programs joined" when the request failed.
-          setWalletState('unavailable');
-          throw e;
-        }
-        try{
-          const rows=await request('/loyalty/redemptions');
-          setRedemptions(Array.isArray(rows)?rows:[]);
-          setRedemptionsState('ready');
-        }catch{
-          // The b10 discount ledger might not be migrated even when Wallet works.
-          setRedemptionsState('unavailable');
-        }
-        // Saved receipts and merchant-verified claim status belong to My wallet.
-        // A partial failure never enables an unsafe receipt action.
-        try{
-          const r=await request('/loyalty/receipts');
-          setReceipts(Array.isArray(r.receipts)?r.receipts:[]);
-        }catch{setReceipts([]);setClaimsState('unavailable');}
-        try{
-          const o=await request('/loyalty/offers');
-          setOffers(Array.isArray(o)?o:[]);
-        }catch{setOffers([]);}
-        if(s.receipt_v06_enabled||s.customer_codes_v12_enabled||s.claims_read_enabled){
-          try{
-            const cl=await request('/loyalty/claims');
-            if(!Array.isArray(cl))throw Error('Invalid claim response');
-            setClaims(cl);setClaimsState('ready');
-          }catch{setClaimsState('unavailable');}
-        }else{setClaims([]);setClaimsState('disabled');}
-        try{
-          const pr=await request('/loyalty/promotions');
-          setPromotions(Array.isArray(pr)?pr:[]);
-        }catch{setPromotions([]);}
-      }else if(activeTab==='receipts'){
-        // The locally owned receipts must remain visible if Business is not ready.
-        const r=await request('/loyalty/receipts');setReceipts(r.receipts||[]);
-        try{
-          const snapshot=await request('/loyalty/memberships');
-          setMemberships(Array.isArray(snapshot?.memberships)?snapshot.memberships:[]);
-          setMembershipsState('ready');
-        }catch{setMembershipsState('unavailable');}
-        const o=await request('/loyalty/offers').catch(()=>[]);
-        setOffers(Array.isArray(o)?o:[]);
-        try{
-          const pr=await request('/loyalty/promotions');
-          setPromotions(Array.isArray(pr)?pr:[]);
-          setCampaignState('ready');
-        }catch{setPromotions([]);setCampaignState('unavailable');}
-        if(s.receipt_v06_enabled||s.customer_codes_v12_enabled||s.claims_read_enabled){
-          try{
-            const cl=await request('/loyalty/claims');
-            if(!Array.isArray(cl))throw Error('Invalid receipt status response');
-            setClaims(cl);setClaimsState('ready');
-          }catch{
-            // Missing claim data is not evidence of an unclaimed receipt.
-            setClaimsState('unavailable');
-          }
-        }else{setClaims([]);setClaimsState('disabled');}
+        setOffers(result.offers);setPromotions(result.promotions);setDiscoveryPage({offset:pageOffset,count:result.count,next:result.next_offset});setCampaignState('ready');
+      }else{
+        setDiscoveryPage(null);
+        setOffers(Array.isArray(programs.value)?programs.value:[]);
+        setPromotions(Array.isArray(media.value)?media.value:[]);
+        setCampaignState(Array.isArray(media.value)?'ready':'unavailable');
       }
+      if(needsReceipts){
+        const valid=Array.isArray(saved.value?.receipts);
+        setReceipts(valid?saved.value.receipts:[]);setReceiptFailure(!valid);
+        setClaims(Array.isArray(history.value)?history.value:[]);
+        setClaimsState(!canReadClaims?'disabled':Array.isArray(history.value)?'ready':'unavailable');
+      }
+      if(walletView){
+        if(!known||!Array.isArray(snapshot.rewards)){
+          setWalletState('unavailable');throw account.reason||Error(t('Retry Wallet'));
+        }
+        setWallet(snapshot);setWalletState('ready');
+      }
+      if(activeTab==='offers'&&programs.status==='rejected')throw programs.reason;
     }catch(e){
+      if(current!==revision.current)return;
+      if(activeTab==='receipts')setReceiptFailure(true);
       setError(e?.status===429
         ? 'Rewards requests are temporarily limited. Please retry later.'
         : e?.status===503
           ? 'The Rewards service cannot load this information right now. Your memberships have not been confirmed as empty; please retry when service maintenance is complete.'
           : e?.message||'Could not load Rewards.');
-    }finally{setLoading(false);}
+    }finally{if(current===revision.current)setLoading(false);}
   }
-  useEffect(()=>{refresh(null,tab);},[tab]);
+  useEffect(()=>{refresh(null,tab);return ()=>{revision.current++;};},[tab]);
   useEffect(()=>{
+    if(loading||!status?.enabled||tab==='receipts'||tab==='voucher-purchases'||(tab==='wallet'&&walletTab!=='joined'))return;
     let active=true,inFlight=false;
     const qp=coordinates?'?latitude='+encodeURIComponent(coordinates.latitude)+'&longitude='+encodeURIComponent(coordinates.longitude)+'&radius_km=10':'';
     async function poll(){
@@ -221,23 +238,32 @@ function AccountRewards(){
       if(document.hidden||inFlight)return;
       inFlight=true;
       try{
-        const [o,pr]=await Promise.all([request('/loyalty/offers'+qp),request('/loyalty/promotions')]);
-        if(active){setOffers(Array.isArray(o)?o:[]);setPromotions(Array.isArray(pr)?pr:[]);setCampaignState('ready');}
-      }catch{ /* Local expiration still removes already-known ended campaigns. */ }
+        if(tab==='offers'&&status.discovery_page_enabled){
+          const query=new URLSearchParams({offset:String(discoveryPage?.offset||0),city:cityFilter||'',program_id:promotedProgram||''});
+          if(coordinates){query.set('latitude',coordinates.latitude);query.set('longitude',coordinates.longitude)}
+          const page=await request('/loyalty/discovery-page?'+query);
+          if(!Array.isArray(page?.offers)||!Array.isArray(page?.promotions)||!Number.isSafeInteger(page.count))throw Error('Invalid feed');
+          if(active){setOffers(page.offers);setPromotions(page.promotions);setDiscoveryPage({offset:discoveryPage?.offset||0,count:page.count,next:page.next_offset});setCampaignState('ready')}
+        }else{
+          const [o,pr]=await Promise.all([request('/loyalty/offers'+qp),request('/loyalty/promotions')]);
+          if(active){setOffers(Array.isArray(o)?o:[]);setPromotions(Array.isArray(pr)?pr:[]);setCampaignState('ready');}
+        }
+      }catch{if(active&&tab==='offers'&&status.discovery_page_enabled){setOffers([]);setPromotions([]);setCampaignState('unavailable')}}
       finally{inFlight=false;}
     }
     const timer=window.setInterval(poll,15000);
     window.addEventListener('focus',poll);document.addEventListener('visibilitychange',poll);
     const tick=window.setInterval(()=>setOfferClock(Date.now()),1000);
     return()=>{active=false;window.clearInterval(timer);window.clearInterval(tick);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
-  },[coordinates,tab]);
+  },[coordinates,tab,walletTab,loading,status?.enabled,status?.discovery_page_enabled,discoveryPage?.offset,cityFilter,promotedProgram]);
   useEffect(()=>{
     const requested=new URLSearchParams(location.search).get('tab');
-    if(['offers','wallet','receipts'].includes(requested)&&requested!==tab)setTab(requested);
+    if(['offers','wallet','voucher-purchases','receipts'].includes(requested)&&requested!==tab)setTab(requested);
   },[location.search]);
 
   function selectView(next){
     if(next==='wallet'&&tab!=='wallet')setWalletTab('joined');
+    if(next==='voucher-purchases'&&tab!==next){setVoucherPage(0);setVoucherPurchasesState('loading');}
     setTab(next);
     const params=new URLSearchParams(location.search);
     if(next==='offers')params.delete('tab');else params.set('tab',next);
@@ -248,10 +274,12 @@ function AccountRewards(){
   function nearMe(){
     setError('');setMessage('');
     if(!navigator.geolocation){setCityOpen(true);return;}
+    const current=revision.current;
     navigator.geolocation.getCurrentPosition(pos=>{
+      if(current!==revision.current)return;
       const where={latitude:pos.coords.latitude,longitude:pos.coords.longitude};
-      setCityFilter('');setCoordinates(where);refresh(where);
-    },()=>setCityOpen(true),
+      setCityFilter('');setCoordinates(where);refresh(where,'offers',0,'');
+    },()=>{if(current===revision.current)setCityOpen(true);},
     {enableHighAccuracy:false,timeout:9000,maximumAge:60000});
   }
   function browseCity(event){
@@ -259,19 +287,29 @@ function AccountRewards(){
     const city=cityQuery.trim();
     if(city.length<2)return;
     setCityFilter(city);setCoordinates(null);setTab('offers');setCityOpen(false);
-    refresh(null,'offers');
+    refresh(null,'offers',0,city);
   }
   async function perform(key,fn,success){
     setBusy(key);setError('');setMessage('');
-    try{const result=await fn();setMessage(success(result));await refresh();}
-    catch(e){setError(e.message);}finally{setBusy('');}
+    const current=revision.current;
+    try{const result=await fn();if(current===revision.current){setMessage(success(result));await refresh();}}
+    catch(e){if(current===revision.current)setError(e.message);}finally{setBusy('');}
   }
+  // A reserved card must become renewable even when the checkout dialog is closed.
+  useEffect(()=>{
+    if(tab!=='wallet'||walletTab!=='available')return;
+    const deadlines=wallet.rewards.filter(r=>r.status==='reserved').map(r=>Date.parse(r.reserved_until)).filter(d=>d>Date.now());
+    if(!deadlines.length)return;
+    const timer=setTimeout(()=>setOfferClock(Date.now()),Math.min(2147483647,Math.min(...deadlines)-Date.now()+10));
+    return ()=>clearTimeout(timer);
+  },[tab,walletTab,wallet,offerClock]);
   const joined=new Set(memberships.map(m=>m.program_id));
   const canJoin=membershipsState==='ready';
   // City search filters published Pruvs merchants by their registered store address.
   // It does not claim that Google Maps businesses are registered with Pruvs.
-  const cityMatches=(text,city)=>String(text||'').toLocaleLowerCase().includes(city.toLocaleLowerCase());
-  const shownOffers=(cityFilter?offers.filter(o=>cityMatches(o.store?.address,cityFilter)||cityMatches(o.store?.name,cityFilter)||cityMatches(o.merchant_name,cityFilter)):offers)
+  const cityKey=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const cityMatches=(text,city)=>cityKey(text).includes(cityKey(city));
+  const shownOffers=(cityFilter&&!status?.discovery_page_enabled?offers.filter(o=>cityMatches(o.store?.address,cityFilter)||cityMatches(o.store?.name,cityFilter)||cityMatches(o.merchant_name,cityFilter)):offers)
     .slice().sort((a,b)=>Number(b.program.id===promotedProgram)-Number(a.program.id===promotedProgram));
   const areaPreviewOffers=offers.filter(o=>!cityQuery.trim()||cityMatches(o.store?.address,cityQuery.trim())||cityMatches(o.store?.name,cityQuery.trim())||cityMatches(o.merchant_name,cityQuery.trim()));
   const mappedOffer=areaPreviewOffers.find(o=>o.program.id===mapProgram)||areaPreviewOffers[0];
@@ -282,11 +320,11 @@ function AccountRewards(){
   for(const promotion of activePromotions){
     if(!activePromotionByProgram.has(promotion.program_id))activePromotionByProgram.set(promotion.program_id,promotion);
   }
-  const featuredPromotions=cityFilter?[]:activePromotions
-    .filter(p=>byProgram.has(p.program_id));
+  const shownProgramIds=new Set(shownOffers.map(o=>o.program.id));
+  const featuredPromotions=activePromotions.filter(p=>shownProgramIds.has(p.program_id))
+    .sort((a,b)=>Number(b.program_id===promotedProgram)-Number(a.program_id===promotedProgram));
   const featuredPrograms=new Set(featuredPromotions.map(p=>p.program_id));
   const remainingOffers=shownOffers.filter(o=>!featuredPrograms.has(o.program.id));
-  const selectedFeaturedCampaign=featuredPromotions.find(p=>p.program_id===promotedProgram);
   // Business is the authority for merchant eligibility. Old Business versions
   // without this flag fail closed for receipt claims, not for program discovery.
   const eligibleReceiptOffers=offers.filter(o=>o.receipt_pilot_allowed===true);
@@ -295,18 +333,17 @@ function AccountRewards(){
     return active?{...o, promotionHeadline:active.headline}:o;
   });
   const availableVouchers=(wallet.rewards||[]).filter(r=>['available','reserved'].includes(r.status));
-  const redeemedRewards=(wallet.rewards||[]).filter(r=>r.status==='redeemed'&&!redemptions.some(x=>x.reward_id===r.id));
-  const sortedClaims=[...claims].sort((a,b)=>(Date.parse(b.submitted_at)||0)-(Date.parse(a.submitted_at)||0));
-  const receiptByRef=new Map(receipts.map(r=>[r.receipt_ref,r]));
+
   return <>
-    <Title kind={tab==="wallet"?"wallet":tab==="receipts"?"receipts":"rewards"} eyebrow={t("PRUVS REWARDS")} title={t(tab==='wallet'?'My loyalty wallet':tab==='receipts'?'Saved receipts':'Discover local loyalty programs')}>
+    <Title kind={['wallet','voucher-purchases'].includes(tab)?"wallet":tab==="receipts"?"receipts":"rewards"} eyebrow={t("PRUVS REWARDS")} title={t(tab==='wallet'?'My loyalty wallet':tab==='voucher-purchases'?'Voucher purchases':tab==='receipts'?'Saved receipts':'Discover local loyalty programs')}>
     </Title>
-    <div className="pruvs-rewards-workspace">
+    <div className="pruvs-rewards-workspace rewards-three-views">
     <nav className="pruvs-rewards-view-nav" aria-label={t("Rewards views")}>
       <span className="pruvs-rewards-view-nav-title">{t('Your rewards')}</span>
       {[
         ['offers',Compass,'Discover','Find local loyalty programs'],
         ['wallet',WalletCards,'My wallet','Track progress and rewards'],
+        ['voucher-purchases',CircleCheck,'Voucher purchases','Review voucher savings'],
       ].map(([key,Icon,label,description])=><button type="button" key={key} aria-label={t(label)} aria-current={tab===key?'page':undefined} className={tab===key?'selected':''} onClick={()=>selectView(key)}>
         <Icon size={19}/><span><strong>{t(label)}</strong></span><ChevronRight size={15}/>
       </button>)}
@@ -314,6 +351,25 @@ function AccountRewards(){
     <section className="pruvs-rewards-view">
     {error&&<Message error={error}/>} {message&&<Message>{message}</Message>}
     {loading&&<Spinner/>}
+    {!loading&&receiptFailure&&(tab==='receipts'||(tab==='wallet'&&walletTab==='joined'))&&
+      <button type="button" onClick={()=>refresh()}><RefreshCcw size={16}/> {t('Saved receipts')} · {t('Retry')}</button>}
+    {!loading&&status?.enabled&&(tab==='receipts'||(tab==='wallet'&&walletTab==='joined'))&&<details className="ledger">
+      <summary>{t('Find older receipts')}</summary>
+      <form className="row wrap" onSubmit={e=>{e.preventDefault();findOlderReceipts()}}>
+        <input aria-label={t('Search saved receipts')} placeholder={t('Merchant name or receipt number')} maxLength={120} value={receiptQuery} onChange={e=>setReceiptQuery(e.target.value)}/>
+        <button type="submit" disabled={receiptSearching}>{t('Search')}</button>
+      </form>
+      {receiptSearchError&&<p role="alert">{t('Receipt search is temporarily unavailable.')}</p>}
+      {receiptSearching&&<p role="status">{t('Loading…')}</p>}
+      {!receiptSearching&&!receiptSearchError&&receiptSearchPage&&<>
+        {receiptSearchPage.receipts.map(row=><div className="rewards-wallet-row" key={row.case_id}><span>{row.merchant_name} · #{row.case_id}</span><Link to={'/receipt/'+row.case_id}>{t('View receipt')}</Link></div>)}
+        {!receiptSearchPage.receipts.length&&<p>{t('No matching receipts')}</p>}
+        <div className="row wrap"><button type="button" disabled={receiptOffset===0} onClick={()=>findOlderReceipts(receiptSearch,Math.max(0,receiptOffset-20))}>{t('Previous')}</button>
+          <small>{receiptSearchPage.count?receiptOffset+1:0}–{receiptOffset+receiptSearchPage.receipts.length} / {receiptSearchPage.count}</small>
+          <button type="button" disabled={receiptSearchPage.next_offset==null} onClick={()=>findOlderReceipts(receiptSearch,receiptSearchPage.next_offset)}>{t('Next')}</button></div>
+        {tab==='wallet'&&<small>{t('Matching receipts are added to the receipt selection in your joined campaigns.')}</small>}
+      </>}
+    </details>}
     {status && !status.enabled && <Panel title={t("Loyalty pilot not enabled")}>
       <p>{t("Rewards will appear when the Pruvs-to-Business connection is enabled by the operator. Your existing receipts are unchanged.")}</p>
     </Panel>}
@@ -322,18 +378,17 @@ function AccountRewards(){
         <p>{t("We could not verify which programs you have already joined. Joining is temporarily disabled to avoid accidental duplicate actions.")}</p>
         <button type="button" onClick={()=>refresh(null,'offers')}><RefreshCcw size={16}/> {t("Retry membership check")}</button>
       </Panel>}
-      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning"> {t("Featured campaigns are currently unavailable. Published loyalty programs are still available below.")} </p>}
-      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> {t("Offers near me")}</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> {t("Search area on map")}</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null);}} disabled={!!busy}><Compass size={17}/> {t("All offers")}</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> {t("Refresh")}</button></div>
+      {campaignState==='unavailable'&&<p role="status" className="pruvs-v7152-partial-warning"> {t(status?.discovery_page_enabled?'Campaign feed temporarily unavailable.':'Featured campaigns are currently unavailable. Published loyalty programs are still available below.')} </p>}
+      <div className="row wrap rewards-actions"><button type="button" onClick={nearMe} disabled={!!busy}><MapPin size={17}/> {t("Offers near me")}</button><button type="button" onClick={()=>setCityOpen(true)} disabled={!!busy}><Search size={17}/> {t("Search area on map")}</button><button type="button" onClick={()=>{setCityFilter('');setCoordinates(null);refresh(null,'offers',0,'');}} disabled={!!busy}><Compass size={17}/> {t("All offers")}</button><button type="button" onClick={()=>refresh()} disabled={!!busy}><RefreshCcw size={17}/> {t("Refresh")}</button></div>
       {cityFilter&&<p className="pruvs-v7150-city-status">{t("Showing Pruvs merchant programs matching")} <strong>{cityFilter}</strong>. <button type="button" onClick={()=>setCityOpen(true)}>{t("Change city")}</button></p>}
       {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">{t("Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.")}</p>}
       {featuredPromotions.length>0&&<section className="rewards-featured">
         <h2>{t('Featured merchant promotions')}</h2>
-        <CampaignCarousel key={selectedFeaturedCampaign?.id||'featured'} campaigns={featuredPromotions}
-          label={t('Featured merchant promotions')} initialCampaignId={selectedFeaturedCampaign?.id} renderCampaign={p=>{
+        <div className="rewards-vertical-feed">{featuredPromotions.map(p=>{
             const offer=byProgram.get(p.program_id);
             const member=joined.has(p.program_id);
             const description=offer?.program.description;
-            return <Panel className="rewards-card rewards-promotion">
+            return <Panel key={p.id} className="rewards-card rewards-promotion">
               {hasCampaignCreative(p)?<CampaignCreative promotion={p}/>:
                 <><small className="rewards-promo-tag">{t("LOCAL PROMOTION ·")} {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
               {p.program_title&&p.program_title!==p.headline&&<strong>{p.program_title}</strong>}
@@ -346,7 +401,7 @@ function AccountRewards(){
                 {member?<><CheckCircle2 size={16}/> {t('Joined')}</>:t(busy===p.program_id?'Joining…':'Join promoted program')}
               </button>
             </Panel>;
-          }}/>
+          })}</div>
       </section>}
       <div className="rewards-cards">{remainingOffers.map(o=><Panel key={o.program.id} className="rewards-card"><div className="rewards-icon"><Gift size={22}/></div><small className="muted">{o.merchant_name} · {o.store.name}</small>
         {activePromotionByProgram.has(o.program.id)&&hasCampaignCreative(activePromotionByProgram.get(o.program.id))&&
@@ -356,7 +411,8 @@ function AccountRewards(){
         <button type="button" className="primary" disabled={!!busy || !canJoin || joined.has(o.program.id)} onClick={()=>perform(o.program.id,()=>send('/loyalty/programs/'+o.program.id+'/join'),()=> 'Joined '+o.program.title+'.')}>{joined.has(o.program.id)?<><CheckCircle2 size={16}/> {t("Joined")}</>:busy===o.program.id?'Joining…':'Join loyalty program'}</button>
       </Panel>)}
       </div>
-      {!remainingOffers.length&&!featuredPromotions.length&&!error&&<Panel><p>{cityFilter?'No published Pruvs loyalty programs match this city. Try another city or choose All offers.':'No published merchant programs are available yet. Once merchants publish programs, they will appear here.'}</p></Panel>}
+      {discoveryPage&&<div className="row wrap"><button type="button" disabled={!discoveryPage.offset||!!busy} onClick={()=>refresh(coordinates,'offers',Math.max(0,discoveryPage.offset-12))}>{t('Previous')}</button><small>{discoveryPage.count?Math.min(discoveryPage.offset+1,discoveryPage.count):0}–{Math.min(discoveryPage.offset+offers.length,discoveryPage.count)} / {discoveryPage.count}</small><button type="button" disabled={discoveryPage.next==null||!!busy} onClick={()=>refresh(coordinates,'offers',discoveryPage.next)}>{t('Next')}</button></div>}
+      {!remainingOffers.length&&!featuredPromotions.length&&!error&&campaignState!=='unavailable'&&<Panel><p>{cityFilter?'No published Pruvs loyalty programs match this city. Try another city or choose All offers.':'No published merchant programs are available yet. Once merchants publish programs, they will appear here.'}</p></Panel>}
     </>}
     {!loading && status?.enabled && tab==='wallet' && walletState!=='ready' &&
       <Panel title={t("Wallet temporarily unavailable")}>
@@ -367,27 +423,27 @@ function AccountRewards(){
       <nav className="wallet-category-tabs" aria-label={t('Wallet categories')}>
         {[
           ['joined',Gift,'Joined campaigns',(wallet.memberships||[]).length],
-          ['available',TicketCheck,'Available vouchers',availableVouchers.length],
-          ['redeemed',CircleCheck,'Voucher purchases',voucherPurchasesState==='ready'?voucherPurchases.count:null],
-          ['purchases',ReceiptText,'Purchase history',claimsState==='ready'?claims.length:null]
-        ].map(([id,Icon,label,count])=><button type="button" key={id} aria-current={walletTab===id?'page':undefined} onClick={()=>{if(id==='redeemed'&&walletTab!==id)setVoucherPage(0);setWalletTab(id)}}><Icon size={18}/><span>{t(label)}</span>{count!=null&&<small>{count}</small>}</button>)}
+          ['available',TicketCheck,'Available vouchers',availableVouchers.length]
+        ].map(([id,Icon,label,count])=><button type="button" key={id} aria-current={walletTab===id?'page':undefined} onClick={()=>setWalletTab(id)}><Icon size={18}/><span>{t(label)}</span>{count!=null&&<small>{count}</small>}</button>)}
       </nav>
       {walletTab==='available'&&<Panel title={t("Available vouchers")}>
         {availableVouchers.length?<div className="pruvs-rewards-cards">{availableVouchers.map(r=>{
           const program=byProgram.get(r.program_id)?.program;
+          const amount=r.reward_minor??program?.reward_minor;
+          const currency=r.currency||program?.currency;
           const reservedUntil=Date.parse(r.reserved_until||'');
-          const voucherExpired=r.status==='reserved'&&(!Number.isFinite(reservedUntil)||reservedUntil<=Date.now());
+          const voucherExpired=r.status==='reserved'&&(!r.code||!Number.isFinite(reservedUntil)||reservedUntil<=Date.now());
           const state=voucherExpired?'Voucher expired':r.status==='available'?'Ready to use':r.status==='reserved'?'Voucher active':r.status==='redeemed'?'Redeemed':r.status==='forfeited'?'Forfeited':r.status;
           return <article className="pruvs-reward-card" data-state={voucherExpired?"expired":r.status} key={r.id+'-'+state}>
             <span className={'pruvs-reward-card-icon '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'ready':'')}><TicketCheck size={21}/></span>
-            <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{byProgram.get(r.program_id)?.merchant_name||t('MERCHANT REWARD')}</span>
-              <h3>{program?.title||t('Your loyalty reward')}</h3>
-              <strong className="pruvs-reward-value">{program?money((program.reward_minor||0)/100,program.currency||'RON')+' '+t('discount'):t('Reward unlocked')}</strong>
+            <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{r.merchant_name||byProgram.get(r.program_id)?.merchant_name||t('MERCHANT REWARD')}</span>
+              <h3>{r.program_title||program?.title||t('Your loyalty reward')}</h3>
+              <strong className="pruvs-reward-value">{Number.isSafeInteger(amount)&&currency?money(amount/100,currency)+' '+t('discount'):t('Reward unlocked')}</strong>
               <span className={'pruvs-rewards-status '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'active':'muted')}><CircleCheck size={13}/>{t(state)}</span>
               <details className="voucher-info"><summary>{t("Voucher details")}</summary><p>{voucherExpired?t('This voucher expired. Generate a fresh checkout QR before paying.'):r.status==='available'?t('Show the checkout QR to the merchant before you pay.'):r.status==='reserved'?t('Present this voucher before it expires; the merchant confirms it after the sale.'):r.status==='redeemed'?t('This reward has been used.'):t('This reward is no longer available.')}</p></details>
               {r.status==='reserved'&&!voucherExpired&&<small>{t('Expires')} {new Date(reservedUntil).toLocaleString(document.documentElement.lang||undefined)}</small>}
             </div>
-            {(r.status==='available'||voucherExpired)&&<button type="button" className="primary" disabled={!!busy} onClick={()=>perform(r.id,()=>send('/loyalty/rewards/'+r.id+'/reserve'),data=>{setActiveVoucher({...data,program_id:r.program_id});return 'Voucher ready. Present the QR code to the merchant before checkout.';})}>{busy===r.id?t('Preparing…'):voucherExpired?t('Generate new checkout QR'):t('Show checkout QR')}</button>}
+            {(r.status==='available'||voucherExpired)&&<button type="button" className="primary" disabled={!!busy} onClick={()=>openVoucher(r)}>{busy===r.id?t('Preparing…'):voucherExpired?t('Generate new checkout QR'):t('Show checkout QR')}</button>}
             {r.status==='reserved'&&!voucherExpired&&r.code&&<button type="button" className="secondary" onClick={()=>setActiveVoucher({reward_id:r.id,code:r.code,expires_at:r.reserved_until,program_id:r.program_id})}>{t('Open voucher')}</button>}
           </article>;
         })}</div>:<div className="pruvs-rewards-empty"><span><Gift size={24}/></span><div><strong>{t('No rewards unlocked yet')}</strong><p>{t('Merchant-approved purchases move your progress forward. Your reward will appear here as soon as you earn it.')}</p><button type="button" className="secondary" onClick={()=>selectView('offers')}>{t('Explore loyalty programs')} <ChevronRight size={15}/></button></div></div>}
@@ -431,18 +487,24 @@ function AccountRewards(){
                     perform('leave-'+m.program_id,()=>send('/loyalty/programs/'+m.program_id+'/leave',{confirm_forfeit:true}),()=>getLanguage()==='ro'?'Ai părăsit programul. Bonurile asociate nu pot fi refolosite.':'You left '+(m.title||'the program')+'. Its linked receipts cannot be reused.');
                 }}>{t("Leave program")}</button>
             </div>
+            {rewardCount>0&&<div className="pruvs-package-ready">
+              <TicketCheck size={20} aria-hidden="true"/> {t('Reward ready — redeem it before earning more receipts.')}
+              <button type="button" className="secondary" onClick={()=>setWalletTab('available')}>{t('View available vouchers')}</button>
+            </div>}
+            {rewardCount===0&&claimsState!=='unavailable'&&<>
             <div className="pruvs-rewards-progress-card">
               <div className="pruvs-rewards-progress-label"><strong>{collected} <small>{t('of')}</small> {target}</strong><span>{t('receipts collected')}</span></div>
               <Stamps target={target} approved={Number(m.stamps)||0} pending={pending.length} review={packageComplete}/>
               <progress max={target} value={collected} aria-label={t('Receipt collection progress')}/>
-              <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):rewardCount>0?t('Reward ready — redeem it before earning more receipts.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available vouchers.')}</p>
+              <p>{packageComplete?t('Your complete receipt package is under merchant review. Your voucher QR becomes available after approval.'):pending.length>0?t('Receipts are being collected. Review starts when the required number is reached.'):remaining>0?t('Add')+' '+remaining+' '+t(remaining===1?'more verified receipt to unlock your reward.':'more verified receipts to unlock your reward.'):t('You reached the purchase goal. Check Available vouchers.')}</p>
             </div>
-            <section className="pruvs-package-receipts" aria-label={t('Receipts for')+' '+(m.title||t('Loyalty program'))}>
+            </>}
+            {(rewardCount===0||linked.length>0||claimsState==='unavailable')&&<section className="pruvs-package-receipts" aria-label={t('Receipts for')+' '+(m.title||t('Loyalty program'))}>
               <div className="pruvs-package-head"><strong>{t("Receipts linked to this campaign")}</strong>
-                <small>{pending.length} {t("awaiting package review ·")} {remaining} {t(remaining===1?'receipt slot remaining':'receipt slots remaining')}</small>
+                {rewardCount===0&&claimsState==='ready'&&<small>{pending.length} {t("awaiting package review ·")} {remaining} {t(remaining===1?'receipt slot remaining':'receipt slots remaining')}</small>}
               </div>
-              {!offer&&<p className="muted">{t("This campaign is not currently accepting purchase verification.")}</p>}
-              {offer&&!status?.receipt_v06_enabled&&<p className="muted">{t("Campaign purchase verification is not enabled for this account in the current environment.")}</p>}
+              {rewardCount===0&&!offer&&<p className="muted">{t("This campaign is not currently accepting purchase verification.")}</p>}
+              {rewardCount===0&&offer&&!status?.receipt_v06_enabled&&<p className="muted">{t("Campaign purchase verification is not enabled for this account in the current environment.")}</p>}
               {claimsState==='unavailable'&&<p role="status">{t("Receipt status could not be loaded. Receipt submission is unavailable until verification is restored.")}</p>}
               {claimsState==='ready'&&<>
                 {linked.length>0?<ol className="pruvs-package-list">
@@ -457,7 +519,7 @@ function AccountRewards(){
                       </div>
                     </li>;
                   })}
-                </ol>:<p className="muted">{t("No receipts linked yet. Add one saved receipt per required purchase.")}</p>}
+                </ol>:rewardCount===0&&<p className="muted">{t("No receipts linked yet. Add one saved receipt per required purchase.")}</p>}
                 {verificationChoices.length>0&&offer&&status?.receipt_v06_enabled&&
                   <div className="pruvs-package-add">
                     <strong>{t("Add a receipt to this campaign")}</strong>
@@ -469,16 +531,27 @@ function AccountRewards(){
                       caseId={receipt.case_id} userId={user?.id} storageMode={receipt.storage_mode}
                       programs={[offer]} existingClaim={choice?.claim} onFinished={()=>refresh(null,'wallet')}/>
                   </div>}
-                {!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">{t("Scan a receipt to continue this campaign")}</Link>}
-                {rewardCount>0&&<div className="pruvs-package-ready">{t("You have an unused reward. Redeem it before beginning another package of receipts.")} <button type="button" className="secondary" onClick={()=>setWalletTab('available')}>{t('View available vouchers')}</button></div>}
-                {remaining===0&&pending.length>0&&<p className="pruvs-package-ready">{t("All required receipts are linked. Your package is under review. Your voucher QR will appear after merchant approval.")}</p>}
+                {!receiptFailure&&!verificationChoices.length&&remaining>0&&rewardCount===0&&<Link to="/upload">{t("Scan a receipt to continue this campaign")}</Link>}
                 {m.status!=='published'&&<p className="muted">{t("Program paused. Existing receipt records remain linked; new QR submissions require an active program.")}</p>}
               </>}
-            </section>
+            </section>}
           </div>;
         }):<p>{t("No programs joined yet. Start in Discover.")}</p>}
       </Panel>}
-      {walletTab==='redeemed'&&<Panel title={t('Voucher purchases')}>
+       {activeVoucher&&<dialog ref={voucherRef} className="pruvs-v7151-voucher"
+          aria-label={t("Merchant checkout voucher")} onCancel={()=>setActiveVoucher(null)}>
+          <h2>{t("Your reward is ready")}</h2><p>{t("Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.")}</p>
+          <QRCodeSVG size={240} marginSize={4} bgColor="#ffffff" fgColor="#000000" level="M" value={activeVoucher.code} title={t("One-time voucher QR code")} />
+          <strong>{activeVoucher.code}</strong><small>{t("Expires")} {new Date(activeVoucher.expires_at).toLocaleString(document.documentElement.lang||undefined)}</small>
+          <button type="button" onClick={async()=>{
+            try{await navigator.clipboard.writeText(activeVoucher.code);setCopyStatus('Code copied')}
+            catch{setCopyStatus('Select the code to copy it manually')}
+          }}>{t("Copy code")}</button>
+          {copyStatus&&<span role="status">{t(copyStatus)}</span>}
+          <button type="button" className="secondary" onClick={()=>{setActiveVoucher(null);refresh(null,'wallet')}}>{t("Close and refresh")}</button>
+         </dialog>}
+    </>}
+      {!loading&&status?.enabled&&tab==='voucher-purchases'&&<Panel>
         <p className="muted">{t('Purchases completed using vouchers from participating Pruvs Business merchants.')}</p>
         {voucherPurchasesState==='loading'?<p role="status">{t('Loading…')}</p>:
          voucherPurchasesState==='unavailable'?<><p role="status">{t('Voucher savings are temporarily unavailable. Your purchase records have not been deleted.')}</p><button type="button" className="secondary" onClick={()=>setVoucherReload(n=>n+1)}>{t('Retry')}</button></>:
@@ -494,7 +567,7 @@ function AccountRewards(){
          {voucherPurchases.rows.length?voucherPurchases.rows.map(item=><div className="wallet-voucher-purchase" key={item.id}>
            <div className="wallet-voucher-purchase-head">
              <span className="wallet-voucher-icon"><CircleCheck size={19}/></span>
-             <div><strong>{item.program_store_name||item.merchant_name||byProgram.get(item.program_id)?.merchant_name||t('MERCHANT REWARD')}</strong>
+             <div><strong>{item.program_store_name||item.merchant_name||t('MERCHANT REWARD')}</strong>
              <small>{new Date(item.created_at).toLocaleDateString(document.documentElement.lang||undefined)}{item.program_title?' · '+item.program_title:''}</small></div>
              <strong className="wallet-purchase-saving">−{money(item.discount_minor/100,item.currency)}</strong>
            </div>
@@ -503,7 +576,7 @@ function AccountRewards(){
              <small>{t('Customer paid')}: {money((item.sale_amount_minor-item.discount_minor)/100,item.currency)}</small>
              {item.program_store_name&&<small>{t('Registered program location')}: {item.program_store_name}{item.program_store_address?' · '+item.program_store_address:''}</small>}
              <small>{t('Actual checkout location not recorded')}</small>
-             <small>{t('Merchant sale')}: {item.sale_reference}</small>
+             <small>{t('Merchant sale')}: {item.sale_reference_type==='verified_purchase_code'?t('Verified Pruvs purchase code'):item.sale_reference}</small>
              <small>{t('Merchant confirmed')}</small>
            </details>
          </div>):<p>{t('No redeemed discounts yet.')}</p>}
@@ -515,23 +588,7 @@ function AccountRewards(){
          <small className="muted">{t('Savings reflect merchant-confirmed discounts, not independent POS or bank verification.')}</small>
          </>}
        </Panel>}
-       {walletTab==='purchases'&&<Panel title={t('Purchase history')}>
-         <p className="muted">{t('Purchases submitted to loyalty campaigns. Original receipts remain in History.')}</p>
-         {claimsState==='unavailable'||claimsState==='loading'?<p role="status">{t('Purchase history is temporarily unavailable.')}</p>:sortedClaims.length?sortedClaims.map(c=>{const original=receiptByRef.get(c.receipt_ref),offer=byProgram.get(c.program_id),membership=(wallet.memberships||[]).find(m=>m.program_id===c.program_id);return <div className="rewards-wallet-row" key={c.claim_id}><div><strong>{original?.merchant_name||offer?.merchant_name||t('Loyalty purchase')}</strong><small>{offer?.program?.title||membership?.title||t('Loyalty program')}</small><small>{c.submitted_at&&Number.isFinite(Date.parse(c.submitted_at))?new Date(c.submitted_at).toLocaleDateString():''} · {t(c.status==='approved'?'Merchant verified':c.status==='pending'?'Awaiting package review':c.status==='rejected'?'Rejected':c.status)}</small></div><strong>{money(c.amount_minor/100,original?.currency||offer?.program?.currency||'RON')}</strong>{original&&<Link to={'/receipt/'+original.case_id}>{t('View receipt')}</Link>}</div>}):<p>{t('No campaign purchases yet.')}</p>}
-       </Panel>}
-       {activeVoucher&&<dialog ref={voucherRef} className="pruvs-v7151-voucher"
-          aria-label={t("Merchant checkout voucher")} onCancel={()=>setActiveVoucher(null)}>
-          <h2>{t("Your reward is ready")}</h2><p>{t("Present this QR to the merchant. The discount is recorded only after the completed sale is confirmed in Pruvs Business.")}</p>
-          <QRCodeSVG size={240} marginSize={4} bgColor="#ffffff" fgColor="#000000" level="M" value={activeVoucher.code} title={t("One-time voucher QR code")} />
-          <strong>{activeVoucher.code}</strong><small>{t("Expires")} {new Date(activeVoucher.expires_at).toLocaleString(document.documentElement.lang||undefined)}</small>
-          <button type="button" onClick={async()=>{
-            try{await navigator.clipboard.writeText(activeVoucher.code);setCopyStatus('Code copied')}
-            catch{setCopyStatus('Select the code to copy it manually')}
-          }}>{t("Copy code")}</button>
-          {copyStatus&&<span role="status">{t(copyStatus)}</span>}
-          <button type="button" className="secondary" onClick={()=>{setActiveVoucher(null);refresh(null,'wallet')}}>{t("Close and refresh")}</button>
-         </dialog>}
-    </>}
+
     {!loading && status?.enabled && tab==='receipts' && <Panel title={t("Saved receipts")}>
       <p className="muted">{t("Review your scans here. Loyalty progress and purchase verification are managed from the joined campaign in My wallet.")}</p>
       {receipts.map(r=><div className="rewards-wallet-row" key={r.case_id}>
@@ -539,7 +596,7 @@ function AccountRewards(){
         <Link to={'/receipt/'+r.case_id}>{t("View receipt")}</Link>
         <button type="button" className="secondary" onClick={()=>selectView('wallet')}>{t("My wallet")}</button>
       </div>)}
-      {!receipts.length&&<Link to="/upload">{t("Scan your first receipt")}</Link>}
+      {!receiptFailure&&!receipts.length&&<Link to="/upload">{t("Scan your first receipt")}</Link>}
     </Panel>}
     </section>
     </div>
@@ -550,6 +607,7 @@ function AccountRewards(){
         <form onSubmit={browseCity} className="pruvs-v7150-city-form"><label htmlFor="pruvs-city-query">{t("City name")}</label><input id="pruvs-city-query" autoFocus value={cityQuery} maxLength={80} placeholder={t("e.g. Bucharest, Cluj-Napoca")} onChange={e=>setCityQuery(e.target.value)}/><button className="primary" type="submit" disabled={cityQuery.trim().length<2}><Search size={16}/> {t("Find offers")}</button></form>
         {cityQuery.trim().length>=2&&<div className="pruvs-v7150-map-box">
           {mapKey?<iframe title={'Google Maps — '+(mappedOffer?.store?.name||cityQuery)} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src={'https://www.google.com/maps/embed/v1/place?key='+encodeURIComponent(mapKey)+'&q='+encodeURIComponent(mappedOffer?mappedOffer.store.latitude+','+mappedOffer.store.longitude:cityQuery)} />:<div className="pruvs-v7150-map-fallback"><MapPin size={26}/><strong>{t("Map preview requires a Google Maps Embed API key")}</strong><small>{t("Area search and merchant map links remain available without device location.")}</small></div>}
+          {status?.discovery_page_enabled&&<small>{t('Map previews the current page. Search a city to browse matching offers.')}</small>}
           {areaPreviewOffers.length>0&&<div className="pruvs-v7166-map-offers" aria-label={t("Rewards in selected area")}>{areaPreviewOffers.map(o=><button type="button" key={o.program.id} className={mappedOffer?.program.id===o.program.id?'selected':''} onClick={()=>setMapProgram(o.program.id)}><MapPin size={16}/><span><strong>{o.program.title}</strong><small>{o.store.name} · {o.store.address}</small></span></button>)}</div>}
           {mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(mappedOffer.store.latitude+','+mappedOffer.store.longitude)} target="_blank" rel="noopener noreferrer">{t("Open")} {mappedOffer.store.name} {t("in Google Maps")}</a>}
           {!mappedOffer&&<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(cityQuery)} target="_blank" rel="noopener noreferrer">{t("Open")} {cityQuery} {t("in Google Maps")}</a>}

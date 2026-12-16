@@ -7,9 +7,9 @@ it never asserts that bank or POS settlement was independently verified.
 from datetime import timedelta
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import case, func, select, tuple_, or_
 from sqlalchemy.orm import Session
 
 from .db import get_db
@@ -36,63 +36,136 @@ def _manager(staff):
         raise HTTPException(403, 'Merchant manager role required')
 
 
-def _reviewed(db, claim, staff, code, now):
-    """Each item needs a recent staff-specific image review; legacy QR views remain compatible."""
-    review = db.scalar(
-        select(ReceiptEvidenceAccess)
-        .where(ReceiptEvidenceAccess.claim_id == claim.id,
-               ReceiptEvidenceAccess.merchant_id == staff.merchant_id,
-               ReceiptEvidenceAccess.staff_id == staff.id,
-               ReceiptEvidenceAccess.action.in_(('view','package_view')))
-        .order_by(ReceiptEvidenceAccess.at.desc())
-        .limit(1)
-    )
+def _reviewed(review,staff,code,now):
+    # The inbox is advisory. Approval still rechecks the staff-specific evidence.
     recent=bool(review and aware(now)-timedelta(minutes=15)<=aware(review.at)<=aware(now))
     if recent and review.action=='package_view':return True
     return bool(recent and code and code_is_unlocked(code,staff.id,now=now)
                 and aware(review.at)>=aware(code.unlocked_at))
 
 
+@router.get('/v1/merchant/claims/history')
+def completed_claim_history(offset:int=Query(0,ge=0),q:str=Query('',max_length=120),
+                            status:str=Query('all',pattern=r'^(all|approved|rejected)$'),
+                            staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Read-only receipt decision history; never expose receipt images or access codes."""
+    _manager(staff)
+    c=ReceiptClaim
+    scope=[c.merchant_id==staff.merchant_id,
+           c.status.in_(('approved','rejected')) if status=='all' else c.status==status]
+    source=(select(c,Program.title,Program.currency,Store.name)
+            .outerjoin(Program,(Program.id==c.program_id)&(Program.merchant_id==c.merchant_id))
+            .outerjoin(Store,(Store.id==Program.store_id)&(Store.merchant_id==c.merchant_id)))
+    search=q.strip().lower()
+    if search:
+        scope.append(or_(func.lower(Program.title).contains(search,autoescape=True),
+                         func.lower(Store.name).contains(search,autoescape=True),
+                         func.lower(c.consumer_id).contains(search,autoescape=True),
+                         func.lower(c.external_receipt_id).contains(search,autoescape=True)))
+    source=source.where(*scope)
+    count=db.scalar(select(func.count()).select_from(source.subquery()))
+    size=30
+    rows=db.execute(source.order_by(c.created_at.desc(),c.id.desc()).offset(offset).limit(size))
+    result=[{'claim_id':claim.id,'program_title':title,'currency':currency,
+             'location_name':location,'consumer_label':claim.consumer_id[:10],
+             'receipt_reference':claim.external_receipt_id,'amount_minor':claim.amount_minor,
+             'status':claim.status,'submitted_at':claim.created_at.isoformat()}
+            for claim,title,currency,location in rows]
+    return {'rows':result,'count':count,'next_offset':offset+size if offset+size<count else None}
+
 @router.get('/v1/merchant/claims/packages')
 def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depends(get_db)):
+    return _receipt_packages(staff,db)
+
+@router.get('/v1/merchant/claims/packages/page')
+def receipt_packages_page(offset:int=Query(0,ge=0),q:str=Query('',max_length=120),
+                          staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    return _receipt_packages(staff,db,offset=offset,search=q,paged=True)
+
+def _receipt_packages(staff,db,*,offset=0,search='',paged=False):
     _manager(staff)
     from sqlalchemy import inspect
     if not inspect(db.get_bind()).has_table(CustomerClaimCode.__tablename__):
+        if paged:raise HTTPException(503,'Receipt package storage is temporarily unavailable.')
         return []
-    # Limit the review inbox and never expose images or plaintext QR codes.
-    claims = db.scalars(
-        select(ReceiptClaim)
-        .where(ReceiptClaim.merchant_id == staff.merchant_id, ReceiptClaim.status == 'pending')
-        .order_by(ReceiptClaim.created_at)
-        .limit(200)
-    ).all()
-    if not claims:
-        return []
-    codes = {code.claim_id: code for code in db.scalars(
-        select(CustomerClaimCode).where(
-            CustomerClaimCode.merchant_id == staff.merchant_id,
-            CustomerClaimCode.claim_id.in_([c.id for c in claims])
-        )
-    ).all()}
-    groups = defaultdict(list)
-    for claim in claims:
-        if claim.source_system=='pruvs':
-            groups[(claim.program_id, claim.consumer_id)].append(claim)
-    now = utcnow()
-    result = []
-    for (program_id, consumer_id), rows in groups.items():
-        program = db.get(Program, program_id)
-        if not program or program.merchant_id != staff.merchant_id:
+    # Prioritize complete groups before imposing the inbox bound. Limiting raw
+    # claims can split a package or starve every newer complete purchase.
+    c=ReceiptClaim
+    scope=(c.merchant_id==staff.merchant_id,c.status=='pending',c.source_system=='pruvs')
+    count=func.count(c.id)
+    ready=case(((Membership.id.is_not(None)) &
+                (count==Program.stamps_required-Membership.stamps),0),else_=1)
+    grouped=(
+        select(c.program_id,c.consumer_id,count.label('size'))
+        .select_from(c)
+        .join(Program,(Program.id==c.program_id)&(Program.merchant_id==c.merchant_id))
+        .outerjoin(Membership,(Membership.program_id==c.program_id)&(Membership.consumer_id==c.consumer_id))
+        .where(*scope)
+        .group_by(c.program_id,c.consumer_id,Membership.id,Membership.stamps,Program.stamps_required)
+    )
+    search=search.strip().lower()
+    if search:
+        from sqlalchemy import or_
+        grouped=grouped.join(Store,(Store.id==Program.store_id)&(Store.merchant_id==c.merchant_id))
+        match=or_(func.lower(Program.title).contains(search,autoescape=True),
+                  func.lower(Store.name).contains(search,autoescape=True),
+                  func.lower(c.consumer_id).contains(search,autoescape=True),
+                  func.lower(c.external_receipt_id).contains(search,autoescape=True))
+        # HAVING selects whole groups, not matching individual receipts.
+        grouped=grouped.having(func.max(case((match,1),else_=0))==1)
+    total=db.scalar(select(func.count()).select_from(grouped.subquery())) if paged else None
+    page_size=5
+    ordered=grouped.order_by(ready,func.min(c.created_at),c.program_id,c.consumer_id)
+    queue=db.execute(ordered.offset(offset).limit(page_size) if paged else ordered.limit(200))
+    keys=[]
+    oversized={}
+    remaining=200
+    for program_id,consumer_id,size in queue:
+        if paged and size>30:
+            oversized[(program_id,consumer_id)]=size
             continue
-        member = db.scalar(select(Membership).where(
-            Membership.program_id == program_id,
-            Membership.consumer_id == consumer_id
-        ))
-        needed = max(0, program.stamps_required - (member.stamps if member else 0))
+        if size>200:continue
+        if size>remaining:break
+        keys.append((program_id,consumer_id))
+        remaining-=size
+    if not keys and not oversized:return {'rows':[],'count':total,'next_offset':None} if paged else []
+    selected=tuple_(c.program_id,c.consumer_id).in_(keys)
+    access=ReceiptEvidenceAccess
+    rank=func.row_number().over(partition_by=access.claim_id,
+                                order_by=(access.at.desc(),access.id.desc()))
+    reviews=(select(access.claim_id,access.action,access.at,rank.label('position'))
+             .join(c,c.id==access.claim_id)
+             .where(*scope,selected,access.merchant_id==staff.merchant_id,
+                    access.staff_id==staff.id,access.action.in_(('view','package_view'))).subquery())
+    code=CustomerClaimCode
+    query=(select(c,Program,Membership,code,reviews.c.action,reviews.c.at)
+           .select_from(c)
+           .join(Program,(Program.id==c.program_id)&(Program.merchant_id==c.merchant_id))
+           .outerjoin(Membership,(Membership.program_id==c.program_id)&(Membership.consumer_id==c.consumer_id))
+           .outerjoin(code,(code.claim_id==c.id)&(code.merchant_id==c.merchant_id))
+           .outerjoin(reviews,(reviews.c.claim_id==c.id)&(reviews.c.position==1))
+           .where(*scope,selected).order_by(c.created_at,c.id))
+    now=utcnow()
+    groups=defaultdict(list)
+    reviewed={}
+    context={}
+    for record in db.execute(query):
+        claim,program,member,unlock,action,at=record
+        key=(claim.program_id,claim.consumer_id)
+        groups[key].append(claim)
+        context[key]=(program,member)
+        reviewed[claim.id]=_reviewed(record if at else None,staff,unlock,now)
+    result=[]
+    for program_id,consumer_id in keys:
+        key=(program_id,consumer_id)
+        if key not in groups:continue
+        rows=groups[key]
+        program,member=context[key]
+        needed=max(0,program.stamps_required-(member.stamps if member else 0))
         items = [
             {'claim_id': c.id, 'amount_minor': c.amount_minor,
              'submitted_at': c.created_at.isoformat(),
-             'reviewed': _reviewed(db, c, staff, codes.get(c.id), now)}
+             'reviewed': reviewed[c.id]}
             for c in rows
         ]
         complete = bool(member and needed > 0 and len(items) == needed and
@@ -111,6 +184,15 @@ def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depen
             'message': ('Ready for one atomic package approval' if complete else
                         'Review every receipt in the complete package before approving the voucher'),
         })
+    if paged:
+        for (program_id,consumer_id),size in oversized.items():
+            program=db.get(Program,program_id)
+            result.append({'program_id':program_id,'program_title':program.title,'currency':program.currency,
+                'consumer_id':consumer_id,'consumer_label':consumer_id[:10],
+                'pending_count':size,'remaining':program.stamps_required,'items':[],
+                'ready_for_review':False,'ready_to_approve':False,'blocked':True})
+        return {'rows':result,'count':total,
+                'next_offset':offset+page_size if offset+page_size<total else None}
     return result
 
 

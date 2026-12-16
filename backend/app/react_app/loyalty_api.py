@@ -15,7 +15,7 @@ router = APIRouter(prefix='/api/v1/loyalty', tags=['Rewards'])
 def status(identity=Depends(current)):
     # Policy lives outside the OCR/import path and always uses authenticated Core identity.
     from app.react_app.loyalty_pilot_access_v7158 import receipt_status
-    return receipt_status(identity[0].id)
+    return {**receipt_status(identity[0].id),'discovery_page_enabled':True}
 
 @router.get('/offers')
 def offers(latitude:float|None=Query(None,ge=-90,le=90),
@@ -27,6 +27,16 @@ def offers(latitude:float|None=Query(None,ge=-90,le=90),
     if latitude is not None:
         params.update(latitude=latitude,longitude=longitude)
     return call_business('/v1/discover', params=params)
+
+@router.get('/discovery-page')
+def discovery_page(offset:int=Query(0,ge=0),city:str=Query('',max_length=80),
+                   program_id:str=Query('',max_length=36),latitude:float|None=Query(None,ge=-90,le=90),
+                   longitude:float|None=Query(None,ge=-180,le=180),radius_km:float=Query(10,gt=0,le=50),
+                   identity=Depends(current)):
+    if (latitude is None)!=(longitude is None):raise HTTPException(422,'Both coordinates required.')
+    params={'offset':offset,'city':city,'program_id':program_id,'radius_km':radius_km}
+    if latitude is not None:params.update(latitude=latitude,longitude=longitude)
+    return call_business('/v1/discover/page',params=params)
 
 @router.post('/programs/{program_id}/join')
 def join(program_id:str,identity=Depends(current)):
@@ -72,13 +82,38 @@ def reserve(reward_id:str,identity=Depends(current)):
 
 @router.get('/receipts')
 def receipt_candidates(identity=Depends(current),db=Depends(get_db)):
+    return _receipt_candidates(identity,db)
+
+@router.get('/receipts/search')
+def search_receipt_candidates(q:str=Query('',max_length=120),offset:int=Query(0,ge=0),
+                              identity=Depends(current),db=Depends(get_db)):
+    return _receipt_candidates(identity,db,search=q,offset=offset,paged=True)
+
+def _receipt_candidates(identity,db,*,search='',offset=0,paged=False):
     # View-only listing: no proof issuance from OCR merchant names.
     _url,bridge_secret=config()  # fail closed when Rewards are unavailable
     uid = identity[0].id
-    cases = db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc()).limit(20).all()
+    from app.react_app.bill_library import previews
+    owned=db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc(),Case.id.desc())
+    total=None
+    search=search.strip().casefold()
+    if paged and search:
+        from app.react_app.bill_library import batches
+        from app.react_app.receipt_labels import receipt_labels
+        ids=[row[0] for row in owned.with_entities(Case.id).all()]
+        matches=[]
+        for batch in batches(ids):
+            labels=receipt_labels(db,batch)
+            matches.extend(cid for cid in batch if search in labels[cid].casefold() or search==str(cid))
+        total=len(matches)
+        cases=owned.filter(Case.id.in_(matches[offset:offset+20])).all()
+    else:
+        if paged:total=owned.order_by(None).count()
+        cases=owned.offset(offset).limit(20).all()
+    summaries = previews(db,cases)
     result = []
     for case in cases:
-        data = receipts.get_receipt_view(db,case.id,user_id=uid,ensure_translations=False)
+        data = summaries[case.id]
         result.append({'case_id':case.id,
                        'merchant_name':str(data.get('merchant_name') or 'Unknown merchant')[:160],
                        'receipt_total':data.get('receipt_total'),
@@ -87,6 +122,7 @@ def receipt_candidates(identity=Depends(current),db=Depends(get_db)):
                        'matched_to_store':False,
                        'receipt_ref':pseudonym(bridge_secret,'receipt-v1',f'{uid}:{case.id}')})
     return {'receipts':result,'claiming_available':False,
+            **({'count':total,'next_offset':offset+len(result) if offset+len(result)<total else None} if paged else {}),
             'message':'A merchant/POS receipt reference must be verified before earning loyalty rewards.'}
 
 

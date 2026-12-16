@@ -1,4 +1,6 @@
 import React from 'react';
+import {onboardingState} from './merchantOnboarding.js';
+import './merchant-onboarding.css';
 import {
   ArrowRight,ArrowUpRight,BarChart3,Check,CheckCircle2,Clock3,
   Gift,MapPin,ReceiptText,ScanLine,ShieldCheck,Sparkles,Store,Target,UsersRound,
@@ -11,15 +13,13 @@ import {useBusinessLanguage} from './i18n.jsx';
  * no fake growth KPIs or paid-transfer claims. All actions navigate to real views.
  */
 export default function MerchantOverview({
-  merchantName='',stats,stores=[],programs=[],claims=[],onNavigate,onAddStore,onAddProgram,
+  merchantName='',stats,stores=[],programs=[],claims=[],promotions=[],onNavigate,onAddStore,onAddProgram,canManage=false,selectedLocation='',selectedProgram='',onSelectLocation,onSelectProgram,onSetupAction,
 }){
   const {t}=useBusinessLanguage();
   const published=programs.filter(p=>p.status==='published');
-  const completed=[
-    stores.length>0,
-    published.length>0,
-    claims.some(c=>c.status==='approved'),
-  ].filter(Boolean).length;
+  const setup=onboardingState({stores,programs,promotions,selectedLocation,selectedProgram});
+  const completed=setup.steps.filter(step=>step.done).length;
+  const next=setup.steps.find(step=>!step.done);
   const pending=Number(stats?.pending_claims??0);
   const cards=[
     {title:t('Locations'),value:stats?.stores??0,description:t('Registered merchant locations'),Icon:MapPin,to:'stores'},
@@ -27,11 +27,13 @@ export default function MerchantOverview({
     {title:t('Receipt reviews'),value:pending,description:t('Awaiting verification'),Icon:ReceiptText,to:'claims'},
     {title:t('Rewards redeemed'),value:stats?.redeemed_rewards??0,description:t('Recorded merchant redemptions'),Icon:CheckCircle2,to:'integrations'},
   ];
-  const steps=[
-    {name:t('Create your merchant location'),detail:t('Tell customers where rewards are earned'),done:stores.length>0,onClick:()=>stores.length?onNavigate('stores'):onAddStore()},
-    {name:t('Publish a loyalty program'),detail:t('Define verified purchases and rewards'),done:published.length>0,onClick:()=>programs.length?onNavigate('loyalty'):onAddProgram()},
-    {name:t('Verify your first receipt'),detail:t('Confirm qualifying purchases'),done:claims.some(c=>c.status==='approved'),onClick:()=>onNavigate('claims')},
+  const definitions=[
+    ['Location','Create or select an active merchant location',MapPin],
+    ['Loyalty','Configure and publish the loyalty program',Gift],
+    ['Campaign','Create or reuse a campaign draft',Sparkles],
+    ['Publish','Review eligibility and explicitly publish the campaign',CheckCircle2],
   ];
+  const act=step=>onSetupAction?.(step,setup);
   return <div className="pruvs-biz-command">
     <section className="pruvs-biz-command-hero" aria-label={t('Merchant overview')}>
       <div className="pruvs-biz-command-copy">
@@ -39,7 +41,7 @@ export default function MerchantOverview({
         <h2>{t('Turn every great visit')}<br/><span>{t('into the next one.')}</span></h2>
         <p>{t('Welcome to {merchant}. Build campaigns around real products, verify customer purchases and grow loyalty on your terms.',{merchant:merchantName||t('your merchant workspace')})}</p>
         <div className="pruvs-biz-command-hero-actions">
-          <button type="button" className="pruvs-biz-command-main-cta" onClick={()=>onNavigate('campaigns')}><Sparkles size={19}/> {t('Open Campaign Studio')} <ArrowUpRight size={18}/></button>
+          <button type="button" className="pruvs-biz-command-main-cta" onClick={()=>canManage&&next?act(next.id):onNavigate('campaigns')}><Sparkles size={19}/> {t(canManage&&next?'Continue setup':'Open Campaign Studio')} <ArrowUpRight size={18}/></button>
           <button type="button" className="pruvs-biz-command-ghost" onClick={()=>onNavigate('claims')}><ScanLine size={18}/> {t('Review receipts')}</button>
         </div>
         <div className="pruvs-biz-command-fine"><ShieldCheck size={15}/> {t('Your campaigns are merchant-controlled. Nothing publishes automatically.')}</div>
@@ -63,16 +65,22 @@ export default function MerchantOverview({
       </button>)}
     </section>
     <div className="pruvs-biz-command-lower">
-      <section className="pruvs-biz-setup">
-        <div className="pruvs-biz-panel-head"><div><span className="pruvs-biz-overline">{t('GET READY TO GROW')}</span><h2>{t('Make the most of Pruvs')}</h2></div><span>{t('{completed}/3 complete',{completed})}</span></div>
-        <div className="pruvs-biz-setup-track" aria-label={t('{completed} of 3 onboarding steps complete',{completed})}><div style={{width:(completed/3*100)+'%'}}/></div>
+      <section className="pruvs-biz-setup merchant-onboarding">
+        <div className="pruvs-biz-panel-head"><div><span className="pruvs-biz-overline">{t('GET READY TO GROW')}</span><h2>{t('Launch your loyalty campaign')}</h2></div><span>{completed}/4</span></div>
+        {setup.locations.length>0&&<label className="field"><span>{t('Store location')}</span><select value={setup.location?.id||''} onChange={event=>onSelectLocation?.(event.target.value)}>{setup.locations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}</select></label>}
+        {setup.candidates.length>1&&<label className="field"><span>{t('Loyalty program')}</span><select value={setup.program?.id||''} onChange={event=>onSelectProgram?.(event.target.value)}>{setup.candidates.map(program=><option key={program.id} value={program.id}>{program.title} · {t(program.status)}</option>)}</select></label>}
+        <div className="pruvs-biz-setup-track" aria-label={t('{completed} of 4 onboarding steps complete',{completed})}><div style={{width:(completed/4*100)+'%'}}/></div>
         <div className="pruvs-biz-setup-steps">
-          {steps.map((step,index)=><button type="button" key={step.name} onClick={step.onClick}>
-            <span className={'pruvs-biz-setup-status '+(step.done?'done':'')}>{step.done?<Check size={18}/>:String(index+1).padStart(2,'0')}</span>
-            <span className="pruvs-biz-setup-copy"><b>{step.name}</b><small>{step.detail}</small></span>
-            <span className="pruvs-biz-setup-status-label">{t(step.done?'Complete':'Continue')} <ArrowRight size={15}/></span>
-          </button>)}
+          {setup.steps.map((step,index)=>{const [name,detail,Icon]=definitions[index];return <button type="button" key={step.id} disabled={!canManage||!step.enabled} onClick={()=>act(step.id)}>
+            <span className={'pruvs-biz-setup-status '+(step.done?'done':'')}>{step.done?<Check size={18}/>:<Icon size={18}/>}</span>
+            <span className="pruvs-biz-setup-copy"><b>{t(name)}</b><small>{t(detail)}</small>{step.id==='loyalty'&&setup.program&&<small>{setup.program.title}</small>}{['campaign','publish'].includes(step.id)&&setup.campaign&&<small>{setup.campaign.headline}</small>}</span>
+            <span className="pruvs-biz-setup-status-label">{t(step.done?'Complete':step.enabled?'Continue':'Locked')} <ArrowRight size={15}/></span>
+          </button>})}
         </div>
+        {canManage&&next&&<button type="button" className="btn primary full" onClick={()=>act(next.id)}>{t('Continue setup')} <ArrowRight size={16}/></button>}
+        {!canManage&&<p className="helper">{t('Only owners and managers can configure campaigns.')}</p>}
+        {!next&&<p role="status">{t('Your campaign is live for this location.')}</p>}
+        <small>{t('Nothing publishes automatically. Existing programs and drafts are reused.')}</small>
       </section>
       <section className="pruvs-biz-next-campaign">
         <span className="pruvs-biz-overline">{t('CAMPAIGN ENGINE')}</span><div className="pruvs-biz-next-visual"><img src="/business/business-favicon.svg" alt=""/><span><Sparkles size={18}/></span></div>

@@ -777,3 +777,73 @@ def test_bill_chat_routes_and_migration_are_present():
 # Include the isolated permission/notification regression in Render's existing test selection.
 from test_bill_projects_v7141 import data  # noqa: E402,F401
 from test_bill_chat_v7201 import test_bill_chat_membership_notifications_and_removal  # noqa: E402,F401
+
+# Critical recovery checks included in the existing isolated staging build suite.
+from test_loyalty_rejoin_after_redemption_v0618 import (scenario, test_lost_confirmation_recovers_from_ledger_without_redeeming_again, test_verified_code_amount_is_server_authoritative_and_distinct)  # noqa: E402,F401
+from test_business_pending_password_recovery import test_recovery_eligibility, test_missing_staff_is_ineligible  # noqa: E402,F401
+from test_checkout_attempt_recovery import (checkout, test_retry_recovers_original_parameters_and_open_session, test_old_unknown_attempt_reconciles_without_replaying_key, test_pre_migration_open_checkout_remains_reusable)  # noqa: E402,F401
+
+from test_receipt_package_leave_v7162_b0618 import context, test_package_search_and_paging_keep_complete_groups  # noqa: E402,F401
+
+from test_receipt_library import test_wallet_older_receipts_search_is_owned_and_paginated  # noqa: E402,F401
+
+def test_shared_campaign_time_policy():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from business.campaign_availability import promotion_is_current
+    now=datetime(2026,12,16,tzinfo=timezone.utc)
+    promo=SimpleNamespace(status='published',published_at=now-timedelta(days=1),expires_at=now+timedelta(days=1))
+    assert promotion_is_current(promo,now)
+    promo.status='paused'
+    assert not promotion_is_current(promo,now)
+    promo.status='published';promo.expires_at=now
+    assert not promotion_is_current(promo,now)
+    promo.expires_at=now+timedelta(days=2);promo.published_at=now+timedelta(days=1)
+    assert not promotion_is_current(promo,now)
+
+
+def test_merchant_onboarding_node_regressions():
+    # Render installs Node for the frontend builds before invoking this suite.
+    import shutil, subprocess
+    import pytest
+    node=shutil.which('node')
+    if not node:
+        pytest.skip('Node is not available in this local backend environment')
+    subprocess.run([node,'--test','tests/merchantOnboarding.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=30)
+
+# Release-readiness tests: synthetic accounts, in-memory databases and mocked transports only.
+from test_release_readiness_v7212 import (test_full_merchant_enrollment_recovery_and_session_revocation, test_one_core_subscription_change_route_and_explicit_modes, test_business_billing_rejects_conflicting_environment_flags, test_business_release_health_matches_api_version)  # noqa: E402,F401
+from test_merchant_review_approval import (review_db,test_approval_activates_only_verified_pending_owner_and_audits,test_rejection_requires_reason_and_keeps_owner_inactive,test_pending_owner_cannot_approve_their_own_merchant,test_unverified_signup_cannot_be_approved,test_merchant_owner_cannot_call_platform_review)  # noqa: E402,F401
+from test_stripe_configuration import (test_config,test_restricted_sandbox_key_accepted,test_non_test_key_rejected,test_staging_rejects_live_mode,test_missing_webhook_secret_rejected,test_disabled_stripe_rejected,test_production_read_only_probe_requires_live_credentials)  # noqa: E402,F401
+from test_business_account_security_v0623 import (test_password_bound_reset_is_not_reusable,test_reset_link_requires_https_origin,test_cross_merchant_updates_denied,test_cannot_disable_sole_merchant_owner)  # noqa: E402,F401
+
+def test_business_checkout_and_scanner_node_regressions():
+    import shutil,subprocess
+    import pytest
+    node=shutil.which('node')
+    if not node:pytest.skip('Node unavailable')
+    subprocess.run([node,'--test','tests/checkoutRecovery.test.js','tests/campaignQR.test.js','tests/saleAmount.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=60)
+
+from test_receipt_package_leave_v7162_b0618 import test_completed_receipt_history_pagination_and_scope  # noqa: E402,F401
+
+from test_bill_projects_v7141 import test_stale_project_settings_rejected  # noqa: E402,F401
+def test_startup_batched_schema_reflection():
+    from app.startup_diagnostics import schema_columns
+    from types import SimpleNamespace
+    import pytest
+    fake=SimpleNamespace(get_multi_columns=lambda **kw:{('public','a'):[{'name':'id'}]})
+    assert schema_columns(fake,{'a':None})=={'a':{'id'}}
+    with pytest.raises(RuntimeError):schema_columns(fake,{'a':None,'b':None})
+
+def test_discovery_page_paginates_and_filters_before_slice(monkeypatch):
+    from business import main,pilot_v05
+    from types import SimpleNamespace
+    monkeypatch.setattr(pilot_v05,'campaign_schema_ready',lambda db:None)
+    rows=[{'merchant_name':'Café','store':{'name':'Cafe','address':'București'},'program':{'id':str(n)}} for n in range(25)]
+    monkeypatch.setattr(main,'_discover_rows',lambda *args:rows)
+    db=SimpleNamespace(scalars=lambda query:[])
+    page=main.discover_page(offset=12,city='Bucuresti',program_id='',latitude=None,longitude=None,radius_km=10,db=db)
+    assert page['count']==25 and len(page['offers'])==12 and page['next_offset']==24
+    last=main.discover_page(offset=24,city='',program_id='',latitude=None,longitude=None,radius_km=10,db=db)
+    assert len(last['offers'])==1 and last['next_offset'] is None
+    assert main.discover_page(offset=0,city='Cluj',program_id='',latitude=None,longitude=None,radius_km=10,db=db)['offers']==[]

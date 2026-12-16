@@ -1,6 +1,6 @@
 import {Mark} from './Motion';
 import { t, getLanguage } from './i18n';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {ArrowLeft, Plus, ReceiptText, Users, Share2, Wallet, MessageCircle, Send, ChevronRight, ChevronDown, Settings2, CheckCircle2, Camera, FileText, ScanLine, Search, AlertCircle, ShieldCheck, FolderOpen, X, Copy, Bell} from 'lucide-react';
 import InviteDialog from './professional/InviteDialog';
@@ -126,28 +126,41 @@ export default function BillProjects(){
   const [reminding,setReminding]=useState(null);
   const [reminderNotice,setReminderNotice]=useState('');
   const [editName,setEditName]=useState('');
+  const [editRevision,setEditRevision]=useState(null);
   const [editCover,setEditCover]=useState(null);
 
-  async function refresh(){
-    if(!id){const res=await request('/bill-projects');setProjects(res.projects||[]);return;}
+  const projectRevision=useRef(0);
+  const scope=useRef('');
+  scope.current=String(user?.id||'')+':'+String(id||'');
+  async function refresh({background=false}={}){
+    const sequence=++projectRevision.current,startedScope=String(user?.id||'')+':'+String(id||'');
+    const valid=()=>sequence===projectRevision.current&&scope.current===startedScope;
+    if(scope.current!==startedScope)return;
+    if(!id){const res=await request('/bill-projects');if(valid())setProjects(res.projects||[]);return;}
     try{
       const detail=await request('/bill-projects/'+encodeURIComponent(id));
+      if(!valid())return;
       setProject(detail);setPending(null);
-      setEditName(detail.name);setEditCover(detail.cover_key||null);
-      setManual(prev=>prev.merchant||prev.amount?prev:{...prev,currency:detail.primary_currency||'RON'});
+      if(!background){
+        setEditName(detail.name);setEditCover(detail.cover_key||null);setEditRevision(detail.settings_revision||null);
+        setManual(prev=>prev.merchant||prev.amount?prev:{...prev,currency:detail.primary_currency||'RON'});
+      }
     }catch(e){
+      if(!valid())return;
+      if(e.status===403){setProject(null);setPending(null);throw e;}
       if(e.status!==404)throw e;
       const res=await request('/bill-projects');
+      if(!valid())return;
       const invitation=(res.projects||[]).find(x=>String(x.id)===String(id)&&x.membership_status==='invited');
+      setPending(invitation||null);setProject(null);
       if(!invitation)throw e;
-      setPending(invitation);setProject(null);
     }
   }
   useEffect(()=>{let cancelled=false;setLoading(true);setError(null);setProject(null);setPending(null);
     refresh().catch(e=>{if(!cancelled)setError(describeError(e))}).finally(()=>{if(!cancelled)setLoading(false)});
-    return()=>{cancelled=true};
+    return()=>{cancelled=true;projectRevision.current++};
   },[id,user?.id]);
-  useEffect(()=>{const changed=()=>refresh().catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
+  useEffect(()=>{const changed=()=>refresh({background:true}).catch(e=>setError(describeError(e)));window.addEventListener('pruvs-project-invitations-changed',changed);return()=>window.removeEventListener('pruvs-project-invitations-changed',changed);},[id,user?.id]);
   useEffect(()=>{
     if(!id||view!=='add'||addType!=='existing')return;
     let cancelled=false;setListLoading(true);setError(null);
@@ -166,15 +179,18 @@ export default function BillProjects(){
     return()=>{active=false;window.clearInterval(tick)};
   },[id,view]);
   useEffect(()=>{
-    if(!id||!project||view==='settings'||view==='add')return;
-    let active=true;const tick=window.setInterval(()=>{if(document.visibilityState==='visible')request('/bill-projects/'+encodeURIComponent(id)).then(x=>{if(active)setProject(x)}).catch(()=>{})},view==='allocate'?3000:10000);
-    return()=>{active=false;window.clearInterval(tick)};
-  },[id,view,Boolean(project)]);
+    if(!id||!project||view==='settings'||view==='add'||busy||loading)return;
+    let active=true,inFlight=false;
+    const sync=async()=>{if(!active||inFlight||document.visibilityState!=='visible')return;inFlight=true;try{await refresh({background:true})}catch(e){if(active&&(e.status===403||e.status===404)){setProject(null);setError(describeError(e))}}finally{inFlight=false}};
+    const tick=window.setInterval(sync,view==='allocate'?3000:10000);
+    window.addEventListener('focus',sync);window.addEventListener('online',sync);document.addEventListener('visibilitychange',sync);
+    return()=>{active=false;window.clearInterval(tick);window.removeEventListener('focus',sync);window.removeEventListener('online',sync);document.removeEventListener('visibilitychange',sync)};
+  },[id,user?.id,view,Boolean(project),busy,loading]);
   async function action(fn,{refreshAfter=true}={}){
     if(busy)return false;
-    setBusy(true);setError(null);
+    projectRevision.current++;setBusy(true);setError(null);
     try{await fn();if(refreshAfter)await refresh();return true}
-    catch(e){setError(describeError(e));return false}
+    catch(e){if(e.status===409&&view==='settings'){try{await refresh()}catch{} }setError(describeError(e));return false}
     finally{setBusy(false)}
   }
   async function createProject(){
@@ -303,10 +319,10 @@ export default function BillProjects(){
 
   if(view==='settings')return <section className="pruvs-projects-view pj-page pj-page-form"><Back to={projectUrl(id)}>{t("Project")}</Back><div className="pj-intro"><Mark kind="projects"/><h1>{t("Project settings")}</h1><p>{t("Settings and member administration live here, not on every tab.")}</p></div>
     <ErrorNotice value={error}/><Panel className="pj-compact-panel"><div className="pj-form-stack"><label htmlFor="pj-edit-name">{t("Project name")}</label><input id="pj-edit-name" maxLength={100} disabled={!project.is_owner} value={editName} onChange={e=>setEditName(e.target.value)}/>
-      {project.is_owner&&<button className="secondary" disabled={busy||!editName.trim()||editName.trim()===project.name} onClick={()=>action(()=>send('/bill-projects/'+id,{name:editName.trim()},'PUT'))}>{t("Save name")}</button>}
+      {project.is_owner&&<button className="secondary" disabled={busy||!editName.trim()||editName.trim()===project.name} onClick={()=>action(()=>send('/bill-projects/'+id,{name:editName.trim(),settings_revision:editRevision},'PUT'))}>{t("Save name")}</button>}
       {project.is_owner?<CoverPicker name={editName||project.name} value={editCover} onChange={setEditCover}/>:<ProjectCover className="pj-settings-cover" name={project.name} choice={project.cover_key}/>}
-      {project.is_owner&&<button className="secondary" disabled={busy||editCover===(project.cover_key||null)} onClick={()=>action(()=>send('/bill-projects/'+id+'/options',{cover_key:editCover},'PUT'))}>{t("Save cover")}</button>}
-      {project.is_owner&&<Toggle label={t("Smart settle")} checked={project.smart_settle} disabled={busy} onChange={v=>action(()=>send('/bill-projects/'+id+'/options',{smart_settle:v},'PUT'))} description={t("Reduce suggested payments; original bills remain unchanged.")}/>}
+      {project.is_owner&&<button className="secondary" disabled={busy||editCover===(project.cover_key||null)} onClick={()=>action(()=>send('/bill-projects/'+id+'/options',{cover_key:editCover,settings_revision:editRevision},'PUT'))}>{t("Save cover")}</button>}
+      {project.is_owner&&<Toggle label={t("Smart settle")} checked={project.smart_settle} disabled={busy} onChange={v=>action(()=>send('/bill-projects/'+id+'/options',{smart_settle:v,settings_revision:editRevision},'PUT'))} description={t("Reduce suggested payments; original bills remain unchanged.")}/>}
     </div></Panel>
     <Panel className="pj-compact-panel"><h2>{t("Members")}</h2><div className="pj-members-list">{project.members.map(m=><div className="pj-member-row" key={m.user_id}><span className="pj-avatar">{m.name?.slice(0,1).toUpperCase()}</span><span className="pj-grow"><strong>{m.name}</strong><small>{t(m.status)}{m.is_me?' · '+t('You'):''}</small></span>{project.is_owner&&m.status!=='owner'&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm(t('Remove {name} from this project?').replace('{name}',m.name)))action(()=>request(`/bill-projects/${id}/members/${m.user_id}`,{method:'DELETE'}))}}>{t("Remove")}</button>}</div>)}</div>
       {!project.is_owner&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm(t("Leave this project?")))action(async()=>{await send('/bill-projects/'+id+'/leave');nav('/projects')},{refreshAfter:false})}}>{t("Leave project")}</button>}

@@ -409,3 +409,56 @@ def test_core_direct_submission_sends_signed_receipt_without_creating_a_receipt_
     assert 'code_hash' not in request['body']
     assert request['body']['receipt_proof']
     assert request['body']['evidence']['consent'] is True
+
+
+def test_package_search_and_paging_keep_complete_groups(context):
+    db,merchant,staff,program,member=context
+    insert_receipts(db,merchant,staff,program)
+    for n in range(7):
+        customer='other-customer-'+str(n)+'-abcdef0123456789'
+        db.add(Membership(consumer_id=customer,program_id=program.id,stamps=0))
+        for i in range(3):
+            db.add(ReceiptClaim(merchant_id=merchant.id,program_id=program.id,
+                   consumer_id=customer,external_receipt_id=f'other-{n}-{i}',
+                   source_system='pruvs',amount_minor=2500,status='pending'))
+    db.commit()
+    first=packages.receipt_packages_page(offset=0,q='',staff=staff,db=db)
+    second=packages.receipt_packages_page(offset=5,q='',staff=staff,db=db)
+    assert first['count']==second['count']==8
+    assert len(first['rows'])==5 and first['next_offset']==5
+    assert len(second['rows'])==3 and second['next_offset'] is None
+    found=packages.receipt_packages_page(offset=0,q='signed-1',staff=staff,db=db)
+    assert found['count']==1 and len(found['rows'][0]['items'])==3
+    assert packages.receipt_packages_page(offset=0,q='nonexistent',staff=staff,db=db)['rows']==[]
+
+
+def test_completed_receipt_history_pagination_and_scope(context):
+    db,merchant,staff,program,member=context
+    for i in range(35):
+        db.add(ReceiptClaim(merchant_id=merchant.id,program_id=program.id,
+            consumer_id=member.consumer_id,external_receipt_id=f'history-{i}',source_system='pruvs',
+            amount_minor=2500,status='approved' if i<32 else 'rejected'))
+    db.add(ReceiptClaim(merchant_id=merchant.id,program_id=program.id,consumer_id=member.consumer_id,
+          external_receipt_id='pending-history',source_system='pruvs',amount_minor=2500,status='pending'))
+    other=Merchant(name='Other merchant',status='active');db.add(other);db.flush()
+    other_store=Store(merchant_id=other.id,name='Other location',address='Bucharest',latitude=44.4,longitude=26.1,active=True)
+    db.add(other_store);db.flush()
+    other_program=Program(merchant_id=other.id,store_id=other_store.id,title='Other loyalty',description='',stamps_required=3,min_purchase_minor=1000,reward_minor=500,currency='RON',status='published')
+    db.add(other_program);db.flush()
+    db.add(ReceiptClaim(merchant_id=other.id,program_id=other_program.id,consumer_id=member.consumer_id,
+        external_receipt_id='foreign-history',source_system='pruvs',amount_minor=1000,status='approved'))
+    db.commit()
+    first=packages.completed_claim_history(offset=0,q='',status='all',staff=staff,db=db)
+    assert first['count']==35 and len(first['rows'])==30 and first['next_offset']==30
+    second=packages.completed_claim_history(offset=30,q='',status='all',staff=staff,db=db)
+    assert len(second['rows'])==5 and second['next_offset'] is None
+    assert not {x['claim_id'] for x in first['rows']} & {x['claim_id'] for x in second['rows']}
+    assert packages.completed_claim_history(offset=0,q='Downtown',status='rejected',staff=staff,db=db)['count']==3
+    assert packages.completed_claim_history(offset=0,q='foreign-history',status='all',staff=staff,db=db)['count']==0
+    assert packages.completed_claim_history(offset=0,q='pending-history',status='all',staff=staff,db=db)['count']==0
+    assert packages.completed_claim_history(offset=0,q='%',status='all',staff=staff,db=db)['count']==0
+    assert 'image_jpeg' not in first['rows'][0] and 'code_hash' not in first['rows'][0]
+    from types import SimpleNamespace
+    with pytest.raises(HTTPException) as error:
+        packages.completed_claim_history(offset=0,q='',status='all',staff=SimpleNamespace(role='staff',merchant_id=merchant.id),db=db)
+    assert error.value.status_code==403

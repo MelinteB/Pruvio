@@ -241,63 +241,6 @@ def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(502,'Stripe could not open the plan change confirmation.')
 
 
-@router.post('/change-plan')
-def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
-    # This release enables plan changes only on the isolated sandbox.
-    if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()!='true' or not stage_catalog_ready('core'):
-        raise HTTPException(503,'Subscription change setup is pending.')
-    stripe=stripe_sdk()
-    key=str(body.get('plan','')).strip().lower()
-    if key=='pro':key='business'
-    if key not in ('plus','business'):
-        raise HTTPException(422,'Choose Plus or Pro.')
-    row=subscribed(identity,db)
-    offer=get_plan(db,key)
-    if row.status!='active' or not row.customer_id or not offer['stripe_ready']:
-        raise HTTPException(409,'An active subscription and published target plan are required.')
-    if row.price_id==offer['stripe_price_id']:
-        raise HTTPException(409,'This is already your current plan.')
-    from app.react_app.staging_stripe_catalog import verify_price
-    try:
-        product_id=verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],offer['interval'],offer['interval_count'],offer['currency'])
-        sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
-        items=read(read(sub,'items'),'data',[]) or []
-        if (identifier(read(sub,'customer'))!=row.customer_id or read(sub,'status')!='active'
-            or read(sub,'cancel_at_period_end') or read(sub,'pending_update') or read(sub,'schedule')
-            or len(items)!=1 or read(items[0],'quantity',1)!=1
-            or identifier(read(items[0],'price'))!=row.price_id):
-            raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
-        open_invoices=stripe.v1.invoices.list({'subscription':row.subscription_id,'status':'open','limit':1})
-        if read(open_invoices,'data',[]):
-            raise HTTPException(409,'Resolve the open invoice before changing plans.')
-        if lower_tier('core',row.plan,key):
-            return schedule_downgrade(stripe,sub,offer,'core',row.current_period_end,body.get('confirm_downgrade'))
-        config=stripe.v1.billing_portal.configurations.create({
-            'name':'Pruvs Core change '+key,
-            'default_return_url':base_url()+'/account?stripe=changed#membership',
-            'features':{'payment_method_update':{'enabled':True},'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
-                'proration_behavior':'always_invoice',
-                'products':[{'product':product_id,'prices':[offer['stripe_price_id']]}]}}},
-            {'idempotency_key':'pruvs-core-change-v2-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
-        session=stripe.v1.billing_portal.sessions.create({'customer':row.customer_id,
-            'configuration':identifier(config),'return_url':base_url()+'/account#membership',
-            'locale':'ro' if body.get('language')=='ro' else 'en',
-            'flow_data':{'type':'subscription_update_confirm',
-                'subscription_update_confirm':{'subscription':row.subscription_id,
-                    'items':[{'id':identifier(items[0]),'price':offer['stripe_price_id'],'quantity':1}]},
-                'after_completion':{'type':'redirect','redirect':{'return_url':base_url()+'/account?stripe=changed#membership'}}}})
-        url=read(session,'url')
-        parsed=urlparse(url or '')
-        if parsed.scheme!='https' or not parsed.hostname or not (parsed.hostname=='stripe.com' or parsed.hostname.endswith('.stripe.com')) or parsed.username or parsed.password:
-            raise ValueError('Invalid portal destination')
-        return {'url':url}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        import logging
-        logging.getLogger('pruvs.billing').warning('Stripe plan-change confirmation failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
-        raise HTTPException(502,'Stripe could not open the plan change confirmation.')
-
 
 def subscribed(identity, db):
     row = db.get(PruvsStripeAccount, identity[0].id)

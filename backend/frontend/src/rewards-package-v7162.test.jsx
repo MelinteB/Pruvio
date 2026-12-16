@@ -103,6 +103,12 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(send).toHaveBeenCalledWith('/loyalty/rewards/earned-voucher/reserve');
     expect(screen.getByTitle('One-time voucher QR code')).toBeTruthy();
     expect(screen.getByText('VOUCHER123')).toBeTruthy();
+    expect(screen.getByRole('dialog').open).toBe(true);
+    expect(request).not.toHaveBeenCalledWith('/loyalty/redemptions');
+    const before=request.mock.calls.length;
+    await act(async()=>vi.advanceTimersByTime(10000));
+    expect(request.mock.calls.slice(before)).toEqual([['/loyalty/wallet']]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('lets the customer renew an expired voucher instead of reopening its stale code',async()=>{
     setup({rewards:[{id:'expired-voucher',program_id:id,status:'reserved',code:'STALECODE12',
@@ -144,17 +150,22 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     setup({rewards:[{id:'reward-01',program_id:id,status:'available'}]});mount();
     expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
     expect(screen.queryByText('Ready to use')).toBeNull();
+    expect(screen.queryByText(/receipt slots remaining/)).toBeNull();
+    expect(screen.getByRole('button',{name:'View available vouchers'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:/Available vouchers/}));
     expect(await screen.findByText('Ready to use')).toBeTruthy();
     expect(screen.getByText('20.00 RON discount')).toBeTruthy();
     expect(screen.getByText('Show the checkout QR to the merchant before you pay.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Purchase history/}));
-    expect(await screen.findByRole('heading',{name:'Purchase history'})).toBeTruthy();
-    expect(screen.getAllByRole('link',{name:'View receipt'})).toHaveLength(1);
+    expect(screen.queryByRole('button',{name:/Purchase history/})).toBeNull();
+    const mainNav=screen.getByRole('navigation',{name:'Rewards views'});
+    expect(mainNav.contains(screen.getByRole('button',{name:'Voucher purchases'}))).toBe(true);
     expect(screen.queryByRole('button',{name:'Saved receipts'})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:/Voucher purchases/}));
     expect(await screen.findByText('No redeemed discounts yet.')).toBeTruthy();
     expect(screen.queryByText('Loyalty progress')).toBeNull();
+    expect(screen.queryByRole('navigation',{name:'Wallet categories'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'My wallet'}));
+    expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
   });
 });
 

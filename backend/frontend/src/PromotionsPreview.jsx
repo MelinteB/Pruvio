@@ -25,7 +25,7 @@ export default function PromotionsPreview(){
       setItems(livePromotions(data));setState('ready');
     }catch{
       // Service failure is not proof that merchants have no published campaigns.
-      if(version===requestVersion.current)setState('unavailable');
+      if(version===requestVersion.current){setItems([]);setState('unavailable');}
     }
   }
   useEffect(()=>{
@@ -33,10 +33,11 @@ export default function PromotionsPreview(){
     // Refresh visibility whenever customers return to Core. Unpublished
     // campaigns disappear without requiring a hard browser reload.
     const onFocus=()=>{if(!document.hidden&&Date.now()-lastRefresh.current>=30000)refresh()};
+    const timer=window.setInterval(onFocus,30000);
     window.addEventListener('focus',onFocus);
     document.addEventListener('visibilitychange',onFocus);
     return()=>{
-      requestVersion.current++;
+      requestVersion.current++;window.clearInterval(timer);
       window.removeEventListener('focus',onFocus);
       document.removeEventListener('visibilitychange',onFocus);
     };
@@ -150,7 +151,7 @@ export function Feature({campaign:p,onRead,onReady}){
       media.length>0&&!failed?<CampaignGallery assets={media} alt={p.headline} translate={t} onMediaReady={()=>setReady(true)}
       onMediaError={mediaFailed} mediaControls/>:<Gift className="feature-mark" size={76} aria-hidden="true"/>}
     </div>
-      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.store_name||p.merchant_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.store_name||p.merchant_name}</strong></span></div>
+      <div className="feature-image-heading"><div className="feature-merchant merchant-brand">{!logoBroken&&/^https:\/\//i.test(p.merchant_logo_url||'')?<img className="merchant-widget-logo" src={p.merchant_logo_url} alt="" decoding="async" onError={()=>setLogoBroken(true)}/>:<span className="merchant-widget-initial" aria-hidden="true">{(p.store_name||p.merchant_name||'?').trim().slice(0,1).toUpperCase()}</span>}<span><strong>{p.store_name||p.merchant_name}</strong>{p.store_name&&p.merchant_name&&normalize(p.store_name)!==normalize(p.merchant_name)&&<> · <span>{p.merchant_name}</span></>}</span></div>
       <h3>{p.headline}</h3></div>
       <p className="feature-terms">
         <span>{p.stamps_required} {t(p.stamps_required===1?'receipt':'receipts')}</span>
