@@ -43,7 +43,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
 // native session or link flow to the external browser.
 overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card"><small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small><Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
-overlay('Auth.jsx',"  const [linkEmail,setLinkEmail]=useState('');","  const [mobileEmail,setMobileEmail]=useState('');\\n  const [linkEmail,setLinkEmail]=useState('');");
+overlay('Auth.jsx',"  const [linkEmail,setLinkEmail]=useState('');","  const [mobileEmail,setMobileEmail]=useState('');\n  const [linkEmail,setLinkEmail]=useState('');");
 overlay('Auth.jsx',"{(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&",`{(mode==='login'||mode==='register')&&socialProviders.data?.mobile_return===2&&<label className="field"><span>{language==='ro'?'Adresa contului Pruvs pentru autentificare socială':'Pruvs account email for social sign-in'}</span><input type="email" autoComplete="email" value={mobileEmail} disabled={busy} onChange={e=>setMobileEmail(e.target.value)}/><small>{language==='ro'?'Autentificarea se finalizează numai pentru acest cont.':'Sign-in will complete only for this account.'}</small></label>}
  {(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&`);
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';

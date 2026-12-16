@@ -62,7 +62,7 @@ public class MainActivity extends BridgeActivity {
             path.startsWith("/static/") || path.equals("/favicon.ico");
     }
     private static boolean page(String path) {
-        return path.equals("/") || path.matches("/(?:login|register|reset|reset-password|password-reset|join|bills|projects|history|expenses|rewards|upload|receipt|bill|subscription|account|inbox|notifications|support|terms|privacy|admin)(?:/[^/]*)*");
+        return path.equals("/") || path.matches("/(?:login|register|reset|reset-password|password-reset|join|bills|projects|history|expenses|rewards|upload|receipt|bill|subscription|account|inbox|notifications|support|terms|privacy)(?:/[^/]*)*");
     }
     private static WebResourceResponse blocked() {
         return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",

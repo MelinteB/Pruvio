@@ -1,6 +1,6 @@
 // Keep first-party Core pages in the locally bundled router. Never map a
 // production receipt/invitation to a staging account or transmit its token.
-const paths=/^\/(?:login|register|reset|reset-password|password-reset|join|bills|projects|history|expenses|rewards|upload|receipt|bill|subscription|account|inbox|notifications|support|terms|privacy)(?:\/[^/]*)?\/?$/;
+const paths=/^\/(?:login|register|reset|reset-password|password-reset|join|bills|projects|history|expenses|rewards|upload|receipt|bill|subscription|account|inbox|notifications|support|terms|privacy)(?:\/[^/]*)*\/?$/;
 const coreHost=new Set(['pruvs.io','pruvs-core-staging.onrender.com']);
 export function routeLink(raw,location){
   let u;try{u=new URL(raw,location.href)}catch{return null}
