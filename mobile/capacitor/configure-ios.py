@@ -22,3 +22,29 @@ bg=Image.new('RGBA',icon.size,'white')
 bg.alpha_composite(icon)
 bg.convert('RGB').resize((1024,1024),Image.Resampling.LANCZOS).save(asset/'AppIcon-1024.png')
 (asset/'Contents.json').write_text(json.dumps({'images':[{'filename':'AppIcon-1024.png','idiom':'universal','platform':'ios','size':'1024x1024'}],'info':{'author':'xcode','version':1}},indent=2)+'\n')
+
+# Forward native APNs callbacks to the Capacitor plugin.
+delegate=app/'AppDelegate.swift'
+swift=delegate.read_text()
+anchor='class AppDelegate: UIResponder, UIApplicationDelegate {'
+assert swift.count(anchor)==1
+swift=swift.replace(anchor,anchor+'''
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+''')
+delegate.write_text(swift)
+# Only attach APNs capability for builds explicitly configured by the signing owner.
+if os.environ.get('PRUVS_IOS_PUSH_CONFIGURED')=='true':
+    entitlements=app/'App.entitlements'
+    with entitlements.open('wb') as f: plistlib.dump({'aps-environment':os.environ.get('PRUVS_APNS_ENTITLEMENT','development')},f)
+    project=root/'ios/App/App.xcodeproj/project.pbxproj'
+    text=project.read_text()
+    import re
+    text,count=re.subn(r'(INFOPLIST_FILE = App/Info.plist;)',r'CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\t\1',text)
+    assert count>=2
+    project.write_text(text)

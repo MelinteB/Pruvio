@@ -19,6 +19,14 @@
     },
     "CapacitorCookies": {
       "enabled": false
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "banner",
+        "list"
+      ]
     }
   },
   "ios": {

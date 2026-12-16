@@ -9,8 +9,8 @@ assert java.is_file(), java
 shutil.copyfile(root/'native/MainActivity.java',java)
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 9',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.8"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 10',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.9"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 gradle.write_text(s)
@@ -44,4 +44,15 @@ callback=ET.SubElement(activity,'intent-filter')
 for element,value in [('action','android.intent.action.VIEW'),('category','android.intent.category.DEFAULT'),('category','android.intent.category.BROWSABLE')]:
     ET.SubElement(callback,element,{'{'+ns+'}name':value})
 ET.SubElement(callback,'data',{'{'+ns+'}scheme':'${applicationId}','{'+ns+'}host':'auth','{'+ns+'}path':'/complete'})
+tree.write(manifest,encoding='utf-8',xml_declaration=True)
+
+# Android status-bar icons must be monochrome alpha masks, not the launcher bitmap.
+drawable=res/'drawable'
+drawable.mkdir(exist_ok=True)
+(drawable/'ic_pruvs_notification.xml').write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M3,3 L13,3 C22,3 23,15 14,17 L10,17 L10,21 L3,21 L3,14 L13,10 C15,9 14,7 12,7 L3,7 Z"/></vector>')
+if not any(x.get('{'+ns+'}name')=='android.permission.POST_NOTIFICATIONS' for x in r.findall('uses-permission')):
+    ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.POST_NOTIFICATIONS'})
+for name,resource in [('com.google.firebase.messaging.default_notification_icon','@drawable/ic_pruvs_notification'),('com.google.firebase.messaging.default_notification_channel_id',None)]:
+    if resource: ET.SubElement(a,'meta-data',{'{'+ns+'}name':name,'{'+ns+'}resource':resource})
+    else: ET.SubElement(a,'meta-data',{'{'+ns+'}name':name,'{'+ns+'}value':'pruvs_updates'})
 tree.write(manifest,encoding='utf-8',xml_declaration=True)
