@@ -95,3 +95,40 @@ def test_verified_return_accepts_case_normalized_email(auth):
     assert browser.get(PREFIX+'check',params={'state':params['state']}).json()=={'matches':True}
     params.update(browser.post(PREFIX+'approve',json={'state':params['state']}).json())
     assert app.post(PREFIX+'exchange',json=params).json()['user']['email']=='fixture@example.test'
+
+def test_provider_return_does_not_require_email_and_is_bound_to_app(auth):
+    app,browser,_=auth
+    params=app.post(PREFIX+'begin-provider').json()
+    assert app.post(PREFIX+'resume',json=params).status_code==202
+    assert browser.post(PREFIX+'resume',json=params).status_code==400
+    assert browser.get(PREFIX+'check',params={'state':params['state']}).json()=={'matches':True,'provider_selected':True}
+    assert app.post(PREFIX+'approve',json={'state':params['state']}).status_code==401
+    assert browser.post(PREFIX+'approve',json={'state':params['state']},headers={'X-CSRF-Token':'wrong'}).status_code==403
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).json()=={'approved':True}
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==400
+    assert browser.post(PREFIX+'resume',json=params).status_code==400
+    assert app.post(PREFIX+'resume',json={**params,'verifier':'z'*43}).status_code==400
+    assert app.post(PREFIX+'exchange',json={**params,'code':'x'*43}).status_code==400
+    binding=app.cookies.get(mobile.BINDING)
+    result=app.post(PREFIX+'resume',json=params)
+    assert result.status_code==200 and result.json()['user']['email']=='fixture@example.test'
+    app.cookies.clear()
+    app.cookies.set(mobile.BINDING,binding)
+    assert app.post(PREFIX+'resume',json=params).status_code==400
+
+def test_resume_cannot_bypass_previous_email_bound_flow(auth):
+    app,browser,_=auth
+    params=app.post(PREFIX+'begin-verified',json={'email':'fixture@example.test'}).json()
+    approved=browser.post(PREFIX+'approve',json={'state':params['state']}).json()
+    assert app.post(PREFIX+'resume',json=params).status_code==400
+    assert app.post(PREFIX+'exchange',json={**params,**approved}).status_code==200
+
+def test_provider_return_rejects_revoked_browser_session(auth):
+    app,browser,engine=auth
+    params=app.post(PREFIX+'begin-provider').json()
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==200
+    with Session(engine) as db:
+        db.delete(db.get(ReactSession,digest('browser')))
+        db.commit()
+    assert app.post(PREFIX+'resume',json=params).status_code==400
+    assert not app.cookies.get('pruvs_session')
