@@ -22,6 +22,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Install Business dependencies needed by cross-frontend integration tests
+        working-directory: backend/business_frontend
+        run: npm ci
       - name: Test shared Core before applying the Android overlay
         working-directory: backend/frontend
         run: npm ci && npm test

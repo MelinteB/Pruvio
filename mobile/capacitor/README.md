@@ -7,7 +7,7 @@ Baseline: Core 7.2.14, production commit 9060c58c7d4df5d70cc18dc2dfa9cfb8a59f217
 ## Build in a disposable checkout
 Node 24, JDK 21, Android SDK 36. Run the existing frontend tests before the Android-only overlay. Then:
 ```sh
-cd backend/frontend && npm ci && npm test && cd ../../mobile/capacitor
+cd backend/business_frontend && npm ci && cd ../frontend && npm ci && npm test && cd ../../mobile/capacitor
 npm install
 npm run prepareCore
 npx cap add android
