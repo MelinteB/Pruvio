@@ -32,7 +32,7 @@ def auth(monkeypatch):
             yield db
     api.dependency_overrides[mobile.get_db]=sessions
     with Session(engine) as db:
-        db.add(User(id=5,status='active',phone_number='+40000000000',username='fixture',username_key='fixture'))
+        db.add(User(id=5,email='fixture@example.test',status='active',phone_number='+40000000000',username='fixture',username_key='fixture'))
         db.add(ReactSession(token_hash=digest('browser'),user_id=5,csrf_hash=digest('csrf'),
                             expires_at=datetime.utcnow()+timedelta(days=1)))
         db.commit()
@@ -75,3 +75,23 @@ def test_invalid_return_is_rejected(auth,reason):
         db.commit()
     assert app.post(PREFIX+'exchange',json=params).status_code==400
     assert not app.cookies.get('pruvs_session')
+
+def test_verified_return_rejects_other_browser_account(auth):
+    app,browser,engine=auth
+    params=app.post(PREFIX+'begin-verified',json={'email':'other@example.test'}).json()
+    assert browser.get(PREFIX+'check',params={'state':params['state']}).json()=={'matches':False}
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==400
+    assert not app.cookies.get('pruvs_session')
+    with Session(engine) as db:
+        db.get(User,5).email='other@example.test'
+        db.commit()
+    assert browser.get(PREFIX+'check',params={'state':params['state']}).json()=={'matches':True}
+    params.update(browser.post(PREFIX+'approve',json={'state':params['state']}).json())
+    assert app.post(PREFIX+'exchange',json=params).status_code==200
+
+def test_verified_return_accepts_case_normalized_email(auth):
+    app,browser,_=auth
+    params=app.post(PREFIX+'begin-verified',json={'email':' FIXTURE@example.test '}).json()
+    assert browser.get(PREFIX+'check',params={'state':params['state']}).json()=={'matches':True}
+    params.update(browser.post(PREFIX+'approve',json={'state':params['state']}).json())
+    assert app.post(PREFIX+'exchange',json=params).json()['user']['email']=='fixture@example.test'

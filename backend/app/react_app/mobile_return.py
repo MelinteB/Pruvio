@@ -17,6 +17,15 @@ PATH='/api/v1/mobile'
 VALID=r'^[A-Za-z0-9_-]{43}$'
 
 
+class BeginVerified(BaseModel):
+    email:str=Field(min_length=3,max_length=255)
+
+def normalized_email(value):
+    return str(value or '').strip().lower()
+
+def email_proof(state,email):
+    return digest('mobile-email-v2:'+state+':'+normalized_email(email))
+
 class Approval(BaseModel):
     state:str=Field(pattern=r'^[0-9a-f]{64}$')
 
@@ -36,6 +45,16 @@ def unavailable():
 
 @router.post('/begin')
 def begin(request:Request,response:Response,db=Depends(get_db)):
+    return start_return(request,response,db)
+
+@router.post('/begin-verified')
+def begin_verified(body:BeginVerified,request:Request,response:Response,db=Depends(get_db)):
+    email=normalized_email(body.email)
+    if '@' not in email or any(c.isspace() for c in email):
+        raise HTTPException(422,'Enter your Pruvs account email.')
+    return start_return(request,response,db,email)
+
+def start_return(request,response,db,email=None):
     limit(db,request,'mobile-begin',30)
     binding=secrets.token_urlsafe(32)
     verifier=secrets.token_urlsafe(32)
@@ -43,13 +62,22 @@ def begin(request:Request,response:Response,db=Depends(get_db)):
     now=datetime.utcnow()
     db.execute(delete(ReactChallenge).where(ReactChallenge.purpose.in_(['mobile-init','mobile-return']),
                                           ReactChallenge.expires_at<=now))
-    db.add(ReactChallenge(id=state,purpose='mobile-init',binding_hash=state,challenge='',
+    db.add(ReactChallenge(id=state,purpose='mobile-init',binding_hash=state,challenge=email_proof(state,email) if email else '',
                           expires_at=now+timedelta(minutes=10)))
     db.commit()
     response.set_cookie(BINDING,binding,max_age=600,httponly=True,secure=secure(),samesite='strict',path=PATH)
     response.headers['Cache-Control']='no-store'
     return {'state':state,'verifier':verifier}
 
+
+@router.get('/check')
+def check(state:str,identity=Depends(current),db=Depends(get_db)):
+    user,_=identity
+    if len(state)!=64:raise unavailable()
+    row=db.get(ReactChallenge,state)
+    if not row or row.purpose!='mobile-init' or row.expires_at<=datetime.utcnow():
+        raise unavailable()
+    return {'matches':not row.challenge or secrets.compare_digest(row.challenge,email_proof(state,user.email))}
 
 @router.post('/approve')
 def approve(body:Approval, request:Request, response:Response, identity=Depends(current),db=Depends(get_db)):
@@ -60,7 +88,9 @@ def approve(body:Approval, request:Request, response:Response, identity=Depends(
     code=secrets.token_urlsafe(32)
     changed=db.query(ReactChallenge).filter(
         ReactChallenge.id==body.state,ReactChallenge.purpose=='mobile-init',
-        ReactChallenge.expires_at>now).update({
+        ReactChallenge.expires_at>now).filter(
+        (ReactChallenge.challenge=='') | (ReactChallenge.challenge==email_proof(body.state,user.email))
+    ).update({
             'purpose':'mobile-return','user_id':user.id,'challenge':session.token_hash,
             'binding_hash':digest(code),'expires_at':now+timedelta(seconds=90)
         },synchronize_session=False)

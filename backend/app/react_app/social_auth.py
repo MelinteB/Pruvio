@@ -483,7 +483,7 @@ def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
 @router.get("/providers")
 def providers(db=Depends(get_db)):
     schema_ready = inspect(db.get_bind()).has_table(SocialAccount.__tablename__) if _social_enabled() else False
-    return {"mobile_return": 1, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
+    return {"mobile_return": 2, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
              "signup": True,
              "note": ("Business or Creator Instagram accounts only; Pruvs email OTP required"
                       if p == "instagram" else
