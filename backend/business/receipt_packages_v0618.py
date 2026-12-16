@@ -9,7 +9,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, select, tuple_
+from sqlalchemy import case, func, select, tuple_, or_
 from sqlalchemy.orm import Session
 
 from .db import get_db
@@ -43,6 +43,35 @@ def _reviewed(review,staff,code,now):
     return bool(recent and code and code_is_unlocked(code,staff.id,now=now)
                 and aware(review.at)>=aware(code.unlocked_at))
 
+
+@router.get('/v1/merchant/claims/history')
+def completed_claim_history(offset:int=Query(0,ge=0),q:str=Query('',max_length=120),
+                            status:str=Query('all',pattern=r'^(all|approved|rejected)$'),
+                            staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
+    """Read-only receipt decision history; never expose receipt images or access codes."""
+    _manager(staff)
+    c=ReceiptClaim
+    scope=[c.merchant_id==staff.merchant_id,
+           c.status.in_(('approved','rejected')) if status=='all' else c.status==status]
+    source=(select(c,Program.title,Program.currency,Store.name)
+            .outerjoin(Program,(Program.id==c.program_id)&(Program.merchant_id==c.merchant_id))
+            .outerjoin(Store,(Store.id==Program.store_id)&(Store.merchant_id==c.merchant_id)))
+    search=q.strip().lower()
+    if search:
+        scope.append(or_(func.lower(Program.title).contains(search,autoescape=True),
+                         func.lower(Store.name).contains(search,autoescape=True),
+                         func.lower(c.consumer_id).contains(search,autoescape=True),
+                         func.lower(c.external_receipt_id).contains(search,autoescape=True)))
+    source=source.where(*scope)
+    count=db.scalar(select(func.count()).select_from(source.subquery()))
+    size=30
+    rows=db.execute(source.order_by(c.created_at.desc(),c.id.desc()).offset(offset).limit(size))
+    result=[{'claim_id':claim.id,'program_title':title,'currency':currency,
+             'location_name':location,'consumer_label':claim.consumer_id[:10],
+             'receipt_reference':claim.external_receipt_id,'amount_minor':claim.amount_minor,
+             'status':claim.status,'submitted_at':claim.created_at.isoformat()}
+            for claim,title,currency,location in rows]
+    return {'rows':result,'count':count,'next_offset':offset+size if offset+size<count else None}
 
 @router.get('/v1/merchant/claims/packages')
 def receipt_packages(staff: Staff = Depends(merchant_actor), db: Session = Depends(get_db)):

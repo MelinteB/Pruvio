@@ -823,3 +823,5 @@ def test_business_checkout_and_scanner_node_regressions():
     node=shutil.which('node')
     if not node:pytest.skip('Node unavailable')
     subprocess.run([node,'--test','tests/checkoutRecovery.test.js','tests/campaignQR.test.js','tests/saleAmount.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=60)
+
+from test_receipt_package_leave_v7162_b0618 import test_completed_receipt_history_pagination_and_scope  # noqa: E402,F401

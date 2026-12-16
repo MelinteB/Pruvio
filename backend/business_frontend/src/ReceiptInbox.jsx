@@ -18,6 +18,7 @@ const payload=pack=>({program_id:pack.program_id,consumer_id:pack.consumer_id,cl
 export default function ReceiptInbox(props){return <ReceiptPackageInbox key={props.token} {...props}/>;}
 function ReceiptPackageInbox({token,onChange}){
   const {t}=useBusinessLanguage();
+  const [view,setView]=useState('pending');
   const [packages,setPackages]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[offset,setOffset]=useState(0),[total,setTotal]=useState(0),[next,setNext]=useState(null);
   const revision=useRef(0);
@@ -78,6 +79,11 @@ function ReceiptPackageInbox({token,onChange}){
   }
   const ready=packages.filter(pack=>pack.ready_for_review);
   return <section className="panel merchant-receipt-inbox">
+    <div className="row" role="group" aria-label={t('Receipt review views')}>
+      <button type="button" className={'btn '+(view==='pending'?'primary':'outline')} aria-pressed={view==='pending'} disabled={busy||!!review} onClick={()=>setView('pending')}>{t('Awaiting review')}</button>
+      <button type="button" className={'btn '+(view==='history'?'primary':'outline')} aria-pressed={view==='history'} disabled={busy||!!review} onClick={()=>setView('history')}>{t('Completed history')}</button>
+    </div>
+    {view==='history'?<CompletedHistory token={token}/>:<>
     <div className="panel-heading"><h2>{t('Review receipt packages')}</h2><span>{t('{count} ready on this page',{count:ready.length})}</span></div>
     <div className="receipt-inbox-intro"><ReceiptText size={20}/><p>{t('Customers submit their receipts directly. Review the complete package, then approve the voucher or reject it with a reason.')}</p></div>
     {error&&!review&&<InlineError className="receipt-inbox-error" message={error} onDismiss={()=>setError('')}/>}
@@ -126,5 +132,47 @@ function ReceiptPackageInbox({token,onChange}){
         </>}</footer>
       </section>
     </div>}
+    </>}
   </section>;
+}
+
+function CompletedHistory({token}){
+ const {t}=useBusinessLanguage();
+ const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[status,setStatus]=useState('all'),[offset,setOffset]=useState(0);
+ const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
+ useEffect(()=>{
+   let active=true;setLoading(true);setError('');setData(null);
+   call('/v1/merchant/claims/history?offset='+offset+'&status='+status+'&q='+encodeURIComponent(search),token)
+     .then(result=>{
+       if(!Array.isArray(result?.rows)||!Number.isSafeInteger(result.count))throw Error(t('Could not load receipt history.'));
+       if(active){if(!result.rows.length&&offset>0){setOffset(Math.max(0,offset-30));return}setData(result)}
+     })
+     .catch(e=>{if(active)setError(e.message)})
+     .finally(()=>{if(active)setLoading(false)});
+   return()=>{active=false};
+ },[token,offset,status,search,reload]);
+ return <div className="receipt-completed-history">
+   <h2>{t('Completed receipt history')}</h2>
+   <form className="row" onSubmit={e=>{e.preventDefault();setOffset(0);setSearch(query.trim())}}>
+    <input aria-label={t('Search receipt history')} placeholder={t('Program, location, customer or receipt reference')} value={query} maxLength={120} onChange={e=>setQuery(e.target.value)}/>
+    <select aria-label={t('Decision status')} value={status} onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
+      <option value="all">{t('All decisions')}</option><option value="approved">{t('Approved')}</option><option value="rejected">{t('Rejected')}</option>
+    </select>
+    <button type="submit" className="btn outline">{t('Search')}</button>
+   </form>
+   {error&&<><InlineError message={error} onDismiss={()=>setError('')}/><button type="button" className="btn outline" onClick={()=>setReload(n=>n+1)}>{t('Retry')}</button></>}
+   {loading?<p role="status">{t('Loading receipt history…')}</p>:data&&<>
+     {data.rows.length?data.rows.map(row=><section className="pruvs-receipt-package" key={row.claim_id}>
+      <header><strong>{row.program_title||t('Loyalty program')}</strong><small>{row.location_name||''} · {row.consumer_label}</small></header>
+      <div className="receipt-package-summary"><span className={'pill '+(row.status==='approved'?'good':'')}>{t(row.status==='approved'?'Approved':'Rejected')}</span><strong>{row.currency?cash(row.amount_minor,row.currency):t('Amount unavailable')}</strong></div>
+      <small>{t('Submitted')}: {new Date(row.submitted_at).toLocaleDateString()}</small>
+      <details><summary>{t('Receipt reference')}</summary><small style={{overflowWrap:'anywhere'}}>{row.receipt_reference}</small></details>
+     </section>):<p>{t('No completed receipts match your search.')}</p>}
+     <div className="row" style={{justifyContent:'space-between',flexWrap:'wrap'}}>
+      <button className="btn outline" type="button" disabled={!offset} onClick={()=>setOffset(n=>Math.max(0,n-30))}>{t('Previous')}</button>
+      <small>{data.count?offset+1:0}–{offset+data.rows.length} / {data.count}</small>
+      <button className="btn outline" type="button" disabled={data.next_offset==null} onClick={()=>setOffset(data.next_offset)}>{t('Next')}</button>
+     </div>
+   </>}
+ </div>;
 }

@@ -3,6 +3,20 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Receipt review views":"Vizualizări verificare bonuri",
+ "Awaiting review":"În așteptarea verificării",
+ "Completed history":"Istoric finalizat",
+ "Completed receipt history":"Istoric bonuri finalizate",
+ "Search receipt history":"Caută în istoricul bonurilor",
+ "Decision status":"Starea deciziei",
+ "All decisions":"Toate deciziile",
+ "Could not load receipt history.":"Istoricul bonurilor nu a putut fi încărcat.",
+ "Loading receipt history…":"Se încarcă istoricul bonurilor…",
+ "No completed receipts match your search.":"Nu există bonuri finalizate care corespund căutării.",
+ "Amount unavailable":"Valoare indisponibilă",
+ "Submitted":"Trimis",
+ "Receipt reference":"Referință bon",
+
  "Launch your loyalty campaign":"Lansează campania de loialitate",
  "Create or select an active merchant location":"Creează sau selectează o locație activă",
  "Configure and publish the loyalty program":"Configurează și publică programul de loialitate",

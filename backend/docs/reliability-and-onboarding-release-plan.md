@@ -34,3 +34,8 @@ Staging only for this batch. Critical release gates before production. Existing 
 - Expand the existing Render test gate: isolated full signup, duplicate address, incorrect OTP, approval, pending-owner recovery, token replay, post-reset session revocation, merchant review permissions, Stripe mode checks, checkout recovery and QR decoding. Test mail transport mocked; no real emails or provider charges. 
 - Browser/hosted checkout and email delivery are separate manual staging gates. No production approval until sandbox checkout, upgrade, deferred downgrade, payment failure, webhook replay, invoice and entitlement reconciliation are documented for both apps; no live Business billing activation or fiscal issuance authorized.
 - For project concurrency, completed claim history and full campaign feed pagination, retain roadmap items rather than claim completion. Infrastructure PR remains separate.
+
+## 7.2.13 / 0.6.52
+- Top-level Rewards navigation: Discover / My wallet / Voucher purchases. Wallet contains joined campaigns and available vouchers only. No deletion of claims, receipts, or redemption data. Legacy saved receipt URL remains accessible. Voucher purchase history reads the existing lifetime savings endpoint independently from wallet and offers.
+- Completed Business receipt history: approved/rejected decisions, merchant-scoped read-only metadata, filters and stable offset pagination; pending package approval unchanged. Submitted date is not a decision timestamp. No actual receipt evidence is returned by history. 
+- No new migration. Business live billing, real email and hosted Stripe verification, full campaign pagination and concurrent server-side project editing remain separate release gates.

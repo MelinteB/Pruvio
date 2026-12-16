@@ -156,13 +156,16 @@ describe('Core v7.1.62 loyalty receipt package correction',()=>{
     expect(await screen.findByText('Ready to use')).toBeTruthy();
     expect(screen.getByText('20.00 RON discount')).toBeTruthy();
     expect(screen.getByText('Show the checkout QR to the merchant before you pay.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Purchase history/}));
-    expect(await screen.findByRole('heading',{name:'Purchase history'})).toBeTruthy();
-    expect(screen.getAllByRole('link',{name:'View receipt'})).toHaveLength(1);
+    expect(screen.queryByRole('button',{name:/Purchase history/})).toBeNull();
+    const mainNav=screen.getByRole('navigation',{name:'Rewards views'});
+    expect(mainNav.contains(screen.getByRole('button',{name:'Voucher purchases'}))).toBe(true);
     expect(screen.queryByRole('button',{name:'Saved receipts'})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:/Voucher purchases/}));
     expect(await screen.findByText('No redeemed discounts yet.')).toBeTruthy();
     expect(screen.queryByText('Loyalty progress')).toBeNull();
+    expect(screen.queryByRole('navigation',{name:'Wallet categories'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'My wallet'}));
+    expect(await screen.findByText('Receipts linked to this campaign')).toBeTruthy();
   });
 });
 

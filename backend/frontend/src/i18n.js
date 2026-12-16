@@ -1,4 +1,5 @@
 const ro={
+ 'Review voucher savings':'Vezi economiile din vouchere',
  "Clear all selected expenses?":"Ștergi toate cheltuielile selectate?",
  "Clear selection":"Șterge selecția",
  "Show all sources":"Arată toate sursele",
