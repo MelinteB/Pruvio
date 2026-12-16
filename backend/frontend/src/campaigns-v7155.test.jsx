@@ -53,6 +53,8 @@ describe('Core v7.1.55 customer campaign discovery',()=>{
     const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(false);
     request.mockResolvedValue([campaign,secondCampaign]);
     await act(async()=>mount());
+    // This test checks rotation with loaded media. A separate test covers a stalled download.
+    fireEvent.load(screen.getByAltText('Lunch campaign creative'));
     hidden.mockReturnValue(true);
     fireEvent(document,new Event('visibilitychange'));
     await act(()=>vi.advanceTimersByTime(8000));

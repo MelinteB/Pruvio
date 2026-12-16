@@ -11,6 +11,17 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
+const stage='pruvs-core-staging.onrender.com';
+// Both internal preview workflows must agree on API and browser origin.
+for(const config of ['capacitor.config.json','capacitor.ios.config.json']){
+  const file=path.join(here,config);
+  if(!fs.existsSync(file))continue;
+  const data=JSON.parse(fs.readFileSync(file,'utf8'));
+  data.server.hostname=stage;
+  fs.writeFileSync(file,JSON.stringify(data,null,2));
+}
+fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-sign-in.mjs'));
+
 const adapter=path.join(root,'src/android-native-preview.js');
 fs.copyFileSync(path.join(here,'native/mobile-viewport.css'),path.join(root,'src/mobile-viewport.css'));
 fs.copyFileSync(path.join(here,'native/android-native-preview.js'),adapter);
@@ -24,9 +35,28 @@ overlay('api.js',"async function performRequest(path,options){", `async function
 `);
 overlay('api.js',"return response.status===204?null:response.json();",`if(response.status===204)return null;
  const data=await response.json();
- if(path==='/config')return {...data,passkeys:false,passkey_signup:false};
- if(path==='/auth/social/providers')return {...data,providers:(data.providers||[]).map(p=>({...p,enabled:false}))};
+ if(path==='/config')return {...data,nativeBrowserLogin:data.passkeys===true,passkeys:false,passkey_signup:false};
+ if(path==='/auth/social/providers'&&data.mobile_return!==1)return {...data,providers:[]};
  return data;`);
+// Account linking needs its own authenticated web session. Do not send a
+// native session or link flow to the external browser.
+overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card"><small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small><Mark kind={challenge?`);
+overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
+overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
+import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
+import {signIn} from './native-sign-in.mjs';
+const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser');`);
+overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIComponent(provider)+'/start?mode=login&next='+
+      encodeURIComponent(safeNext(returnTo)));`,`    return startMobileLogin(provider);
+  }
+  function startMobileLogin(provider){
+    if(busy||socialProviders.data?.mobile_return!==1)return;
+    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language})));`);
+overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_return===1 &&
+    <button className="secondary full" type="button" disabled={busy} onClick={()=>startMobileLogin('browser')}>
+      <Fingerprint size={18}/>{language==='ro'?'Cheie de acces sau autentificare în browser':'Passkey or browser sign-in'}
+    </button>}
+ {mode === 'login' && config?.passkeys &&`);
 overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false; // Android preview: Play Billing not yet integrated.");
 overlay('Membership.jsx',"paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)","false&&paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)");
 const membershipFile=path.join(root,'src/Membership.jsx');
@@ -34,6 +64,9 @@ const membership=fs.readFileSync(membershipFile,'utf8');
 const stripe='<StripeStatus billing={billing} available={available} plans={plans}/>';
 if(membership.split(stripe).length!==3)throw new Error('Review membership overlay');
 fs.writeFileSync(membershipFile,membership.replaceAll(stripe,"<Message>{language==='ro'?'Platile pentru abonamente nu sunt disponibile in aceasta versiune Android de test.':'Subscription payments are unavailable in this Android test release.'}</Message>"));
+for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
+}
 execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
