@@ -26,53 +26,63 @@ export function callbackCode(raw,app,state){
   return secretPattern.test(code||'')?code:null;
 }
 
-export const normalizeEmail=value=>String(value||'').trim().toLowerCase();
-export async function signIn({App,Browser,request,send,provider,language,expectedEmail,origin=defaultOrigin}){
-  const email=normalizeEmail(expectedEmail);
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error(language==='ro'?'Introdu adresa contului Pruvs.':'Enter your Pruvs account email.');
-  const failed=language==='ro'?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
+// The new handoff carries only a state identifier. The verifier and HttpOnly
+// binding cookie stay in the initiating app; browser approval is mandatory.
+export function callbackState(raw,app,state){
+  if(!apps.has(app)||!statePattern.test(state)||typeof raw!=='string')return false;
+  const prefix=app+'://auth/complete#';
+  if(!raw.startsWith(prefix)||raw.length>160)return false;
+  const fields=new URLSearchParams(raw.slice(prefix.length));
+  return [...fields.keys()].length===1&&fields.get('state')===state;
+}
+export async function signIn({App,Browser,request,send,provider,language,origin=defaultOrigin}){
+  const failed=language==='ro'?'Autentificarea nu s-a încheiat. Revino în Pruvs și încearcă din nou.':'Sign-in did not finish. Return to Pruvs and try again.';
   const handles=[];
-  let timeout,cancel;
+  let timeout,returnTimer,opened=false,inactive=false;
   try{
     const {id}=await App.getInfo();
-    const {state,verifier}=await send('/mobile/begin-verified',{email});
-    if(!secretPattern.test(verifier||''))throw Error();
+    const {state,verifier}=await send('/mobile/begin-provider');
+    if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error();
     const url=browserUrl(provider,state,id,origin);
     let resolve;
     const returned=new Promise(done=>{resolve=done});
+    const wake=()=>{
+      if(!opened)return;
+      clearTimeout(returnTimer);
+      returnTimer=setTimeout(()=>resolve(true),800);
+    };
     handles.push(await App.addListener('appUrlOpen',event=>{
-      const code=callbackCode(event.url,id,state);
-      if(code){clearTimeout(cancel);resolve(code);}
+      if(callbackState(event.url,id,state)){clearTimeout(returnTimer);resolve(true);}
     }));
-    handles.push(await Browser.addListener('browserFinished',()=>{
-      cancel=setTimeout(()=>resolve(null),3000);
+    handles.push(await App.addListener('appStateChange',event=>{
+      if(!event.isActive){inactive=true;return;}
+      if(inactive)wake();
     }));
-    timeout=setTimeout(()=>resolve(null),600000);
+    handles.push(await Browser.addListener('browserFinished',wake));
+    timeout=setTimeout(()=>resolve(false),600000);
+    opened=true;
     await Browser.open({url});
-    // Recover a callback delivered as an OS launch intent, rather than a live listener event.
     if(typeof App.getLaunchUrl==='function'){
       const launch=await App.getLaunchUrl().catch(()=>null);
-      const launchCode=callbackCode(launch?.url,id,state);
-      if(launchCode)resolve(launchCode);
+      if(callbackState(launch?.url,id,state))resolve(true);
     }
-    const code=await returned;
-    if(!code)throw Error();
+    if(!await returned)throw Error();
+    // Closing a custom tab on Android can be a no-op; the OS callback brings
+    // the original activity forward. Manual return uses the same server proof.
     await Browser.close().catch(()=>{});
-    const result=await send('/mobile/exchange',{state,verifier,code});
-    // Verify that the native cookie jar retained the HttpOnly session before
-    // accepting the identity or restoring an invitation.
-    const session=await request('/me');
-    if(!session?.user?.id||session.user.id!==result?.user?.id||!session.csrf||session.csrf!==result.csrf)throw Error();
-    if(normalizeEmail(session.user.email)!==email){
-      // Defense in depth: the server must reject a mismatch before issuance.
-      // Revoke any unexpected session instead of accepting it in the UI.
-      await request('/auth/logout',{method:'POST',body:'{}',headers:{'X-CSRF-Token':session.csrf,'X-Pruvs-User':String(session.user.id)}}).catch(()=>{});
-      throw Error(failed);
+    let result;
+    for(let n=0;n<3;n++){
+      result=await send('/mobile/resume',{state,verifier});
+      if(!result?.pending)break;
+      if(n<2)await new Promise(done=>setTimeout(done,1500));
     }
+    if(!result?.user?.id||!result.csrf)throw Error();
+    const session=await request('/me');
+    if(!session?.user?.id||session.user.id!==result.user.id||!session.csrf||session.csrf!==result.csrf)throw Error();
     return session;
   }catch{throw Error(failed)}
   finally{
-    clearTimeout(timeout);clearTimeout(cancel);
+    clearTimeout(timeout);clearTimeout(returnTimer);
     await Browser.close().catch(()=>{});
     await Promise.allSettled(handles.map(h=>h.remove()));
   }
