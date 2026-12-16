@@ -1,0 +1,29 @@
+{
+  "appId": "io.pruvs.core",
+  "appName": "Pruvs",
+  "webDir": "www",
+  "server": {
+    "hostname": "pruvs.io",
+    "androidScheme": "https",
+    "cleartext": false,
+    "iosScheme": "capacitor"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "resolveServiceWorkerRequests": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "CapacitorCookies": {
+      "enabled": false
+    }
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

@@ -1,0 +1,79 @@
+name: Package production Core with Capacitor (iOS preview)
+on:
+  pull_request:
+    paths:
+      - 'mobile/capacitor/**'
+      - '.github/workflows/core-capacitor-ios.yml'
+      - 'backend/frontend/src/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/frontend/package-lock.json
+      - name: Verify Xcode and frontend integration tests
+        run: |
+          xcodebuild -version
+          (cd backend/business_frontend && npm ci)
+          (cd backend/frontend && npm ci && npm test)
+      - name: Prepare locally bundled iOS Core
+        working-directory: mobile/capacitor
+        run: |
+          npm install
+          PRUVS_MOBILE_PLATFORM=ios npm run prepareCore
+          cp capacitor.ios.config.json capacitor.config.json
+          npx cap add ios --packagemanager SPM
+          python3 -m venv .build-venv
+          .build-venv/bin/pip install Pillow==11.3.0
+          .build-venv/bin/python configure-ios.py
+          npx cap sync ios
+      - name: Build unsigned simulator app
+        working-directory: mobile/capacitor
+        run: |
+          mkdir -p artifacts
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 build | tee artifacts/simulator-build.log
+          APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
+          test -f "$APP/public/index.html"
+          test -f "$APP/public/build-manifest.json"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist" | grep -Fx io.pruvs.core.qa
+          ditto -c -k --sequesterRsrc --keepParent "$APP" artifacts/pruvs-core-ios-simulator.zip
+      - name: Create unsigned device archive for future signing
+        working-directory: mobile/capacitor
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 archive | tee artifacts/device-build.log
+          test -f build-device/Pruvs.xcarchive/Products/Applications/App.app/public/index.html
+          ditto -c -k --sequesterRsrc --keepParent build-device/Pruvs.xcarchive artifacts/pruvs-core-ios-unsigned-xcarchive.zip
+          cp package-lock.json artifacts/capacitor-package-lock.json
+          git rev-parse HEAD > artifacts/SOURCE-COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pruvs-core-ios-preview
+          if-no-files-found: error
+          path: mobile/capacitor/artifacts/
+      - name: Launch bundled app in an iPhone simulator
+        working-directory: mobile/capacitor
+        run: |
+          set -e
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for rt in sorted(d,reverse=True) for x in d[rt] if x["name"].startswith("iPhone")))' )"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build-simulator/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$DEVICE" io.pruvs.core.qa
+          sleep 12
+          xcrun simctl io "$DEVICE" screenshot artifacts/pruvs-ios-preview.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruvs-core-ios-simulator-evidence
+          if-no-files-found: warn
+          path: mobile/capacitor/artifacts/pruvs-ios-preview.png
