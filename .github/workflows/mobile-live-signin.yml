@@ -30,6 +30,7 @@ jobs:
           d=json.load(open('providers.json'))
           print('Backend:',os.environ['CORE_ORIGIN'])
           print('Mobile return protocol:',d.get('mobile_return'))
+          print('Provider-selected return protocol:',d.get('mobile_provider_return'))
           print('Provider status:',{p['id']:p.get('enabled') is True for p in d.get('providers',[])})
           assert d.get('mobile_return') == 2, 'Secure mobile account binding unavailable'
           assert any(p.get('enabled') is True for p in d.get('providers',[])), 'No configured social provider is available on this backend'
