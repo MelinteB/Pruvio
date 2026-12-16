@@ -1,0 +1,36 @@
+name: Live mobile sign-in availability
+on:
+  pull_request:
+    paths:
+      - 'mobile/capacitor/**'
+      - '.github/workflows/mobile-live-signin.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provider-status:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: staging
+            origin: https://pruvs-core-staging.onrender.com
+          - environment: production
+            origin: https://pruvs.io
+    env:
+      CORE_ORIGIN: ${{ matrix.origin }}
+    steps:
+      - name: Verify live public sign-in capabilities without credentials
+        run: |
+          set -eu
+          curl --fail-with-body --silent --show-error --retry 2 --max-time 40 "$CORE_ORIGIN/api/v1/auth/social/providers" -o providers.json
+          python3 - <<'PY'
+          import json,os
+          d=json.load(open('providers.json'))
+          print('Backend:',os.environ['CORE_ORIGIN'])
+          print('Mobile return protocol:',d.get('mobile_return'))
+          print('Provider status:',{p['id']:p.get('enabled') is True for p in d.get('providers',[])})
+          assert d.get('mobile_return') == 2, 'Secure mobile account binding unavailable'
+          assert any(p.get('enabled') is True for p in d.get('providers',[])), 'No configured social provider is available on this backend'
+          PY
