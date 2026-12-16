@@ -36,4 +36,9 @@ a.set('{'+ns+'}allowBackup','false')
 if not any(x.get('{'+ns+'}name')=='android.permission.CAMERA' for x in r.findall('uses-permission')):
     ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.CAMERA'})
 ET.SubElement(r,'uses-feature',{'{'+ns+'}name':'android.hardware.camera','{'+ns+'}required':'false'})
+activity=next(x for x in a.findall('activity') if x.get('{'+ns+'}name','').endswith('MainActivity'))
+callback=ET.SubElement(activity,'intent-filter')
+for element,value in [('action','android.intent.action.VIEW'),('category','android.intent.category.DEFAULT'),('category','android.intent.category.BROWSABLE')]:
+    ET.SubElement(callback,element,{'{'+ns+'}name':value})
+ET.SubElement(callback,'data',{'{'+ns+'}scheme':'${applicationId}','{'+ns+'}host':'auth','{'+ns+'}path':'/complete'})
 tree.write(manifest,encoding='utf-8',xml_declaration=True)

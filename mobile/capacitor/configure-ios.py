@@ -9,6 +9,9 @@ info['NSCameraUsageDescription']='Pruvs uses the camera to scan receipts and QR 
 info['NSPhotoLibraryUsageDescription']='Select receipt images to upload and organize your expenses.'
 info['NSLocationWhenInUseUsageDescription']='Find loyalty offers near you when you choose to share your location.'
 info['CFBundleDisplayName']='Pruvs'
+info['CFBundleURLTypes']=[*info.get('CFBundleURLTypes',[]),{
+    'CFBundleURLName':'Pruvs Sign In','CFBundleURLSchemes':['$(PRODUCT_BUNDLE_IDENTIFIER)']
+}]
 # Keep Apple's default App Transport Security; no arbitrary-load exceptions.
 with p.open('wb') as f: plistlib.dump(info,f)
 asset=app/'Assets.xcassets/AppIcon.appiconset'
