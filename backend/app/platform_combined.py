@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from app.startup_diagnostics import schema_columns, startup_phase
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
 
@@ -73,10 +74,11 @@ def _verify_schema(connection, expected_database, mapped_tables, required_tables
     if missing:
         raise RuntimeError("Staging schema mismatch in " + expected_database
                            + "; required tables missing: " + ", ".join(sorted(missing)))
+    columns = schema_columns(inspector, mapped_tables)
     for name in mapped_tables:
         model = mapped_tables[name]
         expected_columns = set(model.columns.keys())
-        actual_columns = {c["name"] for c in inspector.get_columns(name, schema="public")}
+        actual_columns = columns[name]
         absent_columns = expected_columns - actual_columns
         if absent_columns:
             raise RuntimeError("Staging schema mismatch: missing " + name + " columns "
@@ -95,10 +97,10 @@ async def lifespan(_app: FastAPI):
     # Mounted FastAPI sub-apps do not automatically run their own lifespans.
     # Validate the already-rebuilt Core and Business schemas before startup.
     # Nothing below ever wipes a table or touches the production DB names.
-    with core_engine.connect() as conn:
+    with startup_phase('core_schema'), core_engine.connect() as conn:
         _verify_schema(conn, "pruvs_core_staging", CoreBase.metadata.tables,
                        {"users", "pruvs_social_accounts"})
-    with business_engine().begin() as conn:
+    with startup_phase('business_schema'), business_engine().begin() as conn:
         # Billing can remain read-only until its separate additive migration is installed.
         from business.billing_models import (BusinessBillingPlan, BusinessBillingAccount,
             BusinessBillingCheckout, BusinessBillingEvent, BusinessBillingInvoice, BusinessBillingEmail)
@@ -117,17 +119,25 @@ async def lifespan(_app: FastAPI):
     # Idempotent staging-only catalog data initialization, no schema changes.
     from app.db.database import SessionLocal
     from app.react_app.plan_catalog import seed_staging_core_catalog
-    with SessionLocal() as db:
+    with startup_phase('core_catalog'), SessionLocal() as db:
         seed_staging_core_catalog(db)
     # Verify the sandbox price mappings before enabling either checkout.
     from app.react_app.staging_stripe_catalog import bootstrap
     from business.db import SessionLocal as BusinessSession
-    with SessionLocal() as core_session, BusinessSession()() as merchant_session:
+    with startup_phase('stripe_catalog'), SessionLocal() as core_session, BusinessSession()() as merchant_session:
         bootstrap(core_session, merchant_session)
     async with core_app.router.lifespan_context(core_app):
-        yield
+        _app.state.startup_ready=True
+        logging.getLogger('pruvs.startup').warning('phase=platform status=ready')
+        try:yield
+        finally:_app.state.startup_ready=False
 
 app = FastAPI(title="Pruvs Platform (Staging Experiment)", lifespan=lifespan)
+@app.get('/platform-health',include_in_schema=False)
+def platform_health():
+    ready=getattr(app.state,'startup_ready',False) and (business_dist/'index.html').is_file()
+    return JSONResponse({'status':'ready' if ready else 'unavailable'},status_code=200 if ready else 503,headers={'Cache-Control':'no-store'})
+
 # Order matters: /business must come before the Core root catch-all.
 @app.get("/business-admin", include_in_schema=False)
 @app.get("/business-admin/", include_in_schema=False)

@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 
+MIGRATION_CONNECT_ARGS={'connect_timeout':10,'options':'-c lock_timeout=5000 -c statement_timeout=30000'}
 EXPECTED_DATABASE = "pruvs_business_staging"
 MIGRATION_DIR = Path(__file__).resolve().parents[1] / "business_migrations" / "versions"
 MIGRATIONS = (
@@ -99,8 +100,8 @@ def _database_engine():
     migration_raw_url = os.getenv("PRUVS_STAGING_MIGRATION_DATABASE_URL", "").strip()
     if migration_raw_url:
         migration_url = _normalized_url(migration_raw_url)
-        business_engine = create_engine(business_url, pool_pre_ping=True)
-        migration_engine = create_engine(migration_url, pool_pre_ping=True)
+        business_engine = create_engine(business_url, pool_pre_ping=True,connect_args=MIGRATION_CONNECT_ARGS,pool_timeout=10)
+        migration_engine = create_engine(migration_url, pool_pre_ping=True,connect_args=MIGRATION_CONNECT_ARGS,pool_timeout=10)
         try:
             business_identity = _database_identity(business_engine)
             migration_identity = _database_identity(migration_engine)
@@ -121,7 +122,7 @@ def _database_engine():
 
     # After the one-time migration credential is removed, the least-privilege
     # Business app role can still verify existing migrations on each restart.
-    business_engine = create_engine(business_url, pool_pre_ping=True)
+    business_engine = create_engine(business_url, pool_pre_ping=True,connect_args=MIGRATION_CONNECT_ARGS,pool_timeout=10)
     return business_engine, business_role, False
 
 

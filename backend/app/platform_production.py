@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from app.startup_diagnostics import schema_columns, startup_phase
 from sqlalchemy.engine import make_url
 
 
@@ -44,16 +45,14 @@ mount_business_ui(business_app, dist_dir=business_dist, enabled=True)
 async def lifespan(platform):
     from business.db import Base as BusinessBase, engine as business_engine
     from sqlalchemy import inspect, text
-    with business_engine().connect() as connection:
+    with startup_phase('production_business_schema'), business_engine().connect() as connection:
         if connection.scalar(text("SELECT current_database()")) != "pruvs_business":
             raise RuntimeError("Unexpected production Business database")
         inspector = inspect(connection)
         missing = []
+        columns=schema_columns(inspector,BusinessBase.metadata.tables)
         for name, table in BusinessBase.metadata.tables.items():
-            if not inspector.has_table(name, schema="public"):
-                missing.append(name + " (table)")
-                continue
-            actual = {column["name"] for column in inspector.get_columns(name, schema="public")}
+            actual=columns[name]
             missing.extend(name + "." + column for column in sorted(set(table.columns.keys()) - actual))
         if missing:
             raise RuntimeError("Production Business migration missing schema: " + ", ".join(missing))
@@ -69,9 +68,16 @@ async def lifespan(platform):
         except (OSError, subprocess.TimeoutExpired):
             logging.getLogger("pruvs.platform").warning("Explicit Business admin bootstrap did not complete.")
     async with core_app.router.lifespan_context(core_app):
-        yield
+        platform.state.startup_ready=True
+        try:yield
+        finally:platform.state.startup_ready=False
 
 app = FastAPI(title="Pruvs Platform", lifespan=lifespan)
+@app.get('/platform-health',include_in_schema=False)
+def platform_health():
+    ready=getattr(app.state,'startup_ready',False) and (business_dist/'index.html').is_file()
+    return JSONResponse({'status':'ready' if ready else 'unavailable'},status_code=200 if ready else 503,headers={'Cache-Control':'no-store'})
+
 @app.get("/business-admin", include_in_schema=False)
 @app.get("/business-admin/", include_in_schema=False)
 async def business_admin_portal():

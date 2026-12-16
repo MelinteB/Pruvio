@@ -825,3 +825,25 @@ def test_business_checkout_and_scanner_node_regressions():
     subprocess.run([node,'--test','tests/checkoutRecovery.test.js','tests/campaignQR.test.js','tests/saleAmount.test.js'],cwd=BACKEND/'business_frontend',check=True,timeout=60)
 
 from test_receipt_package_leave_v7162_b0618 import test_completed_receipt_history_pagination_and_scope  # noqa: E402,F401
+
+from test_bill_projects_v7141 import test_stale_project_settings_rejected  # noqa: E402,F401
+def test_startup_batched_schema_reflection():
+    from app.startup_diagnostics import schema_columns
+    from types import SimpleNamespace
+    import pytest
+    fake=SimpleNamespace(get_multi_columns=lambda **kw:{('public','a'):[{'name':'id'}]})
+    assert schema_columns(fake,{'a':None})=={'a':{'id'}}
+    with pytest.raises(RuntimeError):schema_columns(fake,{'a':None,'b':None})
+
+def test_discovery_page_paginates_and_filters_before_slice(monkeypatch):
+    from business import main,pilot_v05
+    from types import SimpleNamespace
+    monkeypatch.setattr(pilot_v05,'campaign_schema_ready',lambda db:None)
+    rows=[{'merchant_name':'Café','store':{'name':'Cafe','address':'București'},'program':{'id':str(n)}} for n in range(25)]
+    monkeypatch.setattr(main,'_discover_rows',lambda *args:rows)
+    db=SimpleNamespace(scalars=lambda query:[])
+    page=main.discover_page(offset=12,city='Bucuresti',program_id='',latitude=None,longitude=None,radius_km=10,db=db)
+    assert page['count']==25 and len(page['offers'])==12 and page['next_offset']==24
+    last=main.discover_page(offset=24,city='',program_id='',latitude=None,longitude=None,radius_km=10,db=db)
+    assert len(last['offers'])==1 and last['next_offset'] is None
+    assert main.discover_page(offset=0,city='Cluj',program_id='',latitude=None,longitude=None,radius_km=10,db=db)['offers']==[]

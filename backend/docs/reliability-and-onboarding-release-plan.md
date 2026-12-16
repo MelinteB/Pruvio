@@ -39,3 +39,9 @@ Staging only for this batch. Critical release gates before production. Existing 
 - Top-level Rewards navigation: Discover / My wallet / Voucher purchases. Wallet contains joined campaigns and available vouchers only. No deletion of claims, receipts, or redemption data. Legacy saved receipt URL remains accessible. Voucher purchase history reads the existing lifetime savings endpoint independently from wallet and offers.
 - Completed Business receipt history: approved/rejected decisions, merchant-scoped read-only metadata, filters and stable offset pagination; pending package approval unchanged. Submitted date is not a decision timestamp. No actual receipt evidence is returned by history. 
 - No new migration. Business live billing, real email and hosted Stripe verification, full campaign pagination and concurrent server-side project editing remain separate release gates.
+
+## 7.2.14 / 0.6.53 — campaign pages, settings conflict protection and startup optimization
+- Discover uses a single eligible program/creative page (12), stable ordering and server city filtering; Map previews the loaded page and Home periodically refreshes its spotlight. Old API and Wallet membership paths retained. No claim that every Home promotion is shown at once.
+- Project settings revision with row lock protects name, cover and smart settlement changes for updated clients; original endpoints retain legacy compatibility. Concurrent allocation and deletion need separate review.
+- Batch PostgreSQL schema introspection on both ASGI entrypoints, phase timing logs, per-connection migration lock/statement limits on staging and /platform-health. No Render config change or dependency removal yet; compressed size/boot benchmark pending.
+- No new DDL. Keep Business sandbox-only and require real hosted checkout/email/mobile validation before production promotion.
