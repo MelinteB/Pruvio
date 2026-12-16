@@ -3,6 +3,11 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ "Pilot environment":"Mediu pilot",
+ "Verify vouchers and record completed sales.":"Verifică voucherele și înregistrează vânzările finalizate.",
+ "Toggle workspace navigation":"Deschide sau închide meniul",
+ "Merchant workspace navigation":"Meniul comerciantului",
+ "Simulate what a customer will see in Pruvs. Local development only.":"Simulează ce va vedea clientul în Pruvs. Doar pentru dezvoltare locală.",
  "Not connected":"Neconectat",
  "Apply the discount on your register. Pruvs does not send it to the POS.":"Aplică reducerea la casa de marcat. Pruvs nu o transmite la POS.",
  "Check reconciliation before retrying this voucher.":"Verifică reconcilierea înainte de a reîncerca acest voucher.",

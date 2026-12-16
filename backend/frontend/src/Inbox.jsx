@@ -21,7 +21,7 @@ export default function Inbox() {
     setBusy(true);
     setError('');
     try {
-      await fn();
+      if(fn)await fn();
       await reload();
       window.dispatchEvent(new Event('pruvs:inbox-updated'));
     } catch (e) {
@@ -30,7 +30,7 @@ export default function Inbox() {
       setBusy(false);
     }
   }
-  return <><Title eyebrow={t("PRUVS" )} title={t('Inbox')} action={<button disabled={busy} onClick={() => run(reload)}>{t('Refresh status')}</button>}/>
+  return <><Title eyebrow={t("PRUVS" )} title={t('Inbox')} action={<button disabled={busy} onClick={() => run()}>{t('Refresh status')}</button>}/>
  {(error || loadError) && <Message error={error || loadError} />} {location.state?.message && <Message>{location.state.message}</Message>}
  <Panel><div className="row between wrap"><Check label={t('Unread only')} checked={unread} onChange={e => {
           setUnread(e.target.checked);
