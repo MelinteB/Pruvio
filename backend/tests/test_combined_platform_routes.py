@@ -777,3 +777,8 @@ def test_bill_chat_routes_and_migration_are_present():
 # Include the isolated permission/notification regression in Render's existing test selection.
 from test_bill_projects_v7141 import data  # noqa: E402,F401
 from test_bill_chat_v7201 import test_bill_chat_membership_notifications_and_removal  # noqa: E402,F401
+
+# Critical recovery checks included in the existing isolated staging build suite.
+from test_loyalty_rejoin_after_redemption_v0618 import (scenario, test_lost_confirmation_recovers_from_ledger_without_redeeming_again, test_verified_code_amount_is_server_authoritative_and_distinct)  # noqa: E402,F401
+from test_business_pending_password_recovery import test_recovery_eligibility, test_missing_staff_is_ineligible  # noqa: E402,F401
+from test_checkout_attempt_recovery import (checkout, test_retry_recovers_original_parameters_and_open_session, test_old_unknown_attempt_reconciles_without_replaying_key, test_pre_migration_open_checkout_remains_reusable)  # noqa: E402,F401

@@ -39,9 +39,9 @@ const navGroups=[
 ];
 const nav=navGroups.flatMap(group=>group[1]);
 
-async function request(path, token, method='GET', body) {
+async function request(path, token, method='GET', body, timeout) {
  let res;
- try {res=await fetch(`${API}${path}`,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});}
+ try {res=await fetch(`${API}${path}`,{method,...(timeout?{signal:AbortSignal.timeout(timeout)}:{}),headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});}
  catch {throw new Error(`Cannot connect to Business API. Check service health and network access.`)}
  const data=await res.json().catch(()=>({detail:'Unexpected response'}));
  if(res.status===401&&token&&(token===restoreBusinessSession()||token===restoreAdminSession()))window.dispatchEvent(new Event('pruvs-business-auth-expired'));
@@ -198,11 +198,11 @@ function RedemptionForm({token,account,onSuccess,onError}){
    if(!id||flight.current)return;
    flight.current=true;setRecovering(true);
    try{
-     const result=await request('/v1/merchant/redemptions/status/'+encodeURIComponent(id),token);
+     const result=await request('/v1/merchant/redemptions/status/'+encodeURIComponent(id),token,'GET',undefined,10000);
      if(result.reward_id!==id||!['redeemed','not_confirmed','needs_review'].includes(result.status))throw Error('Invalid recovery response');
      setRecovery(result);
      if(result.status==='redeemed'){
-       clearPendingCheckout(account);setPending(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+       clearPendingCheckout(account,undefined,id);setPending(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
        onSuccess?.(result);
      }
    }catch{setRecovery({status:'unknown'});}
@@ -278,9 +278,9 @@ function RedemptionForm({token,account,onSuccess,onError}){
        code:quote.code,reward_id:quote.reward_id,
        ...(source==='purchase'?{purchase_code:saleRef.trim().toUpperCase()}:{sale_reference:saleRef.trim()}),
        sale_amount_minor:saleAmountMinor
-     });
+     },15000);
      if(result.status!=='redeemed'||result.reward_id!==attempt.rewardId)throw Error('Unexpected confirmation response');
-     clearPendingCheckout(account);setPending(null);
+     clearPendingCheckout(account,undefined,attempt.rewardId);setPending(null);
      setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
      onSuccess?.(result);
    }catch(e){
@@ -298,7 +298,7 @@ function RedemptionForm({token,account,onSuccess,onError}){
     <button type="button" className="btn outline" disabled={recovering||loading} onClick={()=>recover()}>{t('Check confirmation status')}</button>
     {recovery?.status==='not_confirmed'&&<button type="button" className="btn outline" disabled={recovering||loading} onClick={()=>{
       if(!window.confirm(t('Continue only after checking the original sale. Do not apply the discount again.')))return;
-      clearPendingCheckout(account);setPending(null);setRecovery(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
+      clearPendingCheckout(account,undefined,pending.rewardId);setPending(null);setRecovery(null);setQuote(null);setCode('');setSaleRef('');setSaleAmount('');setPurchaseAmountSource('');
     }}>{t('Return to voucher verification')}</button>}
   </section>}
   <fieldset disabled={!!pending||recovering} style={{border:0,padding:0,margin:0,minWidth:0}}>

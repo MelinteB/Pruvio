@@ -1,4 +1,5 @@
 const ro={
+ 'Verified Pruvs purchase code':'Cod de cumpărătură Pruvs verificat',
  "Voucher purchases":"Cumpărături cu vouchere",
  "Purchases completed using vouchers from participating Pruvs Business merchants.":"Cumpărături finalizate cu vouchere de la comercianții participanți Pruvs Business.",
  "Voucher savings are temporarily unavailable. Your purchase records have not been deleted.":"Economiile din vouchere nu sunt disponibile temporar. Înregistrările cumpărăturilor nu au fost șterse.",

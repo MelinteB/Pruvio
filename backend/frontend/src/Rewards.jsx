@@ -506,7 +506,7 @@ function AccountRewards(){
              <small>{t('Customer paid')}: {money((item.sale_amount_minor-item.discount_minor)/100,item.currency)}</small>
              {item.program_store_name&&<small>{t('Registered program location')}: {item.program_store_name}{item.program_store_address?' · '+item.program_store_address:''}</small>}
              <small>{t('Actual checkout location not recorded')}</small>
-             <small>{t('Merchant sale')}: {item.sale_reference}</small>
+             <small>{t('Merchant sale')}: {item.sale_reference_type==='verified_purchase_code'?t('Verified Pruvs purchase code'):item.sale_reference}</small>
              <small>{t('Merchant confirmed')}</small>
            </details>
          </div>):<p>{t('No redeemed discounts yet.')}</p>}

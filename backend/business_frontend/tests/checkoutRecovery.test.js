@@ -10,7 +10,9 @@ test('persists only opaque id, isolates staff and prevents replacement',()=>{
  assert.equal([...map.values()][0],JSON.stringify({rewardId}));
  assert.equal(readPendingCheckout({...account,staff_id:rewardId},storage),null);
  assert.equal(savePendingCheckout(account,{rewardId:account.staff_id},storage),false);
- clearPendingCheckout(account,storage);
+ clearPendingCheckout(account,storage,account.staff_id);
+ assert.deepEqual(readPendingCheckout(account,storage),{rewardId});
+ clearPendingCheckout(account,storage,rewardId);
  assert.equal(readPendingCheckout(account,storage),null);
 });
 test('fails closed if storage is denied',()=>{

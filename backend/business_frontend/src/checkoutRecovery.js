@@ -15,6 +15,6 @@ export function savePendingCheckout(account,attempt,storage){
  return readPendingCheckout(account,s)?.rewardId===attempt.rewardId;
  }catch{return false}
 }
-export function clearPendingCheckout(account,storage){
- try{const k=key(account);if(k)(storage??globalThis.localStorage).removeItem(k)}catch{}
+export function clearPendingCheckout(account,storage,expectedRewardId){
+ try{const k=key(account),s=storage??globalThis.localStorage;if(k&&(!expectedRewardId||readPendingCheckout(account,s)?.rewardId===expectedRewardId))s.removeItem(k)}catch{}
 }
