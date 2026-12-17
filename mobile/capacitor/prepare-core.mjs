@@ -70,7 +70,7 @@ overlay('api.js'," const response=await fetch(path.startsWith('/notifications-ap
  if((!options.method||options.method==='GET')&&!options.signal&&['/me','/config','/auth/social/providers'].includes(path)){
    const controller=new AbortController();
    const timer=setTimeout(()=>controller.abort(),15000);
-   try{return await performRequest(path,{...options,signal:controller.signal,direct:socialProviders.data?.mobile_direct_return===4});}
+   try{return await performRequest(path,{...options,signal:controller.signal});}
    finally{clearTimeout(timer);}
  }
  const response=await fetch(path.startsWith('/notifications-api')?`);
@@ -116,7 +116,7 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal});
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:socialProviders.data?.mobile_direct_return===4});
         if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
