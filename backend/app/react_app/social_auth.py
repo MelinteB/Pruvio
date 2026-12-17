@@ -519,6 +519,10 @@ def start(provider: str, request: Request,
         params["code_challenge"] = _b64(hashlib.sha256(verifier.encode()).digest())
         params["code_challenge_method"] = "S256"
         params["prompt"] = "select_account"
+    # Yahoo otherwise reuses the active browser account, including in custom tabs.
+    # This applies to web and mobile, without changing the linked identity rules.
+    if provider == "yahoo":
+        params["prompt"] = "login"
     if provider == "apple":
         params["response_type"] = "code id_token"
         params["response_mode"] = "form_post"
