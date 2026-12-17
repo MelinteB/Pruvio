@@ -5,7 +5,7 @@ const usable=asset=>MEDIA_TYPES.has(asset?.media_type)&&/^(https:\/\/|blob:)/i.t
 
 // Source photos and the finished movie are separate assets in one playback list.
 export function campaignMediaAssets(primary,gallery=[]){
-  const photos=gallery.filter(usable).slice(0,5);
+  const photos=(Array.isArray(gallery)?gallery:[]).filter(usable).slice(0,5);
   const motion=primary?.media_type==='image/gif'||primary?.media_type?.startsWith('video/');
   const candidates=photos.length?[...photos,...(motion&&usable(primary)?[primary]:[])]:[primary];
   return uniqueMedia(candidates);
@@ -20,7 +20,7 @@ function uniqueMedia(assets){
 }
 
 export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onMediaReady,translate=t=>t,initialMediaUrl,mediaControls=false}){
-  const items=uniqueMedia(assets).slice(0,6);
+  const items=uniqueMedia(Array.isArray(assets)?assets:[]).slice(0,6);
   const signature=items.map(a=>a.media_url+'|'+a.media_type).join('\n');
   const [index,setIndex]=useState(0),[readyUrl,setReadyUrl]=useState('');
   const [intent,setIntent]=useState(null),[blocked,setBlocked]=useState(false);

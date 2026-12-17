@@ -16,7 +16,7 @@ export function livePromotions(promotions) {
   const byId = new Map();
   const now = Date.now();
   for (const promotion of promotions) {
-    if (!promotion.id || !promotion.program_id || byId.has(promotion.id)) continue;
+    if (!promotion || typeof promotion!=='object' || !promotion.id || !promotion.program_id || byId.has(promotion.id)) continue;
     if (promotion.status && promotion.status !== 'published') continue;
     if (promotion.is_live === false || promotion.receipt_activation_ready === false) continue;
     if (promotion.expires_at && !(Date.parse(promotion.expires_at) > now)) continue;
