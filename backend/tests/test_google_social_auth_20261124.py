@@ -74,7 +74,7 @@ def test_only_three_short_google_environment_keys_are_required(database, monkeyp
 
 def test_provider_order_and_google_only_if_explicitly_configured(database, monkeypatch):
     assert [p["id"] for p in oauth.providers(db=database)["providers"]][:3] == ["google","linkedin","yahoo"]
-    assert [p["enabled"] for p in oauth.providers(db=database)["providers"]] == [True,False,False,False,False,False,False]
+    assert [p["enabled"] for p in oauth.providers(db=database)["providers"]] == [True,False,False,False,False,False]
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET")
     assert not any(p["enabled"] for p in oauth.providers(db=database)["providers"])
     with pytest.raises(HTTPException) as exc:

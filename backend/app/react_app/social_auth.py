@@ -57,7 +57,7 @@ SIGNUP_COOKIE = "pruvs_social_pending"
 COOKIE_PATH = "/api/v1/auth/social"
 PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "apple", "telegram")
 CONSUMER_PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "telegram")
-LINK_ONLY = frozenset(("facebook", "instagram", "tiktok"))
+LINK_ONLY = frozenset(("facebook", "instagram", "tiktok", "telegram"))
 AUTHORIZE = {
     "google": "https://accounts.google.com/o/oauth2/v2/auth",
     "linkedin": "https://www.linkedin.com/oauth/v2/authorization",
