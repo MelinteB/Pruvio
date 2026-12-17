@@ -5,6 +5,7 @@ root=Path(__file__).resolve().parent
 app=root/'ios/App/App'
 p=app/'Info.plist'
 with p.open('rb') as f: info=plistlib.load(f)
+info['NSFaceIDUsageDescription']='Unlock your active Pruvs session using Face ID.'
 info['NSCameraUsageDescription']='Pruvs uses the camera to scan receipts and QR codes.'
 info['NSPhotoLibraryUsageDescription']='Select receipt images to upload and organize your expenses.'
 info['NSLocationWhenInUseUsageDescription']='Find loyalty offers near you when you choose to share your location.'

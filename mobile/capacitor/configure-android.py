@@ -9,8 +9,8 @@ assert java.is_file(), java
 shutil.copyfile(root/'native/MainActivity.java',java)
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 12',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.11"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 13',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.12"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 gradle.write_text(s)
@@ -33,6 +33,10 @@ manifest=app/'src/main/AndroidManifest.xml'
 tree=ET.parse(manifest); r=tree.getroot(); a=r.find('application')
 a.set('{'+ns+'}usesCleartextTraffic','false')
 a.set('{'+ns+'}allowBackup','false')
+a.set('{'+ns+'}icon','@mipmap/ic_launcher')
+a.set('{'+ns+'}roundIcon','@mipmap/ic_launcher_round')
+if not any(x.get('{'+ns+'}name')=='android.permission.USE_BIOMETRIC' for x in r.findall('uses-permission')):
+    ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.USE_BIOMETRIC'})
 if not any(x.get('{'+ns+'}name')=='android.permission.CAMERA' for x in r.findall('uses-permission')):
     ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.CAMERA'})
 ET.SubElement(r,'uses-feature',{'{'+ns+'}name':'android.hardware.camera','{'+ns+'}required':'false'})
@@ -50,6 +54,15 @@ tree.write(manifest,encoding='utf-8',xml_declaration=True)
 drawable=res/'drawable'
 drawable.mkdir(exist_ok=True)
 (drawable/'ic_pruvs_notification.xml').write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M3,3 L13,3 C22,3 23,15 14,17 L10,17 L10,21 L3,21 L3,14 L13,10 C15,9 14,7 12,7 L3,7 Z"/></vector>')
+# Prefer the existing Pruvs notification silhouette if it is a transparent mask.
+badge=root.parent.parent/'backend'/'app'/'static'/'pruvs-notification-96.png'
+if badge.is_file():
+    mask=Image.open(badge).convert('RGBA').getchannel('A')
+    if mask.getextrema()==(0,255) and mask.getbbox():
+        white=Image.new('RGBA',mask.size,(255,255,255,0))
+        white.putalpha(mask)
+        (drawable/'ic_pruvs_notification.xml').unlink()
+        white.resize((96,96),Image.Resampling.LANCZOS).save(drawable/'ic_pruvs_notification.png')
 if not any(x.get('{'+ns+'}name')=='android.permission.POST_NOTIFICATIONS' for x in r.findall('uses-permission')):
     ET.SubElement(r,'uses-permission',{'{'+ns+'}name':'android.permission.POST_NOTIFICATIONS'})
 for name,resource in [('com.google.firebase.messaging.default_notification_icon','@drawable/ic_pruvs_notification'),('com.google.firebase.messaging.default_notification_channel_id',None)]:

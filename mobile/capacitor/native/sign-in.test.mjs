@@ -5,7 +5,7 @@ const state='a'.repeat(64),code='c'.repeat(43),verifier='b'.repeat(43);
 for(const id of ['io.pruvs.core','io.pruvs.core.qa']){
  const callback=id+'://auth/complete#state='+state;
  test(id+' uses only a fixed origin and a bound callback',()=>{
-  for(const provider of ['google','linkedin','yahoo','facebook','tiktok','instagram','apple','browser']){
+  for(const provider of ['google','linkedin','yahoo','facebook','tiktok','instagram','apple','telegram','browser']){
    const url=new URL(browserUrl(provider,state,id));
    assert.equal(url.origin,'https://pruvs-core-staging.onrender.com');
    assert.equal(url.searchParams.get('next'),'/mobile-return?state='+state+'&app='+id);
