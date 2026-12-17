@@ -50,7 +50,7 @@ jobs:
         run: |
           mkdir -p artifacts
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.13 CURRENT_PROJECT_VERSION=14 build | tee artifacts/simulator-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.14 CURRENT_PROJECT_VERSION=15 build | tee artifacts/simulator-build.log
           APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
           test -f "$APP/public/index.html"
           test -f "$APP/public/build-manifest.json"
@@ -61,7 +61,7 @@ jobs:
         working-directory: mobile/capacitor
         run: |
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.13 CURRENT_PROJECT_VERSION=14 archive | tee artifacts/device-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.14 CURRENT_PROJECT_VERSION=15 archive | tee artifacts/device-build.log
           test -f build-device/Pruvs.xcarchive/Products/Applications/App.app/public/index.html
           ditto -c -k --sequesterRsrc --keepParent build-device/Pruvs.xcarchive artifacts/pruvs-core-ios-unsigned-xcarchive.zip
 
@@ -74,7 +74,7 @@ jobs:
           git rev-parse HEAD > artifacts/SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-ios-1.0.13-${{ matrix.environment }}
+          name: pruvs-core-ios-1.0.14-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
       - name: Launch bundled app in an iPhone simulator
@@ -91,6 +91,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruvs-core-ios-1.0.13-evidence-${{ matrix.environment }}
+          name: pruvs-core-ios-1.0.14-evidence-${{ matrix.environment }}
           if-no-files-found: warn
           path: mobile/capacitor/artifacts/pruvs-ios-preview.png
