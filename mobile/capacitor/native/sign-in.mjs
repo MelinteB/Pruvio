@@ -35,55 +35,74 @@ export function callbackState(raw,app,state){
   const fields=new URLSearchParams(raw.slice(prefix.length));
   return [...fields.keys()].length===1&&fields.get('state')===state;
 }
-export async function signIn({App,Browser,request,send,provider,language,origin=defaultOrigin}){
-  const failed=language==='ro'?'Autentificarea nu s-a încheiat. Revino în Pruvs și încearcă din nou.':'Sign-in did not finish. Return to Pruvs and try again.';
+export async function signIn({App,Browser,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000}){
+  const ro=language==='ro';
+  const failed=ro?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
   const handles=[];
-  let timeout,returnTimer,opened=false,inactive=false;
+  let timer,wake,opened=false,completed=false;
+  const notify=()=>{if(wake)wake()};
+  const wait=ms=>new Promise(resolve=>{
+    wake=()=>{clearTimeout(timer);wake=null;resolve()};
+    timer=setTimeout(wake,ms);
+  });
+  const abort=()=>notify();
+  signal?.addEventListener('abort',abort);
   try{
+    if(signal?.aborted)return null;
     const {id}=await App.getInfo();
+    // send defaults to an empty JSON object; no email is required.
     const {state,verifier}=await send('/mobile/begin-provider');
-    if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error();
+    if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
     const url=browserUrl(provider,state,id,origin);
-    let resolve;
-    const returned=new Promise(done=>{resolve=done});
-    const wake=()=>{
-      if(!opened)return;
-      clearTimeout(returnTimer);
-      returnTimer=setTimeout(()=>resolve(true),800);
-    };
+    let callbackSeen=false;
     handles.push(await App.addListener('appUrlOpen',event=>{
-      if(callbackState(event.url,id,state)){clearTimeout(returnTimer);resolve(true);}
+      if(callbackState(event.url,id,state)){callbackSeen=true;notify();}
     }));
-    handles.push(await App.addListener('appStateChange',event=>{
-      if(!event.isActive){inactive=true;return;}
-      if(inactive)wake();
-    }));
-    handles.push(await Browser.addListener('browserFinished',wake));
-    timeout=setTimeout(()=>resolve(false),600000);
+    // Lifecycle and browser dismissal are only hints, NOT authentication results.
+    handles.push(await App.addListener('appStateChange',event=>{if(event.isActive)notify()}));
+    handles.push(await Browser.addListener('browserFinished',notify));
+    if(signal?.aborted)return null;
     opened=true;
+    const deadline=Date.now()+timeoutMs;
     await Browser.open({url});
     if(typeof App.getLaunchUrl==='function'){
       const launch=await App.getLaunchUrl().catch(()=>null);
-      if(callbackState(launch?.url,id,state))resolve(true);
+      if(callbackState(launch?.url,id,state))callbackSeen=true;
     }
-    if(!await returned)throw Error();
-    // Closing a custom tab on Android can be a no-op; the OS callback brings
-    // the original activity forward. Manual return uses the same server proof.
-    await Browser.close().catch(()=>{});
-    let result;
-    for(let n=0;n<3;n++){
-      result=await send('/mobile/resume',{state,verifier});
-      if(!result?.pending)break;
-      if(n<2)await new Promise(done=>setTimeout(done,1500));
+    let lastAttempt=0;
+    while(Date.now()<deadline&&!signal?.aborted){
+      // A real callback can accelerate the next check, but noisy lifecycle events
+      // cannot create a request storm. Keep the provider window open while pending.
+      const delay=callbackSeen?Math.max(0,1500-(Date.now()-lastAttempt)):Math.max(0,pollMs-(Date.now()-lastAttempt));
+      if(delay>0){await wait(Math.min(delay,Math.max(0,deadline-Date.now())));continue;}
+      callbackSeen=false;
+      lastAttempt=Date.now();
+      let result;
+      try{result=await send('/mobile/resume',{state,verifier});}
+      catch(e){
+        if(e.status&&e.status!==408&&e.status!==429&&e.status<500)throw e;
+        continue;
+      }
+      if(result?.pending)continue;
+      if(!result?.user?.id||!result.csrf)throw Error(failed);
+      // The one-time ticket was consumed; verify the new app cookie independently.
+      let session;
+      for(let attempt=0;attempt<3;attempt++){
+        try{session=await request('/me');if(session?.user?.id===result.user.id&&session.csrf===result.csrf)break;}
+        catch{}
+        if(attempt<2)await wait(1000);
+      }
+      if(!session?.user?.id||session.user.id!==result.user.id||!session.csrf||session.csrf!==result.csrf)throw Error(failed);
+      completed=true;
+      return session;
     }
-    if(!result?.user?.id||!result.csrf)throw Error();
-    const session=await request('/me');
-    if(!session?.user?.id||session.user.id!==result.user.id||!session.csrf||session.csrf!==result.csrf)throw Error();
-    return session;
-  }catch{throw Error(failed)}
-  finally{
-    clearTimeout(timeout);clearTimeout(returnTimer);
-    await Browser.close().catch(()=>{});
+    if(signal?.aborted)return null;
+    throw Error(ro?'Sesiunea de autentificare a expirat. Încearcă din nou.':'The sign-in session expired. Please try again.');
+  }finally{
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
     await Promise.allSettled(handles.map(h=>h.remove()));
+    // Never close the authorization window on a mere app lifecycle transition.
+    if(opened&&(completed||signal?.aborted))await Browser.close().catch(()=>{});
   }
 }

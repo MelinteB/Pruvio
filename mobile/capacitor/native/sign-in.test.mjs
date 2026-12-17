@@ -42,3 +42,21 @@ test('production authorization stays on pruvs.io',()=>{
  assert.equal(url.origin,'https://pruvs.io');
  assert.throws(()=>browserUrl('google',state,'io.pruvs.core.qa','https://other.invalid'));
 });
+
+test('provider stays open through pending responses and repeated foreground events',async()=>{
+ let listeners={},closed=0,polls=0;
+ const session={user:{id:10,email:'chosen@example.test'},csrf:'verified'};
+ const App={getInfo:async()=>({id:'io.pruvs.core.qa'}),addListener:async(type,fn)=>{listeners[type]=fn;return {remove(){}}}};
+ const Browser={addListener:async(type,fn)=>{listeners[type]=fn;return {remove(){}}},open:async()=>{listeners.appStateChange({isActive:false});listeners.appStateChange({isActive:true});listeners.browserFinished();},close:async()=>{closed++}};
+ const send=async(path)=>{if(path==='/mobile/begin-provider')return {state,verifier};assert.equal(closed,0);polls++;if(polls<5){listeners.appStateChange({isActive:true});return {pending:true};}return session;};
+ assert.deepEqual(await signIn({App,Browser,send,request:async()=>session,provider:'yahoo',language:'en',pollMs:5,timeoutMs:1000}),session);
+ assert.equal(polls,5);assert.equal(closed,1);
+});
+test('explicit cancellation stops pending flow without issuing a session',async()=>{
+ const controller=new AbortController();let closed=0,polls=0;
+ const App={getInfo:async()=>({id:'io.pruvs.core.qa'}),addListener:async()=>({remove(){}})};
+ const Browser={addListener:async()=>({remove(){}}),open:async()=>{},close:async()=>{closed++}};
+ const send=async(path)=>{if(path==='/mobile/begin-provider')return {state,verifier};polls++;controller.abort();return {pending:true};};
+ assert.equal(await signIn({App,Browser,send,request:async()=>{throw Error('must not fetch session')},provider:'facebook',language:'en',signal:controller.signal,pollMs:5,timeoutMs:1000}),null);
+ assert.equal(polls,1);assert.equal(closed,1);
+});
