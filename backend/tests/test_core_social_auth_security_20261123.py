@@ -203,6 +203,59 @@ def test_all_provider_start_urls_preserve_mobile_and_web_destination(monkeypatch
             from http.cookies import SimpleCookie
             cookies=SimpleCookie()
             cookies.load(response.headers['set-cookie'])
-            flow=social._unseal(cookies[social.STATE_COOKIE].value,max_age=600)
+            flow=social._unseal(cookies[social._flow_cookie_name(params['state'][0])].value,max_age=600)
             assert flow['next']==destination
             assert flow['provider']==provider
+
+def test_separate_browser_flows_never_overwrite_each_other(monkeypatch):
+    from starlette.requests import Request
+    from http.cookies import SimpleCookie
+    from urllib.parse import urlparse,parse_qs
+    monkeypatch.setenv("PRUVS_SOCIAL_AUTH_STATE_SECRET","x"*40)
+    monkeypatch.setattr(social,"_ensure_provider",lambda p:None)
+    monkeypatch.setattr(social,"_schema_ready",lambda db:None)
+    monkeypatch.setattr(social,"limit",lambda *a:None)
+    monkeypatch.setattr(social,"_client",lambda p:("fixture","secret",True))
+    def req(cookie=""):
+        return Request({"type":"http","method":"GET","path":"/","headers":[(b"cookie",cookie.encode())],"query_string":b"","scheme":"https"})
+    cookies={}
+    states=[]
+    for provider in ("google","yahoo","google"):
+        response=social.start(provider,req("; ".join(k+"="+v for k,v in cookies.items())),mode="login",next="/history",db=None)
+        state=parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+        jar=SimpleCookie();jar.load(response.headers["set-cookie"])
+        name=social._flow_cookie_name(state)
+        cookies[name]=jar[name].value
+        states.append((provider,state))
+    request=req("; ".join(k+"="+v for k,v in cookies.items()))
+    for provider,state in states:
+        flow,name=social._read_callback_flow(request,provider,state)
+        assert flow["provider"]==provider and flow["next"]=="/history"
+        assert name==social._flow_cookie_name(state)
+    with pytest.raises(HTTPException):social._read_callback_flow(request,"facebook",states[0][1])
+    with pytest.raises(HTTPException):social._read_callback_flow(req(),"google",states[0][1])
+    with pytest.raises(HTTPException):social._read_callback_flow(request,"google","z"*43)
+
+
+def test_duplicate_callback_claim_is_atomic(tmp_path):
+    engine=create_engine("sqlite:///"+str(tmp_path/"social-claim.sqlite"))
+    from app.models.react_session import ReactChallenge
+    ReactChallenge.__table__.create(engine)
+    with Session(engine) as first,Session(engine) as second:
+        assert social._claim_callback(first,"google","a"*43)
+        assert not social._claim_callback(second,"google","a"*43)
+        assert social._claim_callback(second,"yahoo","b"*43)
+
+
+def test_invalid_callback_displays_safe_recovery_not_json(monkeypatch):
+    from starlette.requests import Request
+    monkeypatch.setattr(social,"_ensure_provider",lambda p:None)
+    monkeypatch.setattr(social,"_schema_ready",lambda db:None)
+    monkeypatch.setenv("PRUVS_SOCIAL_AUTH_STATE_SECRET","x"*40)
+    req=Request({"type":"http","method":"GET","path":"/","headers":[],"query_string":b""})
+    response=social.callback("google",req,code="private-code",state="a"*43,db=None)
+    assert response.status_code==400
+    assert response.headers["content-type"].startswith("text/html")
+    assert b"private-code" not in response.body
+    assert b"Return to the Pruvs app" in response.body
+    assert response.headers["cache-control"]=="no-store"
