@@ -7,20 +7,20 @@ const secretPattern=/^[A-Za-z0-9_-]{43}$/;
 const defaultOrigin='https://pruvs-core-staging.onrender.com';
 const origins=new Set(['https://pruvs.io',defaultOrigin]);
 
-export function browserUrl(provider,state,app,origin=defaultOrigin){
+export function browserUrl(provider,state,app,origin=defaultOrigin,direct=false){
   if(!origins.has(origin))throw Error('Invalid sign-in environment');
   if(!apps.has(app)||!statePattern.test(state))throw Error('Invalid sign-in request');
   const next='/mobile-return?'+new URLSearchParams({state,app});
-  if(provider==='browser')return origin+'/login?'+new URLSearchParams({next});
+  if(provider==='browser'&&!direct)return origin+'/login?'+new URLSearchParams({next});
   if(!providers.has(provider))throw Error('Unsupported provider');
-  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next});
+  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next,...(direct?{mobile_direct:'true'}:{})});
 }
 
 export function callbackCode(raw,app,state){
   if(!apps.has(app)||!statePattern.test(state)||typeof raw!=='string')return null;
-  const prefix=app+'://auth/complete#';
-  if(!raw.startsWith(prefix)||raw.length>250)return null;
-  const fields=new URLSearchParams(raw.slice(prefix.length));
+  const prefix=app+'://auth/complete';
+  if(raw.length>250||(!raw.startsWith(prefix+'#')&&!raw.startsWith(prefix+'?')))return null;
+  const fields=new URLSearchParams(raw.slice(prefix.length+1));
   if([...fields.keys()].length!==2||fields.get('state')!==state)return null;
   const code=fields.get('code');
   return secretPattern.test(code||'')?code:null;
@@ -37,7 +37,7 @@ export function callbackState(raw,app,state){
   const fields=new URLSearchParams(raw.slice(base.length+1));
   return [...fields.keys()].length===1&&fields.get('state')===state;
 }
-export async function signIn({App,Browser,External,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000}){
+export async function signIn({App,Browser,External,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000,direct=false}){
   const ro=language==='ro';
   const failed=ro?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
   const handles=[];
@@ -56,13 +56,25 @@ export async function signIn({App,Browser,External,request,send,provider,languag
     if(signal?.aborted)return null;
     const {id}=await App.getInfo();
     // send defaults to an empty JSON object; no email is required.
-    const {state,verifier}=await send('/mobile/begin-provider');
+    const {state,verifier}=direct?await send('/mobile/begin-direct',{provider,app:id}):await send('/mobile/begin-provider');
     if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
-    const url=browserUrl(provider,state,id,origin);
-    let callbackSeen=false;
-    handles.push(await App.addListener('appUrlOpen',event=>{
-      if(callbackState(event.url,id,state)){callbackSeen=true;notify();}
-    }));
+    const url=browserUrl(provider,state,id,origin,direct);
+    let callbackSeen=false,returnCode=null,callbackFailed=false;
+    const onReturn=raw=>{
+      if(direct){
+        const code=callbackCode(raw,id,state);
+        if(code){returnCode=code;callbackSeen=true;notify();return;}
+        const base=id+'://auth/complete';
+        if(typeof raw==='string'&&raw.length<160&&(raw.startsWith(base+'?')||raw.startsWith(base+'#'))){
+          const fields=new URLSearchParams(raw.slice(base.length+1));
+          if([...fields.keys()].length===2&&fields.get('state')===state&&fields.get('error')==='retry'){
+            callbackFailed=true;notify();return;
+          }
+        }
+      }
+      if(callbackState(raw,id,state)){callbackSeen=true;notify();}
+    };
+    handles.push(await App.addListener('appUrlOpen',event=>onReturn(event.url)));
     // Lifecycle and browser dismissal are only hints, NOT authentication results.
     handles.push(await App.addListener('appStateChange',event=>{if(event.isActive)notify()}));
     if(!external)handles.push(await Browser.addListener('browserFinished',notify));
@@ -75,10 +87,11 @@ export async function signIn({App,Browser,External,request,send,provider,languag
     }else await Browser.open({url});
     if(typeof App.getLaunchUrl==='function'){
       const launch=await App.getLaunchUrl().catch(()=>null);
-      if(callbackState(launch?.url,id,state))callbackSeen=true;
+      onReturn(launch?.url);
     }
     let lastAttempt=0;
     while(Date.now()<deadline&&!signal?.aborted){
+      if(callbackFailed)throw Error(failed);
       // A real callback can accelerate the next check, but noisy lifecycle events
       // cannot create a request storm. Keep the provider window open while pending.
       const delay=callbackSeen?Math.max(0,1500-(Date.now()-lastAttempt)):Math.max(0,pollMs-(Date.now()-lastAttempt));
@@ -86,7 +99,15 @@ export async function signIn({App,Browser,External,request,send,provider,languag
       callbackSeen=false;
       lastAttempt=Date.now();
       let result;
-      try{result=await send('/mobile/resume',{state,verifier});}
+      try{
+        if(direct&&returnCode){
+          result=await send('/mobile/exchange-direct',{state,verifier,code:returnCode});
+        }else if(direct){
+          const status=await send('/mobile/direct-status',{state,verifier});
+          if(!status?.enrollment)continue; // never redeem a linked identity by polling
+          result=await send('/mobile/resume',{state,verifier});
+        }else result=await send('/mobile/resume',{state,verifier});
+      }
       catch(e){
         if(e.status&&e.status!==408&&e.status!==429&&e.status<500)throw e;
         continue;
