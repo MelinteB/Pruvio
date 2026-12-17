@@ -40,7 +40,7 @@ export default function Notifications({ embedded = false }) {
     standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone,
     supported = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   async function load() {
-    const s = await request('/notifications-api/state');
+    const s = await request('/notifications-api/state?transport=web');
     setState(s);
     setPrefs(s.preferences);
     return s;
@@ -150,7 +150,7 @@ export default function Notifications({ embedded = false }) {
           nav(next === '/notifications' ? '/' : next, {
             replace: true
           });
-        }}>{t("Continue to Pruvs")}</button>}</div><div><Panel title={t("Your devices")}>{state?.devices.map(d => <div className="list-row" key={d.id}><Smartphone size={20} /><div className="grow"><strong>{d.label}{d.id === device ? ' · This device' : ''}</strong><small>{!d.active ? t("Disabled") : d.confirmed_at ? t("Test confirmed") : t("Awaiting confirmation")}</small></div>{d.active && <button disabled={busy} onClick={() => run(async () => {
+        }}>{t("Continue to Pruvs")}</button>}</div><div><Panel title={t("Web devices")}>{state?.devices.map(d => <div className="list-row" key={d.id}><Smartphone size={20} /><div className="grow"><strong>{d.label}{d.id === device ? ' · This device' : ''}</strong><small>{!d.active ? t("Disabled") : d.confirmed_at ? t("Test confirmed") : t("Awaiting confirmation")}</small></div>{d.active && <button disabled={busy} onClick={() => run(async () => {
               await send('/notifications-api/disable', {
                 device_id: d.id
               });
