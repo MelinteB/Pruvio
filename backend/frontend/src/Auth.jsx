@@ -101,6 +101,12 @@ export default function Auth({
   }
   async function submit(e) {
     e.preventDefault();
+    // Never fall through to ordinary email/password registration while a
+    // social enrollment ticket is loading or has expired.
+    if(mode==='register' && params.get('social')==='pending' && !socialPending){
+      setError(language==='ro'?'Reîncepe autentificarea cu furnizorul ales.':'Restart sign-in with your chosen provider.');
+      return;
+    }
     await run(async () => {
       if (mode === 'login') {
         signed(await send('/auth/login', {
@@ -191,6 +197,7 @@ export default function Auth({
  <section className="panel auth-card"><Mark kind={challenge?"otp":mode}/><h1>{mode === 'register' ? t("Create your account") : mode === 'reset' ? t("Reset your password") : t("Welcome back")}</h1><p className="muted">{challenge ? t("Enter the code sent to your email.") : mode === 'login' ? null : t("Use an email address you can verify.")}</p>
  {error && <Message error={error} />}
  {socialNotice && <Message error={socialNotice}/>}
+ {mode==='register'&&params.get('social')==='pending'&&!socialPending&&<div role="status"><p>{socialNotice?(language==='ro'?'Alege din nou serviciul de autentificare.':'Choose your sign-in provider again.'):(language==='ro'?'Verificăm contul ales…':'Checking your selected account…')}</p>{socialNotice&&<Link to={'/login?next='+encodeURIComponent(safeNext(returnTo))}>{language==='ro'?'Reîncepe autentificarea':'Restart sign-in'}</Link>}</div>}
  {params.get('social_error') && <Message error={params.get('social_error')==='existing_account'?'An account already exists. Sign in using your existing method, then connect the provider in Account.':`${({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok'})[params.get('provider')]||'Social'} sign-in did not complete. Please try again or use another sign-in method.`}/>}
  {mode==='register'&&socialPending&&<p><Link to={'/login?social=link&next='+encodeURIComponent(safeNext(returnTo))}>{t("Already have a Pruvs account? Verify your email to connect this provider.")}</Link></p>}
  {socialPending?.can_complete && <Message>{t("Verified")} {socialPending.provider} {t("email:")} {socialPending.email}{t(". Complete your Pruvs profile below.")}</Message>}
@@ -202,7 +209,7 @@ export default function Auth({
  {!challenge && mode === 'register' && <>{input('name', t("Full name"))}{input('username', t("Username"))}<p className="muted">{t('Suggested from your full name. You can change it. If already taken, Pruvs adds a number.')}</p>{!socialPending?.can_complete && input('email', t("Email"), 'email')}{<PhoneNumberField phone={form.phone_number || ''} country={form.phone_country || 'RO'} onPhoneChange={value=>set('phone_number',value)} onCountryChange={value=>{set('phone_country',value); if(value==='RO') chooseLanguage?.('ro')}} />}{!socialPending?.can_complete && !passkeySignup && input('password', t("Password"), 'password')}<Check label={<span>{t("I accept the")} <Link to="/terms" target="_blank">{t("Terms")}</Link></span>} required checked={!!form.accepted_terms} onChange={e => set('accepted_terms', e.target.checked)} /><Check label={<span>{t("I accept the")} <Link to="/privacy" target="_blank">{t("Privacy Notice")}</Link></span>} required checked={!!form.accepted_privacy} onChange={e => set('accepted_privacy', e.target.checked)} /><Check label={t('Receive bill and payment notifications (optional)')} checked={!!form.notifications_opt_in} onChange={e => set('notifications_opt_in', e.target.checked)} /><p className="muted">{t('You can read bill activity in Inbox. Enable device push alerts later in Account, if your browser supports them.')}</p></>}
  {!challenge && mode === 'reset' && input('email', t("Verified email"), 'email')}
  {challenge && <>{input('code', t("Email verification code"))}{mode === 'reset' && input('password', t("New password"), 'password')}</>}
- <button className="primary full" disabled={busy}>{busy ? t("Please wait…") : challenge ? t("Confirm") : mode === 'login' ? t("Sign in") : mode === 'register' ? t("Create account") : t("Send reset code")}<ArrowRight size={17} /></button>
+ <button className="primary full" disabled={busy||(mode==='register'&&params.get('social')==='pending'&&!socialPending)}>{busy ? t("Please wait…") : challenge ? t("Confirm") : mode === 'login' ? t("Sign in") : mode === 'register' ? t("Create account") : t("Send reset code")}<ArrowRight size={17} /></button>
  </form>}
  {(mode==='login' || (mode==='register' && params.get('social') !== 'pending')) &&
     <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}
