@@ -19,26 +19,27 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, inspect
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import get_db
 from app.legal_content import TERMS_VERSION, PRIVACY_VERSION
-from app.models.react_session import ReactSession
+from app.models.react_session import ReactChallenge, ReactSession
 from app.models.social_identity import SocialAccount
 from app.models.user import User
 from app.react_app.auth import (
-    COOKIE, current, digest, issue, limit, secure,
+    COOKIE, CSRF_COOKIE, current, digest, issue, limit, revoke, secure,
 )
 from app.services.onboarding_otp_service import verify_registration_email
 from app.services.phone_numbers import normalize_signup_phone
@@ -48,6 +49,9 @@ from app.usernames import username_key
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth/social", tags=["Social sign-in"])
 STATE_COOKIE = "pruvs_social_flow"
+FLOW_PREFIX = STATE_COOKIE + "_"
+FLOW_TTL = 600
+MAX_FLOW_COOKIES = 4
 APPLE_BRIDGE_COOKIE = "pruvs_apple_oauth_bridge"
 SIGNUP_COOKIE = "pruvs_social_pending"
 COOKIE_PATH = "/api/v1/auth/social"
@@ -242,6 +246,56 @@ def _cookie(response, name, value, seconds, *, apple_post=False):
     response.set_cookie(name, value, max_age=seconds, httponly=True,
                         secure=True if apple_post else secure(),
                         samesite="none" if apple_post else "lax", path=COOKIE_PATH)
+
+
+def _flow_cookie_name(state):
+    if not isinstance(state,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",state):
+        return None
+    return FLOW_PREFIX + state
+
+
+def _read_callback_flow(request, provider, state):
+    name = _flow_cookie_name(state)
+    if not name:
+        raise HTTPException(400,"Social login state mismatch")
+    # Legacy cookie is accepted only for an already-started pre-upgrade flow;
+    # all new attempts have a separate, signed, HttpOnly cookie.
+    cookie = name if name in request.cookies else STATE_COOKIE
+    flow = _unseal(request.cookies.get(cookie,""), max_age=FLOW_TTL)
+    if flow.get("provider") != provider or not secrets.compare_digest(
+        str(flow.get("state","")),state
+    ):
+        raise HTTPException(400,"Social login state mismatch")
+    return flow,cookie
+
+
+def _callback_problem(request, provider, duplicate=False):
+    # Never infer the account or next destination from an unverified state.
+    # No provider code, state, cookie or raw exception is rendered or logged.
+    ro = request.headers.get("accept-language","").lower().startswith("ro")
+    title = ("Autentificare în curs sau deja finalizată" if ro else "Sign-in already processing or completed") if duplicate else ("Sesiunea de autentificare nu mai este validă" if ro else "Sign-in session is no longer valid")
+    message = ("Revino în aplicația Pruvs. Dacă nu ești autentificat, încearcă din nou din aplicație." if ro else "Return to the Pruvs app. If you are not signed in, start again from the app.")
+    web = "Continuă pe web" if ro else "Continue on the web"
+    page = '<!doctype html><html lang="'+("ro" if ro else "en")+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pruvs</title><body style="margin:0;background:#0c1628;color:#eef4ff;font:16px system-ui"><main style="max-width:480px;margin:12vh auto;padding:24px"><p style="color:#9fc6ff;font-weight:700">Pruvs</p><h1 style="font-size:24px">'+title+'</h1><p>'+message+'</p><p><a style="color:#9fc6ff" href="/login">'+web+'</a></p></main></body></html>'
+    logger.info("social_callback_not_redeemed provider=%s reason=%s",provider,"duplicate" if duplicate else "invalid_or_expired_flow")
+    return HTMLResponse(page,status_code=409 if duplicate else 400,headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
+
+def _claim_callback(db, provider, state):
+    # Atomic unique insert shared by all backend workers. A callback is one-use,
+    # including when the provider rejects the token exchange. Retry means a NEW flow.
+    now = datetime.utcnow()
+    db.query(ReactChallenge).filter(ReactChallenge.purpose=="social-callback",
+                                    ReactChallenge.expires_at<=now).delete(synchronize_session=False)
+    key = digest("social-callback-v1:"+provider+":"+state)
+    db.add(ReactChallenge(id=key,purpose="social-callback",challenge="claimed",
+                          binding_hash=key,expires_at=now+timedelta(minutes=15)))
+    try:
+        db.commit()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
 
 
 def _apple_client_secret(client_id: str) -> str:
@@ -533,7 +587,20 @@ def start(provider: str, request: Request,
     logger.info("social_oauth_started provider=%s mode=%s", provider, mode)
     response = RedirectResponse(AUTHORIZE[provider] + "?" + urlencode(params),
                                 status_code=302)
-    _cookie(response, STATE_COOKIE, _seal(body), 600, apple_post=(provider=="apple"))
+    # Retain up to four concurrent attempts; evict the oldest signed flows.
+    prior=[]
+    for name,value in request.cookies.items():
+        if name.startswith(FLOW_PREFIX):
+            try:
+                old=_unseal(value,max_age=FLOW_TTL)
+                if _flow_cookie_name(old.get("state")) != name:
+                    raise HTTPException(400,"Invalid flow")
+                prior.append((old["iat"],name))
+            except HTTPException:
+                _clear(response,name)
+    for _,name in sorted(prior)[:max(0,len(prior)-MAX_FLOW_COOKIES+1)]:
+        _clear(response,name)
+    _cookie(response,_flow_cookie_name(state),_seal(body),FLOW_TTL,apple_post=(provider=="apple"))
     return response
 
 
@@ -612,28 +679,34 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
     _ensure_provider(provider)
     _schema_ready(db)
     logger.info("social_oauth_callback_received provider=%s", provider)
-    flow = _unseal(request.cookies.get(STATE_COOKIE, ""), max_age=600)
-    if flow.get("provider") != provider or not secrets.compare_digest(
-        str(flow.get("state", "")), state
-    ):
-        raise HTTPException(400, "Social login state mismatch")
+    try:
+        flow,cookie = _read_callback_flow(request,provider,state)
+    except HTTPException:
+        return _callback_problem(request,provider)
+    if not _claim_callback(db,provider,state):
+        return _callback_problem(request,provider,duplicate=True)
+    def finish(response):
+        _clear(response,cookie)
+        response.headers["Cache-Control"]="no-store"
+        response.headers["Referrer-Policy"]="no-referrer"
+        return response
     if error or not code or len(code) > 2048:
-        return _callback_failure(provider, request, flow, db, "cancelled")
+        return finish(_callback_failure(provider, request, flow, db, "cancelled"))
     client_id, client_secret, _ = _client(provider)
     try:
         identity = _oauth_identity(provider, code, client_id, client_secret,
                                    _redirect_uri(provider), flow)
     except OAuthCodeRejected:
-        return _rejected_google_code_response(provider, request, flow, db)
+        return finish(_rejected_google_code_response(provider, request, flow, db))
     except HTTPException as exc:
         if exc.status_code not in (502, 503):
             raise
         logger.warning("social_oauth_callback_failed provider=%s status=%s",
                        provider, exc.status_code)
-        return _callback_failure(provider, request, flow, db)
+        return finish(_callback_failure(provider, request, flow, db))
     if not identity["subject"] or len(identity["subject"]) > 255:
         logger.warning("social_oauth_callback_failed provider=%s reason=invalid_subject", provider)
-        return _callback_failure(provider, request, flow, db)
+        return finish(_callback_failure(provider, request, flow, db))
     if provider == "apple":
         # Finish from a same-origin GET: the Pruvs session cookie (Lax) isn't
         # sent on Apple's cross-site POST callback.
@@ -642,8 +715,8 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
                 _seal({"iat":int(time.time()),"provider":"apple",
                        "flow":flow,"identity":identity}),90)
         _clear(response, STATE_COOKIE)
-        return response
-    return _finish_verified_identity(provider, identity, flow, request, db)
+        return finish(response)
+    return finish(_finish_verified_identity(provider, identity, flow, request, db))
 
 
 def _finish_verified_identity(provider, identity, flow, request, db):
@@ -691,6 +764,16 @@ def _finish_verified_identity(provider, identity, flow, request, db):
                "oauth_flow_state":flow.get("state")}
     destination = "/login?social=link&next=" if collision else "/register?social=pending&next="
     response = RedirectResponse(destination + quote(_internal_next(flow.get("next")),safe=""),status_code=303)
+    # A verified, previously unlinked provider identity must enter onboarding,
+    # even if this authorization browser still has another Pruvs account.
+    # This is an explicit login, not mode=link. Revoke only this browser's
+    # previous session, exactly as issue() does when switching linked users.
+    previous = request.cookies.get(COOKIE,"")
+    if previous:
+        revoke(db,digest(previous))
+        db.commit()
+        response.delete_cookie(COOKIE,path="/",secure=secure(),httponly=True,samesite="lax")
+        response.delete_cookie(CSRF_COOKIE,path="/",secure=secure(),httponly=False,samesite="lax")
     _cookie(response,SIGNUP_COOKIE,_seal(pending),900)
     _clear(response,STATE_COOKIE)
     return response
