@@ -73,6 +73,7 @@ overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?'
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
 overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const [refreshingProviders,setRefreshingProviders]=useState(false);
+  const [mobileAttempt,setMobileAttempt]=useState(null);
   async function refreshProviders(){
     if(refreshingProviders)return;
     setRefreshingProviders(true);
@@ -85,6 +86,7 @@ overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/soci
   },[]);`);
 overlay('Auth.jsx','    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}',`    <>
     {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_provider_return!==3||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
+    {mobileAttempt&&<div className="panel"><p role="status">{language==='ro'?'Finalizează autentificarea în fereastra furnizorului. Poți reveni în Pruvs după confirmare.':'Finish signing in in the provider window. Return to Pruvs after confirmation.'}</p><button type="button" className="secondary full" onClick={()=>mobileAttempt.abort()}>{language==='ro'?'Anulează autentificarea':'Cancel sign-in'}</button></div>}
     <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_provider_return===3&&p.enabled===true]))}`);
 overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','      disabled={busy||refreshingProviders} onChoose={chooseLoginMethod} /></>}');
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
@@ -97,7 +99,14 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
   function startMobileLogin(provider){
     if(busy)return;
     if(socialProviders.data?.mobile_provider_return!==3){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
-    return run(async()=>signed(await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,origin:${JSON.stringify(origin)}})));`);
+    const controller=new AbortController();
+    setMobileAttempt(controller);
+    return run(async()=>{
+      try{
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal});
+        if(result)signed(result);
+      }finally{setMobileAttempt(null);}
+    });`);
 overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_provider_return===3 &&
     <button className="secondary full" type="button" disabled={busy} onClick={()=>startMobileLogin('browser')}>
       <Fingerprint size={18}/>{language==='ro'?'Cheie de acces sau autentificare în browser':'Passkey or browser sign-in'}
@@ -119,7 +128,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.9'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.10'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
