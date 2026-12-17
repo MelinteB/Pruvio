@@ -248,6 +248,9 @@ def direct_page(flow,request,code=None):
     else:fields['error']='retry'
     query=urlencode(fields)
     auto=app+'://auth/complete#'+query
+    if flow.get('auth_tab') is True:
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(auto,status_code=303,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
     manual=('intent://auth/complete?'+query+'#Intent;scheme='+app+';package='+app+';end') if 'android' in request.headers.get('user-agent','').lower() else auto
     ro=request.headers.get('accept-language','').lower().startswith('ro')
     title=('Autentificare finalizată' if ro else 'Sign-in complete') if code else ('Autentificare întreruptă' if ro else 'Sign-in interrupted')
