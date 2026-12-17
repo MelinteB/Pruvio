@@ -21,7 +21,7 @@ export function BiometricSettings(){
    setEnabled(!enabled);window.dispatchEvent(new Event(eventName));
   }catch{setError(ro?'Verificarea biometrică nu a reușit.':'Biometric verification did not complete.');}finally{setBusy(false);}
  }
- return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Deblochează sesiunea activă cu amprenta sau Face ID, fără cheie de acces.':'Unlock your existing session with fingerprint or Face ID, without a passkey.'}</p>{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
+ return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Deblochează sesiunea activă cu amprenta sau Face ID, fără cheie de acces.':'Unlock your existing session with your device fingerprint or Face ID. No passkey or browser is needed.'}</p>{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
 }
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';

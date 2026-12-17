@@ -46,7 +46,7 @@ fs.copyFileSync(path.join(here,'native/BiometricUnlock.jsx'),path.join(root,'src
 fs.copyFileSync(path.join(here,'native/biometric-unlock.mjs'),path.join(root,'src/biometric-unlock.mjs'));
 overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {BiometricGate,clearBiometricPreference} from './BiometricUnlock.jsx';");
 overlay('Account.jsx',"import Notifications from './Notifications';","import Notifications from './Notifications';\nimport {BiometricSettings} from './BiometricUnlock.jsx';");
-overlay('Account.jsx','description={t("Password and passkeys" )}><Panel','description={t("Password and passkeys" )}><BiometricSettings/><Panel');
+overlay('Account.jsx','description={t("Password and passkeys" )}><Panel','description={language===\'ro\'?\'Parolă și deblocare biometrică\':\'Password and biometric unlock\'}><BiometricSettings/><Panel');
 overlay('main.jsx','</React.Fragment>}</div></Context.Provider>;','</React.Fragment>}</div></BiometricGate></Context.Provider>;');
 fs.copyFileSync(path.join(here,'native/NativeNotifications.jsx'),path.join(root,'src/NativeNotifications.jsx'));
 fs.copyFileSync(path.join(here,'native/notification-route.mjs'),path.join(root,'src/notification-route.mjs'));
@@ -63,13 +63,13 @@ overlay('api.js'," const response=await fetch(path.startsWith('/notifications-ap
  if((!options.method||options.method==='GET')&&!options.signal&&['/me','/config','/auth/social/providers'].includes(path)){
    const controller=new AbortController();
    const timer=setTimeout(()=>controller.abort(),15000);
-   try{return await performRequest(path,{...options,signal:controller.signal});}
+   try{return await performRequest(path,{...options,signal:controller.signal,direct:socialProviders.data?.mobile_direct_return===4});}
    finally{clearTimeout(timer);}
  }
  const response=await fetch(path.startsWith('/notifications-api')?`);
 overlay('api.js',"return response.status===204?null:response.json();",`if(response.status===204)return null;
  const data=await response.json();
- if(path==='/config')return {...data,nativeBrowserLogin:data.passkeys===true,passkeys:false,passkey_signup:false};
+ if(path==='/config')return {...data,nativeBrowserLogin:false,passkeys:false,passkey_signup:false};
  // Preserve the server's provider status; the sign-in screen explains compatibility errors.
  if(path==='/auth/social/providers')return {...data,providers:Array.isArray(data.providers)?data.providers:[]};
  return data;`);
@@ -113,11 +113,6 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
         if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
-overlay('Auth.jsx', " {mode === 'login' && config?.passkeys &&", ` {mode==='login' && config?.nativeBrowserLogin && socialProviders.data?.mobile_provider_return===3 &&
-    <button className="secondary full" type="button" disabled={busy} onClick={()=>startMobileLogin('browser')}>
-      <Fingerprint size={18}/>{language==='ro'?'Cheie de acces sau autentificare în browser':'Passkey or browser sign-in'}
-    </button>}
- {mode === 'login' && config?.passkeys &&`);
 overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false; // Android preview: Play Billing not yet integrated.");
 overlay('Membership.jsx',"paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)","false&&paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)");
 const membershipFile=path.join(root,'src/Membership.jsx');
@@ -134,7 +129,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.12'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.13'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

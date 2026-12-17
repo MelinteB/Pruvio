@@ -80,3 +80,24 @@ test('failed Facebook browser launch cannot produce a session',async()=>{
  const send=async path=>{assert.equal(path,'/mobile/begin-provider');return {state,verifier}};
  await assert.rejects(signIn({App,Browser:{},External,send,request:async()=>{throw Error('must not request session')},provider:'facebook',language:'en'}),/Could not open/);
 });
+
+test('direct Google or Yahoo sign-in exchanges only an actual app callback code',async()=>{
+ for(const provider of ['google','yahoo','facebook','tiktok','linkedin','telegram']){
+  const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+  const handlers={};let polls=0,exchanges=0;
+  const App={getInfo:async()=>({id}),addListener:async(type,fn)=>{handlers[type]=fn;return {remove(){}}}};
+  const Browser={addListener:async()=>({remove(){}}),open:async({url})=>{assert.equal(new URL(url).searchParams.get('mobile_direct'),'true');},close:async()=>{}};
+  const send=async(path,payload)=>{
+    if(path==='/mobile/begin-direct'){assert.deepEqual(payload,{provider,app:id});return {state,verifier};}
+    if(path==='/mobile/direct-status'){polls++;if(polls===2)handlers.appUrlOpen({url:id+'://auth/complete?state='+state+'&code='+code});return {pending:true,return_ready:true};}
+    assert.equal(path,'/mobile/exchange-direct');assert.deepEqual(payload,{state,verifier,code});exchanges++;return session;
+  };
+  assert.deepEqual(await signIn({App,Browser,send,request:async()=>session,provider,language:'en',direct:true,pollMs:5,timeoutMs:5000}),session);
+  assert.equal(polls,2);assert.equal(exchanges,1);
+ }
+});
+test('direct mode does not offer browser passkeys or accept forged callbacks',()=>{
+ assert.throws(()=>browserUrl('browser',state,'io.pruvs.core.qa','https://pruvs.io',true));
+ assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code,'io.pruvs.core.qa',state),code);
+ assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code+'&extra=bad','io.pruvs.core.qa',state),null);
+});
