@@ -144,7 +144,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.16'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.17'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

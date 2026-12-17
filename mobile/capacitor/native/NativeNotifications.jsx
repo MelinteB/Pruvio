@@ -3,7 +3,7 @@ import {useNavigate,useLocation} from 'react-router-dom';
 import {registerPlugin,Capacitor} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 import {request,send} from './api';
 import {useApp,Panel,Message,Check} from './common';
-import {notificationRoute,localId} from './notification-route.mjs';
+import {notificationRoute,localId,notificationTap,resolveNotificationTap} from './notification-route.mjs';
 const Push=registerPlugin('PushNotifications'),Local=registerPlugin('LocalNotifications'),App=registerPlugin('App');
 const platform=Capacitor.getPlatform();
 const configured=import.meta.env.VITE_PRUVS_NATIVE_PUSH_CLIENT==='true';
@@ -47,12 +47,14 @@ export async function clearNativeNotifications(){
 }
 export function NativeNotificationBridge(){
  const {user}=useApp(),nav=useNavigate();
- const uid=useRef(user?.id);uid.current=user?.id;
+ const uid=useRef(user?.id),pending=useRef(null),navigate=useRef(nav);uid.current=user?.id;navigate.current=nav;
+ const drain=()=>{const result=resolveNotificationTap(pending.current,uid.current);pending.current=result.pending;if(result.target)navigate.current(result.target);};
+ useEffect(()=>{drain()},[user?.id]);
  useEffect(()=>{
   if(!configured)return;
   let active=true;const handles=[];
   const attach=async(type,plugin,fn)=>{const h=await plugin.addListener(type,fn);if(active)handles.push(h);else await h.remove()};
-  const open=raw=>{const target=notificationRoute(raw);if(active&&target)nav(target)};
+  const open=raw=>{if(!active)return;const tap=notificationTap(raw,currentDevice());if(tap){pending.current=tap;drain();}};
   attach('pushNotificationActionPerformed',Push,event=>open(event.notification?.data?.url)).catch(()=>{});
   attach('localNotificationActionPerformed',Local,event=>open(event.notification?.extra?.url)).catch(()=>{});
   attach('pushNotificationReceived',Push,async event=>{
@@ -63,24 +65,24 @@ export function NativeNotificationBridge(){
    await Local.schedule({notifications:[{id:localId(event.data?.event_id||event.id),title:event.title||'Pruvs',body:event.body||'',channelId:'pruvs_updates',smallIcon:'ic_pruvs_notification',iconColor:'#3979E8',extra:{url:target}}]}).catch(()=>{});
   }).catch(()=>{});
   return()=>{active=false;handles.forEach(h=>h.remove())};
- },[nav]);
+ },[]);
  return null;
 }
 export default function NativeNotifications({embedded=false}){
  const {user,language,refresh}=useApp(),location=useLocation(),nav=useNavigate(),ro=language==='ro';
  const T=(en,romanian)=>ro?romanian:en;
  const [state,setState]=useState(null),[prefs,setPrefs]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [device,setDevice]=useState(()=>currentDevice()?.userId===user?.id?currentDevice().deviceId:'');
+ const [device,setDevice]=useState(()=>{const saved=currentDevice();return saved&&saved.userId===user?.id?saved.deviceId:'';});
  const available=configured&&state?.native_enabled?.[platform]===true;
- const current=state?.devices?.find(d=>d.id===device&&d.transport===platform&&d.active&&d.current_login);
+ const current=Array.isArray(state?.devices)?state.devices.find(d=>d&&d.id===device&&d.transport===platform&&d.active&&d.current_login):undefined;
  async function load(){const s=await request('/notifications-api/state?transport='+platform);setState(s);setPrefs(s.preferences||{});return s}
  async function run(fn){setBusy(true);setError('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
  useEffect(()=>{run(load);},[user?.id]);
  useEffect(()=>{
   const code=new URLSearchParams(location.hash.slice(1)).get('confirm');
   if(!code||!notificationRoute('/notifications#confirm='+code))return;
-  nav(location.pathname+location.search,{replace:true});
-  run(async()=>{const r=await send('/notifications-api/confirm',{code});store({userId:user.id,deviceId:r.device_id});setDevice(r.device_id);await load();setNotice(T('Test confirmed. Notifications are ready.','Test confirmat. Notificările sunt pregătite.'))});
+  if(!user?.id)return;
+  run(async()=>{const r=await send('/notifications-api/confirm',{code});store({userId:user.id,deviceId:r.device_id});setDevice(r.device_id);nav('/account#preferences',{replace:true});});
  },[location.hash,user?.id]);
  const labels={push_enabled:T('Device notifications','Notificări pe dispozitiv'),email_enabled:T('Email notifications','Notificări prin email'),receipts:T('Receipts','Bonuri'),bills:T('Split bill activity','Activitate note de plată'),reminders:T('Payment reminders','Mementouri de plată')};
  return <><Panel title={T('Pruvs '+platform+' notifications','Notificări Pruvs '+platform)}>
