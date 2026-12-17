@@ -1,7 +1,7 @@
 // All OAuth credentials and passkey prompts stay on the HTTPS site.
 // Only an opaque, single-use return code may cross the app URL handler.
 const apps=new Set(['io.pruvs.core','io.pruvs.core.qa']);
-const providers=new Set(['google','linkedin','yahoo','facebook','tiktok','instagram','apple']);
+const providers=new Set(['google','linkedin','yahoo','facebook','tiktok','instagram','apple','telegram']);
 const statePattern=/^[0-9a-f]{64}$/;
 const secretPattern=/^[A-Za-z0-9_-]{43}$/;
 const defaultOrigin='https://pruvs-core-staging.onrender.com';
