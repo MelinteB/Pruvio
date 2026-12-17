@@ -7,13 +7,13 @@ const secretPattern=/^[A-Za-z0-9_-]{43}$/;
 const defaultOrigin='https://pruvs-core-staging.onrender.com';
 const origins=new Set(['https://pruvs.io',defaultOrigin]);
 
-export function browserUrl(provider,state,app,origin=defaultOrigin,direct=false){
+export function browserUrl(provider,state,app,origin=defaultOrigin,direct=false,authTab=false){
   if(!origins.has(origin))throw Error('Invalid sign-in environment');
   if(!apps.has(app)||!statePattern.test(state))throw Error('Invalid sign-in request');
   const next='/mobile-return?'+new URLSearchParams({state,app});
   if(provider==='browser'&&!direct)return origin+'/login?'+new URLSearchParams({next});
   if(!providers.has(provider))throw Error('Unsupported provider');
-  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next,...(direct?{mobile_direct:'true'}:{})});
+  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next,...(direct?{mobile_direct:'true',...(authTab?{mobile_auth_tab:'true'}:{})}:{})});
 }
 
 export function callbackCode(raw,app,state){
@@ -59,7 +59,7 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
     // send defaults to an empty JSON object; no email is required.
     const {state,verifier}=direct?await send('/mobile/begin-direct',{provider,app:id}):await send('/mobile/begin-provider');
     if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
-    const url=browserUrl(provider,state,id,origin,direct);
+    const url=browserUrl(provider,state,id,origin,direct,nativeTab);
     let callbackSeen=false,returnCode=null,callbackFailed=false;
     const onReturn=raw=>{
       if(direct){

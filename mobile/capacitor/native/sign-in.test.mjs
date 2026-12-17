@@ -108,6 +108,7 @@ test('native authentication tab delivers callback directly without a browser han
  const Browser={open:async()=>{throw Error('must not use legacy browser')},addListener:async()=>{throw Error('must not add legacy listener')}};
  const NativeAuth={available:async()=>({supported:true}),open:async({url})=>{
    assert.equal(new URL(url).searchParams.get('mobile_direct'),'true');
+   assert.equal(new URL(url).searchParams.get('mobile_auth_tab'),'true');
    return {url:id+'://auth/complete?state='+state+'&code='+code};
  }};
  const send=async(path,payload)=>{
