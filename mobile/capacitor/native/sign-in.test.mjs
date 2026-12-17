@@ -14,7 +14,7 @@ for(const id of ['io.pruvs.core','io.pruvs.core.qa']){
   assert.throws(()=>browserUrl('other',state,id));
   assert.equal(callbackState(callback,id,state),true);
   assert.equal(callbackCode(callback+'&code='+code,id,state),code);
-  for(const invalid of [callback+'&state='+state,callback+'&code='+code,callback.replace('#','?'),callback.replace('auth/','auth.evil/'),callback.replace(state,'0'.repeat(64)),callback.replace(id,'another.app')])
+  for(const invalid of [callback+'&state='+state,callback+'&code='+code,callback.replace('#','?')+'&extra=bad',callback.replace('auth/','auth.evil/'),callback.replace(state,'0'.repeat(64)),callback.replace(id,'another.app')])
    assert.equal(callbackState(invalid,id,state),false);
  });
  for(const mode of ['callback','manual','closed','invalid-session']){
@@ -59,4 +59,24 @@ test('explicit cancellation stops pending flow without issuing a session',async(
  const send=async(path)=>{if(path==='/mobile/begin-provider')return {state,verifier};polls++;controller.abort();return {pending:true};};
  assert.equal(await signIn({App,Browser,send,request:async()=>{throw Error('must not fetch session')},provider:'facebook',language:'en',signal:controller.signal,pollMs:5,timeoutMs:1000}),null);
  assert.equal(polls,1);assert.equal(closed,1);
+});
+
+test('Facebook uses normal browser, retains verified session and accepts package-targeted callback',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const handlers={};let opened=0,polled=0;
+ const App={getInfo:async()=>({id}),addListener:async(type,fn)=>{handlers[type]=fn;return {remove(){}}}};
+ const Browser={open:async()=>{throw Error('must not use custom tab')},addListener:async()=>{throw Error('no custom tab listener')},close:async()=>{throw Error('must not close external browser')}};
+ const External={openUrl:async({url})=>{opened++;const parsed=new URL(url);assert.equal(parsed.origin,'https://pruvs.io');assert.equal(parsed.pathname,'/api/v1/auth/social/facebook/start');handlers.appUrlOpen({url:id+'://auth/complete?state='+state});return {completed:true}}};
+ const send=async(path,payload)=>{if(path==='/mobile/begin-provider')return {state,verifier};polled++;assert.deepEqual(payload,{state,verifier});return session};
+ assert.deepEqual(await signIn({App,Browser,External,send,request:async()=>session,provider:'facebook',language:'en',origin:'https://pruvs.io',pollMs:5,timeoutMs:1000}),session);
+ assert.equal(opened,1);assert.equal(polled,1);
+ assert.equal(callbackState(id+'://auth/complete?state='+state,id,state),true);
+ assert.equal(callbackState(id+'://auth/complete?state='+state+'&token=bad',id,state),false);
+ assert.equal(callbackState(id+'://auth/complete?state='+state+'#other',id,state),false);
+});
+test('failed Facebook browser launch cannot produce a session',async()=>{
+ const App={getInfo:async()=>({id:'io.pruvs.core.qa'}),addListener:async()=>({remove(){}})};
+ const External={openUrl:async()=>({completed:false})};
+ const send=async path=>{assert.equal(path,'/mobile/begin-provider');return {state,verifier}};
+ await assert.rejects(signIn({App,Browser:{},External,send,request:async()=>{throw Error('must not request session')},provider:'facebook',language:'en'}),/Could not open/);
 });

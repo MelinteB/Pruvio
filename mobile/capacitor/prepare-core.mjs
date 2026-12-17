@@ -99,7 +99,7 @@ overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','   
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 import {signIn} from './native-sign-in.mjs';
-const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser');`);
+const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser'),mobileExternal=registerPlugin('AppLauncher');`);
 overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIComponent(provider)+'/start?mode=login&next='+
       encodeURIComponent(safeNext(returnTo)));`,`    return startMobileLogin(provider);
   }
@@ -110,7 +110,7 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal});
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal});
         if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
@@ -162,7 +162,7 @@ if(ios){
   }
   fs.copyFileSync(path.join(staticRoot,'favicon.ico'),path.join(out,'favicon.ico'));
 }
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.10'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.11'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
