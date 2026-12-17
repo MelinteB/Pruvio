@@ -202,7 +202,7 @@ def create_or_update_registration_user(
     db: Session, *, phone_number: str, display_name: str, email: str,
     accepted_terms: bool, accepted_privacy: bool,
     username: str | None = None, marketing_opt_in: bool = False, password: str | None = None,
-    phone_country: str = 'RO',
+    phone_country: str = 'RO', return_created: bool = False,
 ) -> User:
     phone = normalize_signup_phone(phone_number, phone_country)
     normalized_email = normalize_email(email)
@@ -222,6 +222,9 @@ def create_or_update_registration_user(
     if phone_owner and email_owner and phone_owner.id != email_owner.id:
         raise ValueError("The phone number and email belong to different existing accounts.")
     user = email_owner or phone_owner
+    created = user is None
+    if user:
+        user = db.query(User).filter_by(id=user.id).with_for_update().populate_existing().one()
     if user and user.status == "active":
         raise ValueError("An account already exists. Use Sign in instead.")
     if user and user.status == "blocked":
@@ -262,7 +265,7 @@ def create_or_update_registration_user(
         db.rollback()
         raise ValueError("Username, email or phone number is already in use. Review your details.")
     db.refresh(user)
-    return user
+    return (user,created) if return_created else user
 
 
 def start_registration(
@@ -271,15 +274,15 @@ def start_registration(
     username: str | None = None, marketing_opt_in: bool = False, password: str | None = None,
     phone_country: str = 'RO',
 ) -> dict:
-    user = create_or_update_registration_user(
+    user,created = create_or_update_registration_user(
         db, phone_number=phone_number, display_name=display_name, email=email,
         phone_country=phone_country,
         username=username, accepted_terms=accepted_terms, accepted_privacy=accepted_privacy,
-        marketing_opt_in=marketing_opt_in, password=password,
+        marketing_opt_in=marketing_opt_in, password=password,return_created=True,
     )
     row, code = create_verification_code(db, user, "email", user.email, "registration")
     delivery = _deliver("email", user.email, code, db=db, row=row)
-    return {"user": user, "challenge_id": row.challenge_id, "email_delivery": delivery,
+    return {"user": user, "created":created, "challenge_id": row.challenge_id, "email_delivery": delivery,
             "debug_email_otp": _debug_code(code), "phone_delivery": None, "debug_phone_otp": None}
 
 
@@ -330,8 +333,8 @@ def verify_code(
         db.commit()
         raise ValueError("Maximum verification attempts exceeded.")
 
-    owner = db.get(User, row.user_id)
-    if not owner or owner.status == "blocked":
+    owner = db.query(User).filter_by(id=row.user_id).with_for_update().populate_existing().first()
+    if not owner or owner.status in ("blocked","cancelled_registration"):
         raise ValueError("This account is currently unavailable.")
     attempts = row.attempts
     expected = hash_otp_code(normalized, (code or "").strip())

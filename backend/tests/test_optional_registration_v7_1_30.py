@@ -19,9 +19,8 @@ def isolated_registration_handler():
     handler = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'register')
     handler = copy.deepcopy(handler)
     handler.decorator_list = []
-    handler.args.defaults = []  # supply db explicitly; do not load production dependencies
-    handler.args.args[-1].annotation = None
-    handler.args.args[-2].annotation = None
+    handler.args.defaults = [ast.Constant(value=None)]  # optional Response for isolated handler
+    for arg in handler.args.args: arg.annotation = None
     scope = {}
     exec(compile(ast.fix_missing_locations(ast.Module(body=[handler],type_ignores=[])),
                  str(ROOT / 'app/react_app/api.py'), 'exec'), scope)
