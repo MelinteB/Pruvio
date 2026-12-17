@@ -23,7 +23,7 @@ export default function Auth({
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const storageKey='pruvs-pending-'+mode;
-  const [pending]=useState(()=>{try{const d=JSON.parse(sessionStorage.getItem(storageKey)||'null');return d&&d.expires>Date.now()?d:null}catch{return null}});
+  const [pending,setPending]=useState(()=>{try{const d=JSON.parse(sessionStorage.getItem(storageKey)||'null');return d&&d.expires>Date.now()?d:null}catch{return null}});
   // The email verification screen may reload before registration is complete.
   // A pending invitation must survive that reload without leaving this browser tab.
   const returnTo = params.get('next') || pending?.next || '';
@@ -51,7 +51,7 @@ export default function Auth({
       setSocialPending(data);
       if(linkMode)setLinkEmail(data.email||'');
       setForm(current => ({...current, name: current.name || data.name || '',
-        email: data.email || current.email || '',phone_country:current.phone_country || 'RO'}));
+        email: data.email || current.email || '',phone_country:current.phone_country || 'RO',phone_number:current.phone_number || data.phone_number || ''}));
     }).catch(() => {if(active)setSocialNotice('Social registration expired. Start again or register with email.');});
     return () => {active = false;};
   }, [mode, params.get('social'), linkMode]);
@@ -72,6 +72,18 @@ export default function Auth({
     } finally {
       setBusy(false);
     }
+  }
+  async function restartRegistration(){
+    if(busy)return;
+    await run(async()=>{
+      // Cancel only a server-bound draft, never an existing verified account.
+      await send('/auth/register/cancel');
+      sessionStorage.removeItem(storageKey);
+      setPending(null);setForm({phone_country:'RO'});setUsernameEdited(false);
+      setChallenge(null);setPasskeyOptions(null);setPasskeySignup(false);
+      setSocialPending(null);setSocialNotice('');setDone(false);setError('');
+      navigate('/register?next='+encodeURIComponent(safeNext(returnTo)),{replace:true});
+    });
   }
   function signed(result, justRegistered = false) {
     sessionStorage.removeItem(storageKey);
@@ -196,6 +208,7 @@ export default function Auth({
   return <div className="auth-layout"><div className="auth-story"><span className="eyebrow">{t("LESS MATH. MORE MOMENTS.")}</span><h1>{t("Good company.")} <br /> {t("Fair shares.")}</h1><p>{t("From the first scan to the last payment, keep every shared bill clear.")}</p><div className="story-card"><ScanLine /><div><strong>{t("Scan once")}</strong><p>{t("Keep the original receipt and review every item.")}</p></div></div><div className="story-card"><Users /><div><strong>{t("Split together")}</strong><p>{t("Everyone picks their items. Totals stay in sync.")}</p></div></div><div className="story-card"><ShieldCheck /><div><strong>{t("Stay in control")}</strong><p>{t("Your account, your history, your notification choices.")}</p></div></div></div>
  <section className="panel auth-card"><Mark kind={challenge?"otp":mode}/><h1>{mode === 'register' ? t("Create your account") : mode === 'reset' ? t("Reset your password") : t("Welcome back")}</h1><p className="muted">{challenge ? t("Enter the code sent to your email.") : mode === 'login' ? null : t("Use an email address you can verify.")}</p>
  {error && <Message error={error} />}
+ {mode==='register'&&passkeySignup&&error&&<button type="button" className="secondary full" disabled={busy} onClick={()=>{setChallenge(null);setPasskeyOptions(null);setPasskeySignup(false);setError('');}}>{language==='ro'?'Continuă cu email și parolă':'Continue with email and password'}</button>}
  {socialNotice && <Message error={socialNotice}/>}
  {mode==='register'&&params.get('social')==='pending'&&!socialPending&&<div role="status"><p>{socialNotice?(language==='ro'?'Alege din nou serviciul de autentificare.':'Choose your sign-in provider again.'):(language==='ro'?'Verificăm contul ales…':'Checking your selected account…')}</p>{socialNotice&&<Link to={'/login?next='+encodeURIComponent(safeNext(returnTo))}>{language==='ro'?'Reîncepe autentificarea':'Restart sign-in'}</Link>}</div>}
  {params.get('social_error') && <Message error={params.get('social_error')==='existing_account'?'An account already exists. Sign in using your existing method, then connect the provider in Account.':`${({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok'})[params.get('provider')]||'Social'} sign-in did not complete. Please try again or use another sign-in method.`}/>}
@@ -234,5 +247,6 @@ export default function Auth({
           credential: c
         }));
       })}><Fingerprint size={18} /> {t("Sign in with a passkey")}</button>}
+ {mode==='register'&&<button className="text-button" type="button" disabled={busy} onClick={restartRegistration}>{language==='ro'?'Anulează și începe o înregistrare nouă':'Cancel and start a new registration'}</button>}
  <div className="auth-links">{mode === 'login' ? <><Link to="/reset">{t("Forgot password?")}</Link><Link to={'/register?' + params}>{t("Create account")}</Link></> : <Link to={'/login?' + params}>{t("Back to sign in")}</Link>}</div></section></div>;
 }
