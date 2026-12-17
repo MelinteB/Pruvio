@@ -132,3 +132,54 @@ def test_provider_return_rejects_revoked_browser_session(auth):
         db.commit()
     assert app.post(PREFIX+'resume',json=params).status_code==400
     assert not app.cookies.get('pruvs_session')
+
+def test_direct_return_requires_os_code_and_originating_device(auth,monkeypatch):
+    from app.react_app import social_auth as social
+    from starlette.requests import Request
+    import re
+    monkeypatch.setattr(social,'_ensure_provider',lambda p:None)
+    monkeypatch.setenv('PRUVS_SOCIAL_AUTH_STATE_SECRET','test-key-'*5)
+    app,browser,engine=auth
+    params=app.post(PREFIX+'begin-direct',json={'provider':'google','app':'io.pruvs.core.qa'}).json()
+    dest='/mobile-return?state='+params['state']+'&app=io.pruvs.core.qa'
+    flow={'iat':int(__import__('time').time()),'state':'a'*43,'provider':'google','mode':'login','next':dest}
+    req=Request({'type':'http','method':'GET','path':'/','headers':[(b'user-agent',b'Android')],'query_string':b''})
+    with Session(engine) as db:
+        with pytest.raises(Exception):mobile.start_direct(db,'yahoo',dest,dict(flow))
+        mobile.start_direct(db,'google',dest,flow)
+        assert mobile.read_direct(db,'google','a'*43)==flow
+        with pytest.raises(Exception):mobile.read_direct(db,'yahoo','a'*43)
+        with pytest.raises(Exception):mobile.start_direct(db,'google',dest,dict(flow))
+        page=mobile.finish_direct(db,flow,db.get(User,5),req)
+        code=re.search(r'code=([A-Za-z0-9_-]{43})',page.body.decode()).group(1)
+        assert 'package=io.pruvs.core.qa' in page.body.decode()
+        assert 'set-cookie' not in page.headers
+        assert 'no-store'==page.headers['cache-control']
+    assert app.post(PREFIX+'direct-status',json=params).json()=={'pending':True,'return_ready':True}
+    assert app.post(PREFIX+'resume',json=params).status_code==400
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==400
+    assert browser.post(PREFIX+'exchange-direct',json={**params,'code':code}).status_code==400
+    assert app.post(PREFIX+'exchange-direct',json={**params,'code':'x'*43}).status_code==400
+    assert app.post(PREFIX+'exchange-direct',json={**params,'verifier':'z'*43,'code':code}).status_code==400
+    binding=app.cookies.get(mobile.BINDING)
+    result=app.post(PREFIX+'exchange-direct',json={**params,'code':code})
+    assert result.status_code==200 and result.json()['user']['id']==5
+    app.cookies.clear();app.cookies.set(mobile.BINDING,binding)
+    assert app.post(PREFIX+'exchange-direct',json={**params,'code':code}).status_code==400
+
+def test_direct_enrollment_preserves_explicit_approval(auth,monkeypatch):
+    from app.react_app import social_auth as social
+    monkeypatch.setattr(social,'_ensure_provider',lambda p:None)
+    monkeypatch.setenv('PRUVS_SOCIAL_AUTH_STATE_SECRET','test-key-'*5)
+    app,browser,engine=auth
+    params=app.post(PREFIX+'begin-direct',json={'provider':'yahoo','app':'io.pruvs.core.qa'}).json()
+    dest='/mobile-return?state='+params['state']+'&app=io.pruvs.core.qa'
+    flow={'iat':int(__import__('time').time()),'state':'b'*43,'provider':'yahoo','mode':'login','next':dest}
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==400
+    with Session(engine) as db:
+        mobile.start_direct(db,'yahoo',dest,flow)
+        mobile.enroll_direct(db,flow)
+    assert app.post(PREFIX+'direct-status',json=params).json()=={'enrollment':True}
+    assert app.post(PREFIX+'resume',json=params).status_code==202
+    assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==200
+    assert app.post(PREFIX+'resume',json=params).status_code==200

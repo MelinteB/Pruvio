@@ -537,7 +537,7 @@ def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
 @router.get("/providers")
 def providers(db=Depends(get_db)):
     schema_ready = inspect(db.get_bind()).has_table(SocialAccount.__tablename__) if _social_enabled() else False
-    return {"mobile_return": 2, "mobile_provider_return": 3, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
+    return {"mobile_return": 2, "mobile_provider_return": 3, "mobile_direct_return": 4, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
              "signup": True,
              "note": ("Business or Creator Instagram accounts only; Pruvs email OTP required"
                       if p == "instagram" else
@@ -548,7 +548,7 @@ def providers(db=Depends(get_db)):
 @router.get("/{provider}/start")
 def start(provider: str, request: Request,
           mode: str = Query("login", pattern="^(login|link)$"),
-          next: str = "/", db=Depends(get_db)):
+          next: str = "/", db=Depends(get_db), mobile_direct: bool = False):
     _ensure_provider(provider)
     _schema_ready(db)
     limit(db, request, "social-start", 25)
@@ -584,6 +584,10 @@ def start(provider: str, request: Request,
         params["client_key"] = params.pop("client_id")
     if provider == "instagram":
         params["enable_fb_login"] = "0"
+    if mobile_direct:
+        if mode!="login":raise HTTPException(400,"Invalid mobile sign-in")
+        from app.react_app.mobile_return import start_direct
+        start_direct(db,provider,next,body)
     logger.info("social_oauth_started provider=%s mode=%s", provider, mode)
     response = RedirectResponse(AUTHORIZE[provider] + "?" + urlencode(params),
                                 status_code=302)
@@ -635,6 +639,9 @@ def _rejected_google_code_response(provider, request, flow, db):
     already have created a verified session or an HMAC-signed signup ticket.
     Otherwise send the browser back to the sign-in page to restart the flow.
     """
+    if flow.get("direct_mobile"):
+        from app.react_app.mobile_return import direct_page
+        return direct_page(flow,request)
     destination = "/login?social_error=retry"
     if flow.get("mode") == "login":
         if _has_live_pruvs_session(request, db):
@@ -658,6 +665,9 @@ def _rejected_google_code_response(provider, request, flow, db):
 
 def _callback_failure(provider, request, flow, db, reason="retry"):
     # Only a verified flow can carry a next URL or select the account page.
+    if flow.get("direct_mobile"):
+        from app.react_app.mobile_return import direct_page
+        return direct_page(flow,request)
     if flow.get("mode") == "link" and _has_live_pruvs_session(request, db):
         destination = "/account?social_error=" + reason + "#account-social"
     else:
@@ -679,8 +689,15 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
     _ensure_provider(provider)
     _schema_ready(db)
     logger.info("social_oauth_callback_received provider=%s", provider)
+    from app.react_app import mobile_return as mobile
     try:
-        flow,cookie = _read_callback_flow(request,provider,state)
+        # Only the app-bound, server-side direct flow may survive a lost browser cookie.
+        # Ordinary web OAuth still requires its original signed browser cookie.
+        flow=mobile.read_direct(db,provider,state) if db is not None else None
+        if flow is None:
+            flow,cookie=_read_callback_flow(request,provider,state)
+            if flow.get("direct_mobile"):raise HTTPException(400,"Mobile flow expired")
+        else:cookie=_flow_cookie_name(state)
     except HTTPException:
         return _callback_problem(request,provider)
     if not _claim_callback(db,provider,state):
@@ -748,10 +765,16 @@ def _finish_verified_identity(provider, identity, flow, request, db):
         if not user or user.status != "active":
             raise HTTPException(403, "Account unavailable")
         existing.last_used_at = datetime.utcnow()
+        if flow.get("direct_mobile"):
+            from app.react_app.mobile_return import finish_direct
+            return finish_direct(db,flow,user,request)
         response = RedirectResponse(_internal_next(flow.get("next")),status_code=303)
         issue(db,user,request,response)
         _clear(response,STATE_COOKIE)
         return response
+    if flow.get("direct_mobile"):
+        from app.react_app.mobile_return import enroll_direct
+        enroll_direct(db,flow)
     collision = bool(identity.get("verified") and identity.get("email") and
                      db.query(User.id).filter(func.lower(User.email) == identity["email"].strip().lower()).first())
     if collision:
