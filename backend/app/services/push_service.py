@@ -109,14 +109,14 @@ def register_device(db, grant, subscription, label):
         if db.query(PushDevice).filter_by(user_id=grant.user_id, active=True).count() >= 10:
             raise ValueError('Maximum 10 devices. Disable an old device first.')
         row = PushDevice(id=str(uuid.uuid4()), user_id=grant.user_id,
-                         endpoint_hash=key, subscription=json.dumps(subscription), label=label[:120])
+                         endpoint_hash=key, subscription=json.dumps(subscription), label=('Web · '+label)[:120])
         db.add(row)
     if row.grant_hash != grant.token_hash or not row.active:
         row.confirmed_at = None
         row.test_hash = None
     row.grant_hash = grant.token_hash
     row.subscription = json.dumps(subscription)
-    row.label = label[:120]
+    row.label = ('Web · '+label.removeprefix('Web · '))[:120]
     row.active = True
     row.updated_at = datetime.utcnow()
     # PRUVS_6122_DEVICE_OPT_IN: enabling browser push is explicit user consent.
@@ -221,6 +221,7 @@ def register_native_device(db,grant,platform,token,app_id):
         row.confirmed_at=None
         row.test_hash=None
     row.grant_hash=grant.token_hash
+    row.label='Pruvs '+('Android' if platform=='android' else 'iOS')+(' · QA' if app_id.endswith('.qa') else '')
     row.subscription=json.dumps(subscription)
     row.active=True
     row.updated_at=datetime.utcnow()

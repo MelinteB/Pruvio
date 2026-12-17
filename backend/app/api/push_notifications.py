@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.db.database import get_db
@@ -46,18 +47,22 @@ class PreferenceRequest(BaseModel):
 
 
 @router.get('/state')
-def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db)):
+def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db), transport: Literal['web','android','ios','all']='all'):
     response.headers['Cache-Control'] = 'no-store'
     pref = service.preferences(db, grant.user_id)
     db.commit()
     devices = db.query(PushDevice).filter_by(user_id=grant.user_id).order_by(PushDevice.updated_at.desc()).limit(50).all()
+    if transport!='all':
+        devices=[d for d in devices if service.device_transport(d)==transport]
     events = db.query(PushEvent).filter_by(user_id=grant.user_id).order_by(PushEvent.created_at.desc()).limit(50).all()
     # Report only the caller's events. Never expose subscription endpoints,
     # private payloads or another user's delivery attempts.
     event_ids = [e.id for e in events]
     deliveries = (db.query(PushDelivery).filter(PushDelivery.event_id.in_(event_ids)).all() if event_ids else [])
     attempts = {}
+    visible_ids={d.id for d in devices}
     for delivery in deliveries:
+        if transport!='all' and delivery.device_id not in visible_ids:continue
         summary = attempts.setdefault(delivery.event_id, {'accepted': 0, 'pending': 0, 'failed': 0})
         if delivery.status in summary:
             summary[delivery.status] += 1

@@ -36,3 +36,29 @@ def test_missing_credentials_never_contact_provider(monkeypatch):
     monkeypatch.setattr(native_push.httpx,'Client',client)
     assert native_push.send(clean('android','a'*64,'io.pruvs.core'),{'url':'/notifications/open/event','tag':'event'})==503
     client.assert_not_called()
+
+def test_web_and_native_subscription_shapes_remain_distinct():
+    from types import SimpleNamespace
+    from app.services.push_service import device_transport
+    import json
+    for platform,token in [('android','a'*64),('ios','ab'*32)]:
+        row=SimpleNamespace(subscription=json.dumps(clean(platform,token,'io.pruvs.core')))
+        assert device_transport(row)==platform
+    assert device_transport(SimpleNamespace(subscription=json.dumps({'endpoint':'https://fcm.googleapis.com/fcm/send/fixture'})))=='web'
+
+def test_state_filters_transport_without_exposing_other_devices(monkeypatch):
+    from app.api import push_notifications as api
+    from app.services import push_service
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from fastapi import Response
+    import json
+    db=Mock()
+    devices=[SimpleNamespace(id='web',label='Web',active=True,subscription='{}',grant_hash='g',confirmed_at=None),
+             SimpleNamespace(id='native',label='Android',active=True,subscription=json.dumps(clean('android','a'*64,'io.pruvs.core')),grant_hash='g',confirmed_at=None)]
+    db.query.return_value.filter_by.return_value.order_by.return_value.limit.return_value.all.side_effect=[devices,[]]
+    monkeypatch.setattr(push_service,'preferences',lambda *args:SimpleNamespace(push_enabled=True,email_enabled=False,receipts=True,bills=True,reminders=True))
+    result=api.state(Response(),SimpleNamespace(user_id=1,token_hash='g'),db,'android')
+    assert [row['id'] for row in result['devices']]==['native']
+    assert result['devices'][0]['transport']=='android'
+    assert 'subscription' not in result['devices'][0]
