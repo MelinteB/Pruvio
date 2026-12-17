@@ -178,3 +178,31 @@ def test_apple_callback_routes_registered():
     paths = {(route.path, tuple(sorted(route.methods or ()))) for route in social.router.routes}
     assert ("/api/v1/auth/social/{provider}/callback", ("POST",)) in paths
     assert ("/api/v1/auth/social/apple/finish", ("GET",)) in paths
+
+def test_all_provider_start_urls_preserve_mobile_and_web_destination(monkeypatch):
+    from urllib.parse import urlparse, parse_qs
+    from starlette.requests import Request
+    from app.react_app import social_auth as social
+    monkeypatch.setattr(social,'_ensure_provider',lambda p:None)
+    monkeypatch.setattr(social,'_schema_ready',lambda db:None)
+    monkeypatch.setattr(social,'limit',lambda *args:None)
+    monkeypatch.setattr(social,'_client',lambda p:('fixture-client','fixture-secret',True))
+    monkeypatch.setattr(social,'_redirect_uri',lambda p:'https://pruvs.io/api/v1/auth/social/'+p+'/callback')
+    monkeypatch.setenv('PRUVS_SOCIAL_AUTH_STATE_SECRET','k'*40)
+    monkeypatch.setenv('PUBLIC_BASE_URL','https://pruvs.io')
+    req=Request({'type':'http','method':'GET','scheme':'https','path':'/','headers':[(b'host',b'pruvs.io')],'query_string':b''})
+    for provider in social.CONSUMER_PROVIDERS:
+        for destination in ('/history','/mobile-return?state='+'a'*64+'&app=io.pruvs.core.qa'):
+            response=social.start(provider,req,mode='login',next=destination,db=None)
+            target=urlparse(response.headers['location'])
+            assert target.netloc==urlparse(social.AUTHORIZE[provider]).netloc
+            params=parse_qs(target.query)
+            assert params['state'] and params['redirect_uri'][0].endswith('/'+provider+'/callback')
+            if provider=='google':assert params['prompt']==['select_account']
+            if provider=='yahoo':assert params['prompt']==['login']
+            from http.cookies import SimpleCookie
+            cookies=SimpleCookie()
+            cookies.load(response.headers['set-cookie'])
+            flow=social._unseal(cookies[social.STATE_COOKIE].value,max_age=600)
+            assert flow['next']==destination
+            assert flow['provider']==provider
