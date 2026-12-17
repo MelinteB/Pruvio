@@ -77,6 +77,19 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
 // native session or link flow to the external browser.
 overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
+
+if(environment==='staging'){
+  // Keep the installed Account accessible even if optional staging/native data is malformed.
+  fs.copyFileSync(path.join(here,'native/AndroidAccountBoundary.jsx'),path.join(root,'src/AndroidAccountBoundary.jsx'));
+  fs.copyFileSync(path.join(here,'native/android-account-recovery.test.jsx'),path.join(root,'src/android-account-recovery.test.jsx'));
+  overlay('Account.jsx',"import {BiometricSettings} from './BiometricUnlock.jsx';","import {BiometricSettings} from './BiometricUnlock.jsx';\nimport AndroidAccountBoundary from './AndroidAccountBoundary.jsx';");
+  overlay('Account.jsx','const linkedSocials = socials.data?.accounts || [];','const linkedSocials = Array.isArray(socials.data?.accounts) ? socials.data.accounts.filter(a=>a && typeof a.provider==="string") : [];');
+  overlay('Account.jsx','!socialProviders.data?.providers?.some(p=>p.enabled===true)','!(Array.isArray(socialProviders.data?.providers)&&socialProviders.data.providers.some(p=>p?.enabled===true))');
+  overlay('Account.jsx','const keys = useLoad(() => request(\'/account/passkeys\'), []);','const keys = useLoad(() => Promise.resolve([]), []);');
+  overlay('Account.jsx','{open&&<div id={id+\'-content\'} className="v22-account-category-content">{children}</div>}','{open&&<div id={id+\'-content\'} className="v22-account-category-content"><AndroidAccountBoundary section={id}>{children}</AndroidAccountBoundary></div>}');
+  overlay('main.jsx','  static getDerivedStateFromError() {','  componentDidCatch(error,info) { if(window.location.pathname==="/account") console.error("[Pruvs Android Account route]",error?.name,info?.componentStack); }\n  static getDerivedStateFromError() {');
+}
+
 overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const [refreshingProviders,setRefreshingProviders]=useState(false);
   const [mobileAttempt,setMobileAttempt]=useState(null);
@@ -125,11 +138,12 @@ overlay('PromotionsPreview.jsx','window.setTimeout(()=>setFailed(true),12000)','
 for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
 }
+if(environment==='staging')execFileSync('npm',['test','--','src/android-account-recovery.test.jsx'],{cwd:root,stdio:'inherit'});
 execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.14'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.15'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');
