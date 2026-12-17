@@ -39,7 +39,7 @@ from app.models.react_session import ReactChallenge, ReactSession
 from app.models.social_identity import SocialAccount
 from app.models.user import User
 from app.react_app.auth import (
-    COOKIE, current, digest, issue, limit, secure,
+    COOKIE, CSRF_COOKIE, current, digest, issue, limit, revoke, secure,
 )
 from app.services.onboarding_otp_service import verify_registration_email
 from app.services.phone_numbers import normalize_signup_phone
@@ -764,6 +764,16 @@ def _finish_verified_identity(provider, identity, flow, request, db):
                "oauth_flow_state":flow.get("state")}
     destination = "/login?social=link&next=" if collision else "/register?social=pending&next="
     response = RedirectResponse(destination + quote(_internal_next(flow.get("next")),safe=""),status_code=303)
+    # A verified, previously unlinked provider identity must enter onboarding,
+    # even if this authorization browser still has another Pruvs account.
+    # This is an explicit login, not mode=link. Revoke only this browser's
+    # previous session, exactly as issue() does when switching linked users.
+    previous = request.cookies.get(COOKIE,"")
+    if previous:
+        revoke(db,digest(previous))
+        db.commit()
+        response.delete_cookie(COOKIE,path="/",secure=secure(),httponly=True,samesite="lax")
+        response.delete_cookie(CSRF_COOKIE,path="/",secure=secure(),httponly=False,samesite="lax")
     _cookie(response,SIGNUP_COOKIE,_seal(pending),900)
     _clear(response,STATE_COOKIE)
     return response

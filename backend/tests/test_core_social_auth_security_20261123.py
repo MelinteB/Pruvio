@@ -259,3 +259,67 @@ def test_invalid_callback_displays_safe_recovery_not_json(monkeypatch):
     assert b"private-code" not in response.body
     assert b"Return to the Pruvs app" in response.body
     assert response.headers["cache-control"]=="no-store"
+
+def test_new_provider_account_switches_browser_to_registration(tmp_path,monkeypatch):
+    from app.models.react_session import ReactSession
+    from starlette.requests import Request
+    from http.cookies import SimpleCookie
+    from urllib.parse import parse_qs,urlparse
+    monkeypatch.setenv("PRUVS_SOCIAL_AUTH_STATE_SECRET","k"*40)
+    monkeypatch.setenv("GOOGLE_ENABLED","true")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID","fixture-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET","fixture-secret")
+    monkeypatch.setenv("PUBLIC_BASE_URL","https://pruvs.io")
+    engine=create_engine("sqlite:///"+str(tmp_path/"social-new-account.sqlite"))
+    Base.metadata.create_all(engine)
+    def req(cookie=""):
+        return Request({"type":"http","method":"GET","path":"/","headers":[(b"cookie",cookie.encode())],"query_string":b"","scheme":"https","client":("127.0.0.1",1234)})
+    destination="/mobile-return?state="+"a"*64+"&app=io.pruvs.core.qa"
+    with Session(engine) as db:
+        old=User(name="Existing",email="existing@example.test",phone_number="+40721111111",username="existing",username_key="existing",status="active",is_email_verified=True)
+        db.add(old);db.flush()
+        old_id=old.id
+        db.add(ReactSession(token_hash=social.digest("old-browser"),user_id=old_id,csrf_hash="fixture",expires_at=datetime.utcnow()+timedelta(days=1)))
+        db.add(ReactSession(token_hash=social.digest("other-device"),user_id=old_id,csrf_hash="fixture",expires_at=datetime.utcnow()+timedelta(days=1)))
+        db.commit()
+        identity={"subject":"new-google-subject","name":"New User","email":"new@example.test","verified":True}
+        flow={"mode":"login","next":destination,"state":"b"*43}
+        response=social._finish_verified_identity("google",identity,flow,req(social.COOKIE+"=old-browser"),db)
+        assert response.status_code==303
+        assert urlparse(response.headers["location"]).path=="/register"
+        assert parse_qs(urlparse(response.headers["location"]).query)=={"social":["pending"],"next":[destination]}
+        assert db.get(ReactSession,social.digest("old-browser")) is None
+        assert db.get(ReactSession,social.digest("other-device")) is not None
+        assert db.query(User).count()==1
+        jar=SimpleCookie()
+        for value in response.headers.getlist("set-cookie"):jar.load(value)
+        assert jar[social.COOKIE]["max-age"]=="0"
+        ticket=jar[social.SIGNUP_COOKIE].value
+        pending=social.pending(req(social.SIGNUP_COOKIE+"="+ticket),db=db)
+        assert pending["can_complete"] is True
+        assert pending["email"]=="new@example.test"
+        form=social.CompleteSignup(name="New User",username="new.user",phone_number="0722222222",phone_country="RO",accepted_terms=True,accepted_privacy=True)
+        from fastapi import Response
+        result=social.complete(form,req(social.SIGNUP_COOKIE+"="+ticket),Response(),db=db)
+        assert result["user"]["email"]=="new@example.test"
+        assert result["user"]["id"]!=old_id
+        assert db.query(User).count()==2
+        assert db.query(SocialAccount).filter_by(provider="google",subject=identity["subject"]).one().user_id==result["user"]["id"]
+        assert db.get(ReactSession,social.digest("other-device")) is not None
+
+
+def test_new_social_identity_with_existing_email_requires_link_verification(tmp_path,monkeypatch):
+    from starlette.requests import Request
+    from urllib.parse import urlparse
+    monkeypatch.setenv("PRUVS_SOCIAL_AUTH_STATE_SECRET","k"*40)
+    engine=create_engine("sqlite:///"+str(tmp_path/"social-collision.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(User(name="Existing",email="same@example.test",phone_number="+40721111111",username="same",username_key="same",status="active",is_email_verified=True))
+        db.commit()
+        req=Request({"type":"http","method":"GET","path":"/","headers":[],"query_string":b""})
+        response=social._finish_verified_identity("google",{"subject":"unlinked","name":"Same","email":"same@example.test","verified":True},{"mode":"login","next":"/","state":"c"*43},req,db)
+        assert urlparse(response.headers["location"]).path=="/login"
+        assert "social=link" in response.headers["location"]
+        assert db.query(User).count()==1
+        assert db.query(SocialAccount).count()==0
