@@ -77,7 +77,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
 // native session or link flow to the external browser.
 overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
-overlay('Account.jsx','<ProfileHeader user={user}/>','<ProfileHeader user={user}/><Link className="secondary" to="/account#account-security">{t("Biometric unlock")}</Link>');
+overlay('Account.jsx','<ProfileHeader user={user}/>','<ProfileHeader user={user}/><Link className="secondary" to="/account#account-security">{document.documentElement.lang==="ro"?"Deblocare biometrică":"Biometric unlock"}</Link>');
 
 if(environment==='staging'){
   // Keep the installed Account accessible even if optional staging/native data is malformed.

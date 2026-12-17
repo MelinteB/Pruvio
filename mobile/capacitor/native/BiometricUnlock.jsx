@@ -25,14 +25,15 @@ export function BiometricSettings(){
 }
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';
- const [locked,setLocked]=useState(()=>Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [locked,setLocked]=useState(()=>Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[foreground,setForeground]=useState(false);
  const prompting=useRef(false), autoPrompted=useRef(false);
  useEffect(()=>{
   if(!id||!Capacitor.isNativePlatform())return;
   let active=true,handle;
   const lock=()=>{if(preference(id)&&!prompting.current)setLocked(true);};
   const pref=()=>{if(!preference(id))setLocked(false);};
-  App.addListener('appStateChange',e=>{if(active&&!e.isActive)lock()}).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
+  App.getState().then(e=>{if(active)setForeground(e.isActive===true)}).catch(()=>{});
+  App.addListener('appStateChange',e=>{if(active){setForeground(e.isActive===true);if(!e.isActive)lock();}}).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
   window.addEventListener(eventName,pref);
   return()=>{active=false;handle?.remove();window.removeEventListener(eventName,pref);};
  },[id]);
@@ -45,8 +46,8 @@ export function BiometricGate({children}){
  }
  React.useEffect(()=>{
   if(!locked){autoPrompted.current=false;return;}
-  if(id&&!autoPrompted.current){autoPrompted.current=true;void unlock();}
- },[locked,id]);
+  if(id&&foreground&&!autoPrompted.current){autoPrompted.current=true;void unlock();}
+ },[locked,id,foreground]);
  if(!locked||!id)return children;
  return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}><Panel title="Pruvs"><p>{ro?'Aplicație blocată':'App locked'}</p>{error&&<p role="alert">{error}</p>}<button className="primary full" type="button" disabled={busy} onClick={unlock}>{ro?'Deblochează biometric':'Unlock with biometrics'}</button><button type="button" disabled={busy} onClick={async()=>{try{await logout()}catch{setError(ro?'Deconectarea nu a reușit.':'Could not sign out.')}}}>{ro?'Autentifică-te din nou':'Sign in again'}</button></Panel></main>;
 }
