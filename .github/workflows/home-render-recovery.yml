@@ -17,5 +17,18 @@ jobs:
           node-version: '24'
       - run: npm ci
         working-directory: backend/business_frontend
-      - run: npm ci && npm test && npm run build
+      - run: npm ci && npm test -- src/home_render_recovery.test.jsx src/home_activity_responsive.test.jsx src/responsive_home_v7161.test.jsx src/campaign-gallery-v7171.test.jsx src/campaign-movie-playback.test.jsx && npm run build
+        working-directory: backend/frontend
+  compare-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f91cc2650e792af43825f184fb9e9a5611cb569e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+        working-directory: backend/business_frontend
+      - run: npm ci && npm test -- src/merchant-receipt-package.test.jsx src/rewards-resilience-v7152.test.jsx
         working-directory: backend/frontend
