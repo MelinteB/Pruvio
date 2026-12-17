@@ -54,7 +54,7 @@ fs.copyFileSync(path.join(here,'native/biometric-unlock.mjs'),path.join(root,'sr
 overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {BiometricGate,clearBiometricPreference} from './BiometricUnlock.jsx';");
 overlay('Account.jsx',"import Notifications from './Notifications';","import Notifications from './Notifications';\nimport {BiometricSettings} from './BiometricUnlock.jsx';");
 overlay('Account.jsx','description={t("Password and passkeys" )}><Panel','description={t("Password and passkeys" )}><BiometricSettings/><Panel');
-overlay('main.jsx','</div></Context.Provider>;','</div></BiometricGate></Context.Provider>;');
+overlay('main.jsx','</React.Fragment>}</div></Context.Provider>;','</React.Fragment>}</div></BiometricGate></Context.Provider>;');
 fs.copyFileSync(path.join(here,'native/NativeNotifications.jsx'),path.join(root,'src/NativeNotifications.jsx'));
 fs.copyFileSync(path.join(here,'native/notification-route.mjs'),path.join(root,'src/notification-route.mjs'));
 overlay('Notifications.jsx','export default function Notifications({ embedded = false }) {','function LegacyNotifications({ embedded = false }) {');
