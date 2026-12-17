@@ -15,13 +15,15 @@ import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
 import {saveLocalReceipt,deleteLocalReceipt,downloadLocalReceipt,getLocalReceipt} from './localReceipts';
+import HomeCampaignBoundary from './HomeCampaignBoundary';
+const validRows=value=>Array.isArray(value)?value.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)):[];
 const CORE_V7140 = import.meta.env.VITE_PRUVS_CORE_V7140_ENABLED === 'true';
 const CORE_PROJECTS_ENABLED = import.meta.env.VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED === 'true';
 export function groupHistory(data){
   const grouped=new Map();
-  for(const r of data?.receipts||[])grouped.set(r.case_id,{receipt:r,bills:[]});
-  for(const b of data?.bills||[]){if(!grouped.has(b.case_id))grouped.set(b.case_id,{receipt:null,bills:[]});grouped.get(b.case_id).bills.push(b)}
-  return (data?.group_order||[...grouped.keys()]).map(id=>({id,...grouped.get(id)})).filter(g=>g.receipt||g.bills?.length);
+  for(const r of validRows(data?.receipts))grouped.set(r.case_id,{receipt:r,bills:[]});
+  for(const b of validRows(data?.bills)){if(!grouped.has(b.case_id))grouped.set(b.case_id,{receipt:null,bills:[]});grouped.get(b.case_id).bills.push(b)}
+  return (Array.isArray(data?.group_order)?data.group_order:[...grouped.keys()]).map(id=>({id,...grouped.get(id)})).filter(g=>g.receipt||g.bills?.length);
 }
 /** Groups visible receipts by normalized merchant; each receipt retains its own split children. */
 export function groupMerchants(data) {
@@ -50,8 +52,8 @@ const historyDate=(date)=>{
 };
 function WalletLink(){
   const {data}=useLoad(()=>request('/loyalty/wallet'),[]);
-  const ready=data?.rewards?.filter(r=>r.status==='available'||(r.status==='reserved'&&Date.parse(r.reserved_until)>Date.now())).length;
-  const progress=data?.memberships?.find(m=>m.stamps>0&&m.stamps_required>0);
+  const ready=validRows(data?.rewards).filter(r=>r.status==='available'||(r.status==='reserved'&&Date.parse(r.reserved_until)>Date.now())).length;
+  const progress=validRows(data?.memberships).find(m=>m.stamps>0&&m.stamps_required>0);
   if(!ready&&!progress)return null;
   return <Link to="/rewards?tab=wallet"><Wallet/><span>{ready?t('Available rewards'):progress.title||t('Your wallet')}</span>
     <strong>{ready||progress.stamps+' / '+progress.stamps_required}</strong><ArrowUpRight size={17}/></Link>;
@@ -170,6 +172,12 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
       }}><Trash2 size={14}/> {t("Remove")}</button>}
     </div>;
   }
+  if(home){
+    const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
+      {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
+    </HomeActivity>;
+    return <HomeWelcome activeBill={validRows(data?.bills).find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children&&<HomeCampaignBoundary>{children}</HomeCampaignBoundary>}</HomeWelcome>;
+  }
   const merchants=groupMerchants(data).map(merchant=>({
     ...merchant,receipts:merchant.receipts.map(entry=>({
       ...entry,
@@ -186,12 +194,6 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
       return entry.receipt||entry.bills.length;
     })
   })).filter(merchant=>merchant.receipts.length);
-  if(home){
-    const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
-      {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
-    </HomeActivity>;
-    return <HomeWelcome activeBill={data?.bills?.find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children}</HomeWelcome>;
-  }
   const byId=new Map(merchants.flatMap(m=>m.receipts.map(entry=>[entry.id,entry])));
   const visible=data?.group_order?data.group_order.map(id=>byId.get(id)).filter(Boolean):
     [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
