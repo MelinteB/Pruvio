@@ -325,7 +325,8 @@ def test_new_social_identity_with_existing_email_requires_link_verification(tmp_
         assert db.query(SocialAccount).count()==0
 
 @pytest.mark.parametrize("provider",["google","yahoo","facebook","tiktok","linkedin"])
-def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_path,monkeypatch,provider):
+@pytest.mark.parametrize("auth_tab",[False,True])
+def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_path,monkeypatch,provider,auth_tab):
     from app.react_app import mobile_return as mobile
     from app.models.react_session import ReactChallenge
     from starlette.requests import Request
@@ -354,7 +355,7 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         app_response=Response()
         params=mobile.begin_direct(mobile.DirectBegin(provider=provider,app="io.pruvs.core.qa"),req,app_response,db)
         next_url="/mobile-return?state="+params["state"]+"&app=io.pruvs.core.qa"
-        start=social.start(provider,req,mode="login",next=next_url,db=db,mobile_direct=True)
+        start=social.start(provider,req,mode="login",next=next_url,db=db,mobile_direct=True,mobile_auth_tab=auth_tab)
         w=urlparse(web.headers["location"]);a=urlparse(start.headers["location"])
         assert (w.scheme,w.netloc,w.path)==(a.scheme,a.netloc,a.path)
         wq=parse_qs(w.query);aq=parse_qs(a.query)
@@ -369,9 +370,19 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         # Simulate the provider returning in a different browser cookie context.
         # The direct callback must not create a web session or issue a code twice.
         page=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
-        assert page.status_code==200
-        code=re.search(r"code=([A-Za-z0-9_-]{43})",page.body.decode()).group(1)
-        assert "package=io.pruvs.core.qa" in page.body.decode()
+        if auth_tab:
+            assert page.status_code==303
+            destination=urlparse(page.headers["location"])
+            assert (destination.scheme,destination.netloc,destination.path)==("io.pruvs.core.qa","auth","/complete")
+            fields=parse_qs(destination.fragment)
+            assert fields["state"]==[params["state"]]
+            assert set(fields)=={"state","code"}
+            code=fields["code"][0]
+            assert page.headers["cache-control"]=="no-store"
+        else:
+            assert page.status_code==200
+            code=re.search(r"code=([A-Za-z0-9_-]{43})",page.body.decode()).group(1)
+            assert "package=io.pruvs.core.qa" in page.body.decode()
         assert all(not header.startswith(social.COOKIE+"=") for header in page.headers.getlist("set-cookie"))
         duplicate=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
         assert duplicate.status_code==409
