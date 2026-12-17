@@ -101,3 +101,22 @@ test('direct mode does not offer browser passkeys or accept forged callbacks',()
  assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code,'io.pruvs.core.qa',state),code);
  assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code+'&extra=bad','io.pruvs.core.qa',state),null);
 });
+
+test('native authentication tab delivers callback directly without a browser handoff',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const Browser={open:async()=>{throw Error('must not use legacy browser')},addListener:async()=>{throw Error('must not add legacy listener')}};
+ const NativeAuth={available:async()=>({supported:true}),open:async({url})=>{
+   assert.equal(new URL(url).searchParams.get('mobile_direct'),'true');
+   return {url:id+'://auth/complete?state='+state+'&code='+code};
+ }};
+ const send=async(path,payload)=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/exchange-direct');assert.deepEqual(payload,{state,verifier,code});return session;
+ };
+ assert.deepEqual(await signIn({App,Browser,NativeAuth,send,request:async()=>session,provider:'google',language:'en',direct:true}),session);
+ NativeAuth.open=async()=>({cancelled:true});
+ assert.equal(await signIn({App,Browser,NativeAuth,send,request:async()=>{throw Error('cancelled')},provider:'google',language:'en',direct:true}),null);
+ NativeAuth.open=async()=>({url:'https://pruvs.io/login'});
+ await assert.rejects(signIn({App,Browser,NativeAuth,send,request:async()=>{throw Error('invalid')},provider:'google',language:'en',direct:true}),/did not finish/);
+});

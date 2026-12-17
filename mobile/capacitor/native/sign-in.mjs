@@ -37,13 +37,14 @@ export function callbackState(raw,app,state){
   const fields=new URLSearchParams(raw.slice(base.length+1));
   return [...fields.keys()].length===1&&fields.get('state')===state;
 }
-export async function signIn({App,Browser,External,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000,direct=false}){
+export async function signIn({App,Browser,External,NativeAuth,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000,direct=false}){
   const ro=language==='ro';
   const failed=ro?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
   const handles=[];
   // Facebook's mobile Custom Tab can hand off to another Meta activity and
   // fail before the HTTPS callback. Use the same regular browser flow as Web.
-  const external=provider==='facebook'&&!!External;
+  const nativeTab=direct&&NativeAuth&&await NativeAuth.available().then(r=>r?.supported===true).catch(()=>false);
+  const external=!nativeTab&&provider==='facebook'&&!!External;
   let timer,wake,opened=false,completed=false;
   const notify=()=>{if(wake)wake()};
   const wait=ms=>new Promise(resolve=>{
@@ -77,11 +78,17 @@ export async function signIn({App,Browser,External,request,send,provider,languag
     handles.push(await App.addListener('appUrlOpen',event=>onReturn(event.url)));
     // Lifecycle and browser dismissal are only hints, NOT authentication results.
     handles.push(await App.addListener('appStateChange',event=>{if(event.isActive)notify()}));
-    if(!external)handles.push(await Browser.addListener('browserFinished',notify));
+    if(!nativeTab&&!external)handles.push(await Browser.addListener('browserFinished',notify));
     if(signal?.aborted)return null;
     opened=true;
     const deadline=Date.now()+timeoutMs;
-    if(external){
+    if(nativeTab){
+      // A supported Auth Tab returns its callback directly to this app.
+      const result=await NativeAuth.open({url});
+      if(signal?.aborted||result?.cancelled)return null;
+      onReturn(result?.url);
+      if(!callbackSeen&&!callbackFailed)throw Error(failed);
+    }else if(external){
       const launched=await External.openUrl({url});
       if(launched?.completed!==true)throw Error(ro?'Nu s-a putut deschide browserul pentru Facebook.':'Could not open the browser for Facebook sign-in.');
     }else await Browser.open({url});
@@ -132,6 +139,6 @@ export async function signIn({App,Browser,External,request,send,provider,languag
     signal?.removeEventListener('abort',abort);
     await Promise.allSettled(handles.map(h=>h.remove()));
     // Never close the authorization window on a mere app lifecycle transition.
-    if(opened&&!external&&(completed||signal?.aborted))await Browser.close().catch(()=>{});
+    if(opened&&!nativeTab&&!external&&(completed||signal?.aborted))await Browser.close().catch(()=>{});
   }
 }

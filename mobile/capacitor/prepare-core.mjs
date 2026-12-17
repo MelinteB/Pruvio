@@ -77,6 +77,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
 // native session or link flow to the external browser.
 overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
+overlay('Account.jsx','<ProfileHeader user={user}/>','<ProfileHeader user={user}/><Link className="secondary" to="/account#account-security">{t("Biometric unlock")}</Link>');
 
 if(environment==='staging'){
   // Keep the installed Account accessible even if optional staging/native data is malformed.
@@ -105,13 +106,13 @@ overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/soci
   },[]);`);
 overlay('Auth.jsx','    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}',`    <>
     {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
-    {mobileAttempt&&<div className="panel"><p role="status">{language==='ro'?'Finalizează autentificarea în fereastra furnizorului. Poți reveni în Pruvs după confirmare.':'Finish signing in in the provider window. Return to Pruvs after confirmation.'}</p><button type="button" className="secondary full" onClick={()=>mobileAttempt.abort()}>{language==='ro'?'Anulează autentificarea':'Cancel sign-in'}</button></div>}
+    {mobileAttempt&&<div className="panel"><button type="button" className="secondary full" onClick={()=>mobileAttempt.abort()}>{language==='ro'?'Anulează autentificarea':'Cancel sign-in'}</button></div>}
     <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_direct_return===4&&p.enabled===true]))}`);
 overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','      disabled={busy||refreshingProviders} onChoose={chooseLoginMethod} /></>}');
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 import {signIn} from './native-sign-in.mjs';
-const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser'),mobileExternal=registerPlugin('AppLauncher');`);
+const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser'),mobileExternal=registerPlugin('AppLauncher'),nativeAuth=registerPlugin('PruvsAuthTab');`);
 overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIComponent(provider)+'/start?mode=login&next='+
       encodeURIComponent(safeNext(returnTo)));`,`    return startMobileLogin(provider);
   }
@@ -122,7 +123,7 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true});
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,NativeAuth:nativeAuth,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true});
         if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
@@ -143,7 +144,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.15'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.16'},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

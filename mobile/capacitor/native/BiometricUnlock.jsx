@@ -26,7 +26,7 @@ export function BiometricSettings(){
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';
  const [locked,setLocked]=useState(()=>Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const prompting=useRef(false);
+ const prompting=useRef(false), autoPrompted=useRef(false);
  useEffect(()=>{
   if(!id||!Capacitor.isNativePlatform())return;
   let active=true,handle;
@@ -43,6 +43,10 @@ export function BiometricGate({children}){
   catch{setError(ro?'Deblocarea nu a reușit. Reîncearcă sau autentifică-te din nou.':'Unlock failed. Try again or sign in again.');}
   finally{prompting.current=false;setBusy(false);}
  }
+ React.useEffect(()=>{
+  if(!locked){autoPrompted.current=false;return;}
+  if(id&&!autoPrompted.current){autoPrompted.current=true;void unlock();}
+ },[locked,id]);
  if(!locked||!id)return children;
  return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}><Panel title="Pruvs"><p>{ro?'Aplicație blocată':'App locked'}</p>{error&&<p role="alert">{error}</p>}<button className="primary full" type="button" disabled={busy} onClick={unlock}>{ro?'Deblochează biometric':'Unlock with biometrics'}</button><button type="button" disabled={busy} onClick={async()=>{try{await logout()}catch{setError(ro?'Deconectarea nu a reușit.':'Could not sign out.')}}}>{ro?'Autentifică-te din nou':'Sign in again'}</button></Panel></main>;
 }
