@@ -323,3 +323,64 @@ def test_new_social_identity_with_existing_email_requires_link_verification(tmp_
         assert "social=link" in response.headers["location"]
         assert db.query(User).count()==1
         assert db.query(SocialAccount).count()==0
+
+@pytest.mark.parametrize("provider",["google","yahoo","facebook","tiktok","linkedin"])
+def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_path,monkeypatch,provider):
+    from app.react_app import mobile_return as mobile
+    from app.models.react_session import ReactChallenge
+    from starlette.requests import Request
+    from fastapi import Response
+    from urllib.parse import urlparse,parse_qs
+    from http.cookies import SimpleCookie
+    from unittest.mock import Mock
+    import re
+    monkeypatch.setenv("PRUVS_SOCIAL_AUTH_STATE_SECRET","test-key-"*5)
+    monkeypatch.setenv("PUBLIC_BASE_URL","https://pruvs.io")
+    monkeypatch.setattr(social,"_ensure_provider",lambda p:None)
+    monkeypatch.setattr(social,"_client",lambda p:("fixture-client","fixture-secret",True))
+    monkeypatch.setattr(social,"limit",lambda *a:None)
+    monkeypatch.setattr(mobile,"limit",lambda *a:None)
+    engine=create_engine("sqlite:///"+str(tmp_path/"direct-provider.sqlite"))
+    Base.metadata.create_all(engine)
+    req=Request({"type":"http","method":"GET","path":"/","headers":[(b"user-agent",b"Android")],"query_string":b"","scheme":"https"})
+    with Session(engine) as db:
+        user=User(name="Linked",email="linked@example.test",phone_number="+40721123456",username="linked",username_key="linked",status="active",is_email_verified=True)
+        db.add(user);db.flush()
+        db.add(SocialAccount(user_id=user.id,provider=provider,subject="fixture-subject"))
+        db.commit()
+        uid=user.id
+        # Both Web and mobile use the same provider client, scope and callback.
+        web=social.start(provider,req,mode="login",next="/history",db=db)
+        app_response=Response()
+        params=mobile.begin_direct(mobile.DirectBegin(provider=provider,app="io.pruvs.core.qa"),req,app_response,db)
+        next_url="/mobile-return?state="+params["state"]+"&app=io.pruvs.core.qa"
+        start=social.start(provider,req,mode="login",next=next_url,db=db,mobile_direct=True)
+        w=urlparse(web.headers["location"]);a=urlparse(start.headers["location"])
+        assert (w.scheme,w.netloc,w.path)==(a.scheme,a.netloc,a.path)
+        wq=parse_qs(w.query);aq=parse_qs(a.query)
+        for key in ("client_id","client_key","redirect_uri","response_type","scope","prompt","code_challenge_method"):
+            assert wq.get(key)==aq.get(key)
+        assert wq["state"]!=aq["state"]
+        assert "client_secret" not in aq
+        if provider=="tiktok":assert aq["client_key"]==["fixture-client"] and "client_id" not in aq
+        identity={"subject":"fixture-subject","name":"Linked","email":"linked@example.test","verified":True}
+        exchange=Mock(return_value=identity)
+        monkeypatch.setattr(social,"_oauth_identity",exchange)
+        # Simulate the provider returning in a different browser cookie context.
+        # The direct callback must not create a web session or issue a code twice.
+        page=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
+        assert page.status_code==200
+        code=re.search(r"code=([A-Za-z0-9_-]{43})",page.body.decode()).group(1)
+        assert "package=io.pruvs.core.qa" in page.body.decode()
+        assert all(not header.startswith(social.COOKIE+"=") for header in page.headers.getlist("set-cookie"))
+        duplicate=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
+        assert duplicate.status_code==409
+        exchange.assert_called_once()
+        # A normal web callback without its cookie must remain rejected.
+        assert social.callback(provider,req,code="fixture-code",state=wq["state"][0],db=db).status_code==400
+        jar=SimpleCookie();jar.load(app_response.headers["set-cookie"])
+        bound=Request({"type":"http","method":"POST","path":"/","headers":[(b"cookie",(mobile.BINDING+"="+jar[mobile.BINDING].value).encode())],"query_string":b""})
+        body=mobile.Exchange(**params,code=code)
+        with pytest.raises(HTTPException):mobile.exchange_direct(body,req,Response(),db)
+        assert mobile.exchange_direct(body,bound,Response(),db)["user"]["id"]==uid
+        with pytest.raises(HTTPException):mobile.exchange_direct(body,bound,Response(),db)
