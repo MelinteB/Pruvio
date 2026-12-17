@@ -1,0 +1,30 @@
+name: Registration recovery and Telegram regression
+on:
+  pull_request:
+    paths:
+      - 'backend/app/react_app/registration_draft.py'
+      - 'backend/app/react_app/social_auth.py'
+      - 'backend/app/services/onboarding_otp_service.py'
+      - 'backend/app/react_app/api.py'
+      - 'backend/frontend/src/Auth.jsx'
+      - 'backend/frontend/src/LoginMethodGrid.jsx'
+      - '.github/workflows/registration-telegram.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -r business-requirements.txt
+        working-directory: backend
+      - run: python -m pytest -q tests/test_core_social_auth_security_20261123.py tests/test_google_social_auth_20261124.py tests/test_mobile_return.py tests/test_optional_registration_v7_1_30.py
+        working-directory: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm test -- src/login_method_grid.test.jsx src/optional_registration.test.jsx src/join_registration_redirect.test.jsx && npm run build
+        working-directory: backend/frontend

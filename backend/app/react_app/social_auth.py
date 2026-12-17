@@ -55,8 +55,8 @@ MAX_FLOW_COOKIES = 4
 APPLE_BRIDGE_COOKIE = "pruvs_apple_oauth_bridge"
 SIGNUP_COOKIE = "pruvs_social_pending"
 COOKIE_PATH = "/api/v1/auth/social"
-PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "apple")
-CONSUMER_PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok")
+PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "apple", "telegram")
+CONSUMER_PROVIDERS = ("google", "linkedin", "yahoo", "facebook", "instagram", "tiktok", "telegram")
 LINK_ONLY = frozenset(("facebook", "instagram", "tiktok"))
 AUTHORIZE = {
     "google": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -66,6 +66,7 @@ AUTHORIZE = {
     "facebook": "https://www.facebook.com/v24.0/dialog/oauth",
     "instagram": "https://www.instagram.com/oauth/authorize",
     "tiktok": "https://www.tiktok.com/v2/auth/authorize/",
+    "telegram": "https://oauth.telegram.org/auth",
 }
 TOKEN = {
     "google": "https://oauth2.googleapis.com/token",
@@ -75,6 +76,7 @@ TOKEN = {
     "facebook": "https://graph.facebook.com/v24.0/oauth/access_token",
     "instagram": "https://api.instagram.com/oauth/access_token",
     "tiktok": "https://open.tiktokapis.com/v2/oauth/token/",
+    "telegram": "https://oauth.telegram.org/token",
 }
 SCOPES = {
     "google": "openid email profile",
@@ -84,12 +86,14 @@ SCOPES = {
     "facebook": "public_profile,email",
     "instagram": "instagram_business_basic",
     "tiktok": "user.info.basic",
+    "telegram": "openid profile phone",
 }
 JWKS = {
     "google": "https://www.googleapis.com/oauth2/v3/certs",
     "linkedin": "https://www.linkedin.com/oauth/openid/jwks",
     "apple": "https://appleid.apple.com/auth/keys",
     "yahoo": "https://api.login.yahoo.com/openid/v1/certs",
+    "telegram": "https://oauth.telegram.org/.well-known/jwks.json",
 }
 ISSUER = {
     "google": ("https://accounts.google.com", "accounts.google.com"),
@@ -97,6 +101,7 @@ ISSUER = {
     "linkedin": ("https://www.linkedin.com/oauth", "https://www.linkedin.com"),
     "apple": ("https://appleid.apple.com",),
     "yahoo": ("https://api.login.yahoo.com",),
+    "telegram": ("https://oauth.telegram.org",),
 }
 
 
@@ -423,7 +428,7 @@ def _oidc_identity(provider, tokens, client_id, nonce):
     actual_nonce = claims.get("nonce")
     # LinkedIn confidential authorization-code flow does not reliably return nonce.
     # Omit nonce only for this provider; a supplied nonce must still match.
-    if not (provider == "linkedin" and actual_nonce is None) and (not isinstance(actual_nonce, str) or not secrets.compare_digest(actual_nonce, nonce)):
+    if not (provider in ("linkedin","telegram") and actual_nonce is None) and (not isinstance(actual_nonce, str) or not secrets.compare_digest(actual_nonce, nonce)):
         logger.warning("social_oidc_failed provider=%s reason=%s", provider,
                        "nonce_missing" if actual_nonce is None else "nonce_mismatch")
         raise HTTPException(502, "Identity provider token verification failed")
@@ -431,6 +436,10 @@ def _oidc_identity(provider, tokens, client_id, nonce):
     if not subject or len(subject) > 255:
         logger.warning("social_oidc_failed provider=%s reason=invalid_subject", provider)
         raise HTTPException(502, "Identity provider subject is invalid")
+    if provider=="telegram":
+        phone=str(claims.get("phone_number") or "")
+        phone=phone if claims.get("phone_number_verified") is True and re.fullmatch(r"\+?[1-9][0-9]{6,14}",phone) else ""
+        return {"subject":subject,"name":str(claims.get("name") or "")[:255],"email":"","verified":False,"phone_number":("+"+phone.lstrip("+")) if phone else ""}
     return {"subject": subject, "name": str(claims.get("name") or "")[:255],
             "email": str(claims.get("email") or "").lower()[:255],
             "verified": claims.get("email_verified") is True or claims.get("email_verified") == "true"}
@@ -438,6 +447,9 @@ def _oidc_identity(provider, tokens, client_id, nonce):
 
 def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
     data = {"code": code, "redirect_uri": redirect_uri, "grant_type": "authorization_code"}
+    if provider=="telegram":
+        tokens=_fetch(TOKEN[provider],method="POST",data={**data,"client_id":client_id,"code_verifier":flow["verifier"]},auth=(client_id,secret))
+        return _oidc_identity(provider,tokens,client_id,flow["nonce"])
     if provider in ("google", "linkedin", "yahoo", "apple"):
         data.update(client_id=client_id,
                     client_secret=_apple_client_secret(client_id) if provider == "apple" else secret)
@@ -569,10 +581,10 @@ def start(provider: str, request: Request,
               "response_type": "code", "state": state, "scope": SCOPES[provider]}
     if provider in ("google", "yahoo", "apple"):
         params["nonce"] = nonce
-    if provider == "google":
+    if provider in ("google","telegram"):
         params["code_challenge"] = _b64(hashlib.sha256(verifier.encode()).digest())
         params["code_challenge_method"] = "S256"
-        params["prompt"] = "select_account"
+        if provider=="google":params["prompt"] = "select_account"
     # Yahoo otherwise reuses the active browser account, including in custom tabs.
     # This applies to web and mobile, without changing the linked identity rules.
     if provider == "yahoo":
@@ -761,6 +773,7 @@ def _finish_verified_identity(provider, identity, flow, request, db):
                "subject":identity["subject"],"name":identity["name"],
                "email":identity["email"] if identity["verified"] else "",
                "verified":bool(identity["verified"]),"next":_internal_next(flow.get("next")),
+               "phone_number":identity.get("phone_number","") if provider=="telegram" else "",
                "oauth_flow_state":flow.get("state")}
     destination = "/login?social=link&next=" if collision else "/register?social=pending&next="
     response = RedirectResponse(destination + quote(_internal_next(flow.get("next")),safe=""),status_code=303)
@@ -791,6 +804,7 @@ def pending(request: Request, db=Depends(get_db)):
     can_complete = verified_email and not ticket.get("existing_only")
     return {"provider":ticket["provider"],"name":ticket.get("name") or "",
             "email":ticket.get("email") if verified_email else "",
+            "phone_number":ticket.get("phone_number","") if ticket["provider"]=="telegram" else "",
             "can_complete":can_complete,
             "existing_only":bool(ticket.get("existing_only")),
             "requires_email_otp":not verified_email,

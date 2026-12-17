@@ -323,3 +323,56 @@ def test_new_social_identity_with_existing_email_requires_link_verification(tmp_
         assert "social=link" in response.headers["location"]
         assert db.query(User).count()==1
         assert db.query(SocialAccount).count()==0
+
+def test_telegram_oidc_exchange_uses_pkce_and_basic_auth(monkeypatch):
+    from unittest.mock import Mock
+    fetch=Mock(return_value={'id_token':'fixture'})
+    verify=Mock(return_value={'subject':'123','name':'Test','email':'','verified':False})
+    monkeypatch.setattr(social,'_fetch',fetch)
+    monkeypatch.setattr(social,'_oidc_identity',verify)
+    flow={'verifier':'pkce-verifier','nonce':'nonce'}
+    assert social._oauth_identity('telegram','code','bot-id','secret','https://pruvs.io/api/v1/auth/social/telegram/callback',flow)==verify.return_value
+    assert fetch.call_args.kwargs['auth']==('bot-id','secret')
+    assert fetch.call_args.kwargs['data']['code_verifier']=='pkce-verifier'
+    assert 'client_secret' not in fetch.call_args.kwargs['data']
+    verify.assert_called_once_with('telegram',{'id_token':'fixture'},'bot-id','nonce')
+
+
+def test_cancel_only_original_unverified_registration(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from app.models.verification_code import VerificationCode
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Draft',email='draft@example.test',phone_number='+40721111111',username='draft',username_key='draft',status='pending_join',is_email_verified=False,is_phone_verified=False)
+        db.add(u);db.commit();uid=u.id
+        res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        def req(value):
+            return Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',value.encode())],'query_string':b''})
+        assert draft.cancel(db,req(''),Response())['released'] is False
+        assert db.get(User,uid).email=='draft@example.test'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is True
+        assert db.get(User,uid).status=='cancelled_registration'
+        assert db.get(User,uid).email is None
+        assert db.get(User,uid).phone_number!='+40721111111'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is False
+
+def test_cancel_never_releases_activated_account(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"active-draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Active',email='active@example.test',phone_number='+40721111112',username='active',username_key='active',status='pending_join')
+        db.add(u);db.commit();res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        u.status='active';u.is_email_verified=True;db.commit()
+        req=Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',(draft.COOKIE+'='+jar[draft.COOKIE].value).encode())],'query_string':b''})
+        assert draft.cancel(db,req,Response())['released'] is False
+        assert u.status=='active' and u.email=='active@example.test'
