@@ -19,7 +19,7 @@ window.PruvsPush = (() => {
   function localSet(key, value) { try { localStorage.setItem(key, value); } catch {} }
   function node(tag, text) { const el = document.createElement(tag); el.textContent = text; return el; }
   async function refresh() {
-    state = await api('state');
+    state = await api('state?transport=web');
     const holder = $('push-preferences'); holder.replaceChildren();
     const names = {push_enabled:'Device push notifications', email_enabled:'Email fallback when push is unavailable',
       receipts:'Receipt processing results', bills:'Bills settled or reopened', reminders:'Payment reminders'};
