@@ -14,7 +14,7 @@ for(const id of ['io.pruvs.core','io.pruvs.core.qa']){
   assert.throws(()=>browserUrl('other',state,id));
   assert.equal(callbackState(callback,id,state),true);
   assert.equal(callbackCode(callback+'&code='+code,id,state),code);
-  for(const invalid of [callback+'&state='+state,callback+'&code='+code,callback.replace('#','?'),callback.replace('auth/','auth.evil/'),callback.replace(state,'0'.repeat(64)),callback.replace(id,'another.app')])
+  for(const invalid of [callback+'&state='+state,callback+'&code='+code,callback.replace('#','?')+'&extra=bad',callback.replace('auth/','auth.evil/'),callback.replace(state,'0'.repeat(64)),callback.replace(id,'another.app')])
    assert.equal(callbackState(invalid,id,state),false);
  });
  for(const mode of ['callback','manual','closed','invalid-session']){
