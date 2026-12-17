@@ -91,9 +91,9 @@ overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/soci
     return()=>window.removeEventListener('online',reload);
   },[]);`);
 overlay('Auth.jsx','    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}',`    <>
-    {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_provider_return!==3||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
+    {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
     {mobileAttempt&&<div className="panel"><p role="status">{language==='ro'?'Finalizează autentificarea în fereastra furnizorului. Poți reveni în Pruvs după confirmare.':'Finish signing in in the provider window. Return to Pruvs after confirmation.'}</p><button type="button" className="secondary full" onClick={()=>mobileAttempt.abort()}>{language==='ro'?'Anulează autentificarea':'Cancel sign-in'}</button></div>}
-    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_provider_return===3&&p.enabled===true]))}`);
+    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_direct_return===4&&p.enabled===true]))}`);
 overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','      disabled={busy||refreshingProviders} onChoose={chooseLoginMethod} /></>}');
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
@@ -104,12 +104,12 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
   }
   function startMobileLogin(provider){
     if(busy)return;
-    if(socialProviders.data?.mobile_provider_return!==3){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
+    if(socialProviders.data?.mobile_direct_return!==4){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
     const controller=new AbortController();
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:socialProviders.data?.mobile_direct_return===4});
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true});
         if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
