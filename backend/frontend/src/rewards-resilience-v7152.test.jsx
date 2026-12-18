@@ -26,7 +26,7 @@ const unavailable=()=>Object.assign(new Error('Service unavailable'),{status:503
 function mount(path='/rewards'){return render(<MemoryRouter initialEntries={[path]}><Rewards/></MemoryRouter>);}
 
 describe('Rewards campaign discovery',()=>{
-  it('shows the selected featured program once, with its membership and other campaigns available',async()=>{
+  it('shows each distinct campaign once, prioritizing the selected program and preserving membership',async()=>{
     const otherProgram='other-program';
     const cafePromotion={
       id:'cafe-promotion',program_id:program,program_title:'Two coffees',
@@ -36,7 +36,7 @@ describe('Rewards campaign discovery',()=>{
     };
     request.mockImplementation(async path=>{
       if(path==='/loyalty/status')return {enabled:true};
-      if(path==='/loyalty/offers')return [offer,{
+      if(path==='/loyalty/offers')return [offer,{...offer,program:{...offer.program,id:otherProgram,title:'Other program'}},{
         ...offer,program:{...offer.program,id:'ordinary-program',title:'Ordinary program'},
       }];
       if(path==='/loyalty/memberships')return {memberships:[{program_id:program}]};
@@ -49,13 +49,18 @@ describe('Rewards campaign discovery',()=>{
     });
     mount('/rewards?program='+program);
     expect(await screen.findByRole('heading',{name:/Central coffee rewards/})).toBeTruthy();
-    expect(screen.getAllByAltText('Cafe campaign')).toHaveLength(1);
-    expect(screen.getAllByText('Two coffees')).toHaveLength(1);
-    expect(screen.getByRole('button',{name:'Joined'}).disabled).toBe(true);
+    const cards=[...document.querySelectorAll('.rewards-vertical-feed .rewards-promotion')];
+    expect(cards).toHaveLength(3);
+    expect(screen.queryByText('Duplicate cafe rewards')).toBeNull();
+    for(const [index,name] of ['Central coffee rewards','Weekend cafe rewards'].entries()){
+      const card=within(cards[index]);
+      expect(card.getByRole('heading',{name:new RegExp(name)})).toBeTruthy();
+      expect(card.getByAltText('Cafe campaign')).toBeTruthy();
+      expect(card.getByText('Two coffees')).toBeTruthy();
+      expect(card.getByRole('button',{name:'Joined'}).disabled).toBe(true);
+    }
+    expect(within(cards[2]).getByRole('heading',{name:/Other rewards/})).toBeTruthy();
     expect(screen.getByRole('heading',{name:'Ordinary program'})).toBeTruthy();
-    expect(screen.getByRole('button',{name:'Previous campaign'})).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:'Next campaign'}));
-    expect(screen.getByRole('heading',{name:/Weekend cafe rewards/})).toBeTruthy();
     expect(screen.queryByRole('button',{name:/play|pause|campaign rotation/i})).toBeNull();
   });
 });

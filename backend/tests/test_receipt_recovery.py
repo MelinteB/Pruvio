@@ -1,0 +1,51 @@
+"""Transcribed amounts only. No photo or personal fiscal identifiers."""
+from types import SimpleNamespace
+import unittest
+from app.services.receipt_recovery import printed_rows, reviewed_rows, consistent, cents
+
+AMOUNTS = [101,18,2699,699,799,799,799,599,1099,1299,399,1999,799,1299,1299,1999,
+           1349,899,849,999,999,999,499,499,1124,1499,709,749,699,2850,300,101,18]
+
+
+def page():
+    lines = []
+    def add(text, x, y, width):
+        lines.append(SimpleNamespace(content=text, polygon=[x,y,x+width,y,x+width,y+8,x,y+8]))
+    for i, value in enumerate(AMOUNTS):
+        qty = 6 if i in (29,30) else 1
+        add(f'{qty},000 BUC x {value/qty/100:.2f}', 12, 24*i, 110)
+        add({29:'Apa',30:'Garantie 1 buc'}.get(i, 'Produs'), 0, 24*i+12, 95)
+        add(f'{value/100:.2f} A', 200, 24*i+11, 40)
+    add('SUBTOTAL', 0, 24*33, 75)
+    add('318.46', 200, 24*33, 40)
+    return SimpleNamespace(lines=lines)
+
+
+class Recovery(unittest.TestCase):
+    def test_lidl(self):
+        rows = printed_rows([page()],318.46,'RON')
+        self.assertEqual(len(rows),33)
+        self.assertEqual([cents(r['total_price']) for r in rows],AMOUNTS)
+        self.assertEqual(rows[4],rows[5])
+        self.assertEqual((rows[29]['quantity'],rows[29]['unit_price']),(6,4.75))
+        self.assertEqual((rows[30]['quantity'],rows[30]['unit_price']),(6,.5))
+        self.assertEqual(reviewed_rows(rows,318.46,'RON'),rows)
+
+    def test_no_guessing(self):
+        for index in (1,5,8,90):
+            p = page()
+            p.lines.pop(index)
+            self.assertFalse(printed_rows([p],318.46,'RON'))
+        p = page()
+        p.lines[90].content = '1.000 BUC x 0.50'
+        self.assertFalse(printed_rows([p],318.46,'RON'))
+        self.assertFalse(printed_rows([page()],318.45,'RON'))
+
+    def test_manual(self):
+        item = dict(name='Apa',quantity='6',unit_price='4,75',total_price=900)
+        self.assertEqual(reviewed_rows([item],28.5,'RON')[0]['total_price'],28.50)
+        self.assertFalse(consistent([dict(item,total_price=4.75)],4.75))
+        for value in ('0','-4','NaN','inf','4.741','4.74','1e9'):
+            with self.assertRaises(ValueError):
+                reviewed_rows([dict(item,unit_price=value)],28.5,'RON')
+        self.assertEqual(reviewed_rows([dict(item,quantity='0.125',unit_price='1')],.13,'RON')[0]['total_price'],.13)

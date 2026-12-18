@@ -10,7 +10,8 @@ beforeEach(()=>{
   packets=[pack];
   fetchMock=vi.fn(async(url,options={})=>{
     let data;
-    if(url.endsWith('/claims/packages'))data=packets;
+    if(url.endsWith('/claims/packages/page?offset=0&q='))data={rows:packets,count:packets.length,next_offset:null};
+    else if(url.endsWith('/claims/packages'))data=packets;
     else if(url.endsWith('/evidence'))data={claim_id:url.includes('receipt-1')?'receipt-1':'receipt-2',program_title:'Lunch Reward',image_base64:'image-preview',merchant_label:'Cafe',amount_minor:4585,receipt_date:'2026-12-02',currency:'RON'};
     else if(url.endsWith('/approve')){packets=[];data={reward_awarded:true,approved_receipts:2};}
     else if(url.endsWith('/reject')){packets=[];data={reward_awarded:false,rejected_receipts:2};}

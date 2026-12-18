@@ -25,8 +25,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Business frontend dependencies for backend integration tests
+        working-directory: backend/business_frontend
+        run: npm ci --no-audit --no-fund
       - name: Install dependencies and run isolated backend tests
         working-directory: backend
+        env:
+          BUSINESS_JWT_SECRET: ci-fixture-jwt-key-not-for-deployment-0001
+          PRUVS_BRIDGE_SECRET: ci-fixture-bridge-key-not-for-deployment-0002
         run: |
           pip install -r requirements.txt -r business-requirements.txt
           python -m compileall -q business app/react_app

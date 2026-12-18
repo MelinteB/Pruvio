@@ -1,0 +1,32 @@
+name: Home rendering regression
+on:
+  pull_request:
+    paths:
+      - 'backend/frontend/**'
+      - 'backend/shared_ui/**'
+      - '.github/workflows/home-render-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+        working-directory: backend/business_frontend
+      - run: npm ci && npm test -- src/home_render_recovery.test.jsx src/home_activity_responsive.test.jsx src/responsive_home_v7161.test.jsx src/campaign-gallery-v7171.test.jsx src/campaign-movie-playback.test.jsx && npm run build
+        working-directory: backend/frontend
+  receipt-and-rewards-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+        working-directory: backend/business_frontend
+      - run: npm ci && npm test -- src/merchant-receipt-package.test.jsx src/rewards-resilience-v7152.test.jsx
+        working-directory: backend/frontend

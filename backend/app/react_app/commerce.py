@@ -15,7 +15,7 @@ from app.models.split_bill_participant import SplitBillParticipant
 from app.models.split_bill_item_assignment import SplitBillItemAssignment
 from app.models.pruvs_commerce import DemoSubscription,CreditEntry,Referral
 from app.models.pruvs_usage import PruvsMeteredUse,PruvsUpgradeRequest
-from app.react_app.usage import COSTS,used,metered,credit_balance
+from app.react_app.usage import COSTS,used,metered,credit_balance,allowance_period
 from app.react_app.plan_catalog import DEFAULTS, plan_catalog, credit_costs
 from app.react_app.billing import billing_snapshot
 from app.react_app.auth import current,admin
@@ -28,22 +28,7 @@ def canonical_plan(value):
     return 'business' if value == 'pro' else value if value in PLANS else 'free'
 
 def account_plan(db, user_id):
-    from app.models.pruvs_billing import PruvsStripeAccount
-    row=db.get(DemoSubscription,user_id)
-    if not row:
-        return 'free'
-    if row.status=='admin_assigned':
-        return canonical_plan(row.plan)
-    if row.status=='stripe_paid':
-        stripe_row=db.get(PruvsStripeAccount,user_id)
-        if not stripe_row:
-            return 'free'
-        # Access to a paid period persists after renewal failure, not indefinitely.
-        paid_period_valid = (stripe_row.current_period_end is not None and
-                             stripe_row.current_period_end>datetime.utcnow())
-        if paid_period_valid and stripe_row.status in ('active','trialing','past_due'):
-            return canonical_plan(stripe_row.plan)
-    return 'free'
+    return allowance_period(db, user_id).plan
 
 
 def membership_on():return os.getenv('PRUVS_MEMBERSHIP_ENABLED','true').lower()=='true'
@@ -96,11 +81,12 @@ def qualify_referral(db,session,user,quantities):
 def account_snapshot(db,user_id):
     from app.models.external_ocr_usage import ExternalOCRUsage
     row=db.get(DemoSubscription,user_id)
-    plan=account_plan(db,user_id)
-    begin=datetime.utcnow().replace(day=1,hour=0,minute=0,second=0,microsecond=0)
+    period=allowance_period(db,user_id)
+    plan=period.plan
+    begin=period.start
     # This is a historical receipt count, not the new metered AI OCR ledger.
     historic_receipts=(db.query(func.count(Case.id))
-       .filter(Case.user_id==user_id,Case.module=='split_bill',Case.created_at>=begin,
+       .filter(Case.user_id==user_id,Case.module=='split_bill',Case.created_at>=begin, Case.created_at<period.end,
                Case.status.notin_(['processing','processing_failed']))
        .scalar() or 0)
     plans=plan_catalog(db)
@@ -110,16 +96,17 @@ def account_snapshot(db,user_id):
     entries=db.query(CreditEntry).filter_by(user_id=user_id).order_by(CreditEntry.id.desc()).limit(30).all()
     balances={}
     for resource, key in (('ocr','ocr_allowance'),('expense_report','expense_reports')):
-        consumed=used(db,user_id,resource)
+        consumed=used(db,user_id,resource,period=period)
         allowance=plans[plan][key]
         balances[resource]={'used':consumed,'allowance':allowance,'remaining':max(0,allowance-consumed),
-                            'total_completed':metered(db,user_id,resource),
+                            'total_completed':metered(db,user_id,resource,period=period),
                             'extra_pc':pc_costs[resource]}
     pending=db.query(PruvsUpgradeRequest).filter_by(user_id=user_id,status='pending').order_by(PruvsUpgradeRequest.id.desc()).first()
     return {'plan':plan,'source':'administrator' if row and row.status=='admin_assigned' else 'stripe' if row and row.status=='stripe_paid' and plan!='free' else 'default',
        'plans':plans,'pc_costs':pc_costs,'payment_available':billing['payment_available'],'billing':billing,'credits':credits(db,user_id),
        'purchased_credits':0,'promotional_credits':credits(db,user_id),
        'usage':balances,'month':begin.strftime('%Y-%m'),'billing_timezone':'UTC',
+       'allowance_period':period.summary(),
        'upgrade_request':{'id':pending.id,'plan':pending.requested_plan} if pending else None,
        'referrals':{'pending':refs.filter_by(status='pending').count(),'rewarded':refs.filter_by(status='rewarded').count()},
        'ocr':{'completed_receipts_this_month':int(historic_receipts),'plan_allowance':plans[plan]['ocr_allowance'],

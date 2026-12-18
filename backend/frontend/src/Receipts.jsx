@@ -1,3 +1,4 @@
+import ReceiptReview from './ReceiptReview';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -15,13 +16,15 @@ import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
 import {saveLocalReceipt,deleteLocalReceipt,downloadLocalReceipt,getLocalReceipt} from './localReceipts';
+import HomeCampaignBoundary from './HomeCampaignBoundary';
+const validRows=value=>Array.isArray(value)?value.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)):[];
 const CORE_V7140 = import.meta.env.VITE_PRUVS_CORE_V7140_ENABLED === 'true';
 const CORE_PROJECTS_ENABLED = import.meta.env.VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED === 'true';
 export function groupHistory(data){
   const grouped=new Map();
-  for(const r of data?.receipts||[])grouped.set(r.case_id,{receipt:r,bills:[]});
-  for(const b of data?.bills||[]){if(!grouped.has(b.case_id))grouped.set(b.case_id,{receipt:null,bills:[]});grouped.get(b.case_id).bills.push(b)}
-  return (data?.group_order||[...grouped.keys()]).map(id=>({id,...grouped.get(id)})).filter(g=>g.receipt||g.bills?.length);
+  for(const r of validRows(data?.receipts))grouped.set(r.case_id,{receipt:r,bills:[]});
+  for(const b of validRows(data?.bills)){if(!grouped.has(b.case_id))grouped.set(b.case_id,{receipt:null,bills:[]});grouped.get(b.case_id).bills.push(b)}
+  return (Array.isArray(data?.group_order)?data.group_order:[...grouped.keys()]).map(id=>({id,...grouped.get(id)})).filter(g=>g.receipt||g.bills?.length);
 }
 /** Groups visible receipts by normalized merchant; each receipt retains its own split children. */
 export function groupMerchants(data) {
@@ -50,8 +53,8 @@ const historyDate=(date)=>{
 };
 function WalletLink(){
   const {data}=useLoad(()=>request('/loyalty/wallet'),[]);
-  const ready=data?.rewards?.filter(r=>r.status==='available'||(r.status==='reserved'&&Date.parse(r.reserved_until)>Date.now())).length;
-  const progress=data?.memberships?.find(m=>m.stamps>0&&m.stamps_required>0);
+  const ready=validRows(data?.rewards).filter(r=>r.status==='available'||(r.status==='reserved'&&Date.parse(r.reserved_until)>Date.now())).length;
+  const progress=validRows(data?.memberships).find(m=>m.stamps>0&&m.stamps_required>0);
   if(!ready&&!progress)return null;
   return <Link to="/rewards?tab=wallet"><Wallet/><span>{ready?t('Available rewards'):progress.title||t('Your wallet')}</span>
     <strong>{ready||progress.stamps+' / '+progress.stamps_required}</strong><ArrowUpRight size={17}/></Link>;
@@ -170,6 +173,12 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
       }}><Trash2 size={14}/> {t("Remove")}</button>}
     </div>;
   }
+  if(home){
+    const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
+      {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
+    </HomeActivity>;
+    return <HomeWelcome activeBill={validRows(data?.bills).find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children&&<HomeCampaignBoundary>{children}</HomeCampaignBoundary>}</HomeWelcome>;
+  }
   const merchants=groupMerchants(data).map(merchant=>({
     ...merchant,receipts:merchant.receipts.map(entry=>({
       ...entry,
@@ -186,12 +195,6 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
       return entry.receipt||entry.bills.length;
     })
   })).filter(merchant=>merchant.receipts.length);
-  if(home){
-    const activity=<HomeActivity data={data} error={error} loading={loading} onRetry={reload} formatDate={historyDate}>
-      {import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<WalletLink key={user.id}/>}
-    </HomeActivity>;
-    return <HomeWelcome activeBill={data?.bills?.find(b=>b.status==='open'&&b.token)} firstVisit={!!data&&!error&&!data.bills?.length&&!data.receipts?.length} user={user} activity={activity}>{children}</HomeWelcome>;
-  }
   const byId=new Map(merchants.flatMap(m=>m.receipts.map(entry=>[entry.id,entry])));
   const visible=data?.group_order?data.group_order.map(id=>byId.get(id)).filter(Boolean):
     [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
@@ -247,6 +250,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   </>;
 }
 export function Upload() {
+  const [review,setReview]=useState(null);
   const nav = useNavigate();
   const location=useLocation();
   const fromProject=new URLSearchParams(location.search).get('project_id');
@@ -288,6 +292,7 @@ export function Upload() {
       setError('Maximum file size is 10 MB.');
       return;
     }
+    setReview(null);
     setFile(f);
     setOriginal(f);
     setCrop({
@@ -319,13 +324,14 @@ export function Upload() {
       }
       img.close();
       const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('Could not prepare the image.')),'image/jpeg',.92));
+      setReview(null);
       setFile(new File([blob],(original?.name||'receipt').replace(/\.[^.]+$/,'')+(rotate?'-rotated':'-cropped')+'.jpg',{type:'image/jpeg'}));
       setCrop({x:0,y:0,w:100,h:100});
     } catch (e) {
       setError(e.message||'Could not edit this image. Try the original file.');
     }
   }
-  async function upload() {
+  async function upload(correction=null) {
     if (!file || busy) return;
     setBusy(true);
     setError('');
@@ -335,7 +341,9 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits});
+      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+        if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
+        if(!r?.case_id)throw new Error(getLanguage()==='ro'?'Verifică totalul și fotografiază toate prețurile.':'Check the total and include all printed prices.');
         try{await saveLocalReceipt(user.id,r.case_id,file)}
         catch(storageError){
           savedLocally=false;
@@ -344,6 +352,7 @@ export function Upload() {
           if(membership?.plan==='free')throw storageError;
         }
       }finally{if(membership?.plan==='free')await deleteLocalReceipt(user.id,0).catch(()=>{});}
+      setReview(null);
       await refreshMembership?.();
       if(projectId&&CORE_PROJECTS_ENABLED){
         if(!/^\d+$/.test(projectId))throw new Error('Invalid project selection.');
@@ -352,12 +361,16 @@ export function Upload() {
         nav('/projects/'+projectId);
       } else nav('/receipt/' + r.case_id, {state:{...(r.duplicate?{duplicate:true,restored_original:r.restored_original}:{}),savedLocally,justScanned:!r.duplicate}});
     } catch (e) {
+      if(e.code==='receipt_review'&&e.detail?.review){setReview(e.detail.review);return;}
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
       setBusy(false);
     }
   }
+  if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
+    preview={preview} pdf={file?.type==='application/pdf'} error={error}
+    cancel={()=>{setReview(null);setError('')}}/></Panel>;
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
@@ -369,7 +382,7 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -380,7 +393,10 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy} onClick={upload}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<div role="alert" ref={el=>el?.scrollIntoView({block:'center'})} style={{padding:14,border:'1px solid currentColor',borderRadius:14,marginBottom:12}}>
+     <strong>{error}</strong>
+     {file&&<p>{getLanguage()==='ro'?'Verifică dacă se văd totalul și prețurile din dreapta. Evită reflexiile și păstrează toate rândurile în cadru.':'Check that the total and right-hand prices are visible. Avoid glare and keep every row in the frame.'}</p>}
+   </div>}{file&&<button className="primary full" disabled={!file||busy} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {

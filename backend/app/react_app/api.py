@@ -7,7 +7,7 @@ import os
 import secrets
 from datetime import datetime,timedelta
 from pathlib import Path
-from fastapi import APIRouter,Depends,HTTPException,Request,Response,UploadFile,File,Query
+from fastapi import APIRouter,Depends,HTTPException,Request,Response,UploadFile,File,Query,Form
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel,Field
 from sqlalchemy import String,cast,or_
@@ -539,7 +539,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
                                                'settled':sum(b['status']=='settled' for b in visible_bills)}}
 
 @router.post('/receipts/upload')
-def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db)):
+def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None)):
     from app.react_app.commerce import account_plan
     from app.react_app.plan_catalog import plan_catalog
     from app.react_app.usage import reserve, finish
@@ -567,7 +567,19 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
             token=reserve(uid,'ocr',plan_catalog(db),plan,
                           use_credits=request.headers.get('X-Pruvs-Use-Credits','false').lower()=='true')
             try:
-                result=receipts.create_standalone_receipt_case(db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan)
+                result=receipts.create_standalone_receipt_case(db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review)
+            except HTTPException as exc:
+                finish(token,False)
+                detail=exc.detail if isinstance(exc.detail,dict) else {}
+                if exc.status_code==422 and detail.get('code')=='receipt_review' and detail.get('review'):
+                    import logging
+                    supported=request.headers.get('X-Pruvs-Receipt-Review')=='1'
+                    logging.getLogger('pruvs.operations').warning(
+                        'receipt_review offered client=%s', 'guided' if supported else 'legacy')
+                    if supported:
+                        # An editable draft has no saved case. Older clients expect a case_id on 2xx.
+                        return {'status':'review_required','review':detail['review']}
+                raise
             except Exception:
                 finish(token,False)
                 raise
