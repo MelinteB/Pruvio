@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from app.services.receipt_photo import receipt_ocr_stream
 from app.services.receipt_currency_service import UNKNOWN_CURRENCY, normalize_currency
 
 from azure.core.credentials import AzureKeyCredential
@@ -52,7 +53,7 @@ class AzureReceiptOCRProvider(ExternalOCRProvider):
         if self.locale and self.locale.lower() != "auto":
             analyze_kwargs["locale"] = self.locale
 
-        with open(file_path, "rb") as receipt_file:
+        with receipt_ocr_stream(file_path) as receipt_file:
             poller = client.begin_analyze_document(
                 "prebuilt-receipt",
                 body=receipt_file,
