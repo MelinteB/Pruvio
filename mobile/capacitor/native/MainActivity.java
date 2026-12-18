@@ -8,6 +8,12 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowCompat;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.app.KeyguardManager;
+import android.os.SystemClock;
+import androidx.core.content.ContextCompat;
 import android.net.Uri;
 import android.webkit.WebView;
 import android.webkit.WebResourceRequest;
@@ -28,6 +34,52 @@ import java.util.Collections;
 
 public class MainActivity extends BridgeActivity {
     private PluginCall pendingAuth;
+    private final ResumePolicy resumePolicy = new ResumePolicy();
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) resumePolicy.screenOff();
+        }
+    };
+
+    // Capacitor forwards WebView camera and file launches via StartActivityForResult.
+    // Match the native request code, never a JS click or general activity switch.
+    @Override public void startActivityForResult(Intent intent, int request, Bundle options) {
+        String action = intent.getAction();
+        boolean file = request != -1 && (android.provider.MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
+                || Intent.ACTION_GET_CONTENT.equals(action) || Intent.ACTION_OPEN_DOCUMENT.equals(action)
+                || Intent.ACTION_PICK.equals(action) || "android.provider.action.PICK_IMAGES".equals(action));
+        if (file) resumePolicy.fileStarted(request);
+        try {
+            super.startActivityForResult(intent, request, options);
+        } catch (RuntimeException error) {
+            if (file) resumePolicy.fileFailed(request);
+            throw error;
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        resumePolicy.result(request, result == RESULT_OK);
+        super.onActivityResult(request, result, data);
+    }
+
+    @Override public void onStop() {
+        resumePolicy.stopped(SystemClock.elapsedRealtime());
+        super.onStop();
+    }
+
+    @Override public void onResume() {
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        resumePolicy.resumed(SystemClock.elapsedRealtime(), keyguard != null && keyguard.isDeviceLocked());
+        super.onResume();
+    }
+
+    boolean takeResumeLock() { return resumePolicy.takeLock(); }
+
+    @Override public void onDestroy() {
+        unregisterReceiver(screenReceiver);
+        super.onDestroy();
+    }
+
     private final ActivityResultLauncher<Intent> authLauncher =
         AuthTabIntent.registerActivityResultLauncher(this, result -> {
             PluginCall call = pendingAuth;
@@ -80,6 +132,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PruvsAuthTabPlugin.class);
         registerPlugin(PruvsBiometricPlugin.class);
         super.onCreate(savedInstanceState);
+        ContextCompat.registerReceiver(this, screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED);
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         Bridge bridge = getBridge();
         if (bridge == null) return;
         WebView view = bridge.getWebView();

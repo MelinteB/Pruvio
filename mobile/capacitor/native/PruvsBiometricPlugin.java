@@ -26,6 +26,20 @@ public final class PruvsBiometricPlugin extends Plugin {
     private static final int STRONG = BiometricManager.Authenticators.BIOMETRIC_STRONG;
 
     @PluginMethod
+    public void resumeState(PluginCall call) {
+        if (!(getActivity() instanceof MainActivity)) {
+            call.reject("Native activity unavailable.");
+            return;
+        }
+        MainActivity activity = (MainActivity) getActivity();
+        activity.runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            result.put("lock", activity.takeResumeLock());
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
     public void check(PluginCall call) {
         int result = BiometricManager.from(getContext()).canAuthenticate(STRONG);
         JSObject out = new JSObject();

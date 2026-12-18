@@ -54,21 +54,48 @@ export function BiometricGate({children}){
  useEffect(()=>{
   if(id)sessionStorage.removeItem('pruvs-enroll-user');
  },[id]);
+ // A cold locked launch must not mount protected routes until verified.
+ // After first unlock, keep the same DOM subtree and file inputs across pauses.
+ const [mounted,setMounted]=useState(()=>!locked);
+ const [covered,setCovered]=useState(false);
  const prompting=useRef(false), autoPrompted=useRef(false);
  useEffect(()=>{
   if(!id||!Capacitor.isNativePlatform())return;
-  let active=true,handle;
-  const lock=()=>{if(preference(id)&&!prompting.current)setLocked(true);};
-  const pref=()=>{if(!preference(id))setLocked(false);};
-  App.getState().then(e=>{if(active)setForeground(e.isActive===true)}).catch(()=>{});
-  App.addListener('appStateChange',e=>{if(active){setForeground(e.isActive===true);if(!e.isActive)lock();}}).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
+  let active=true,handle,revision=0;
+  const android=Capacitor.getPlatform()==='android';
+  const pref=()=>{if(!preference(id)){setLocked(false);setMounted(true);setCovered(false);}};
+  async function transition(event){
+   if(!active)return;
+   const ticket=++revision;
+   if(!event.isActive){
+    setForeground(false);
+    if(preference(id)){
+     setCovered(true);
+     if(!android&&!prompting.current)setLocked(true);
+    }
+    return;
+   }
+   if(android){
+    // Android dispatches the activity result before its resume notification.
+    // On bridge failure, require unlock instead of showing the protected view.
+    let mustLock=true;
+    try{mustLock=(await AndroidBiometrics.resumeState())?.lock!==false;}catch{}
+    if(!active)return;
+    if(mustLock&&preference(id))setLocked(true);
+   }
+   if(!active||ticket!==revision)return;
+   setCovered(false);
+   setForeground(true);
+  }
+  App.addListener('appStateChange',transition).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
+  App.getState().then(e=>{if(active&&revision===0)void transition(e)}).catch(()=>{});
   window.addEventListener(eventName,pref);
   return()=>{active=false;handle?.remove();window.removeEventListener(eventName,pref);};
  },[id]);
  async function unlock(){
   if(prompting.current)return;
   prompting.current=true;setBusy(true);setError('');
-  try{await verify(id,ro?'Deblochează Pruvs':'Unlock Pruvs');setLocked(false);}
+  try{await verify(id,ro?'Deblochează Pruvs':'Unlock Pruvs');setMounted(true);setLocked(false);}
   catch{setError(ro?'Deblocarea nu a reușit. Reîncearcă sau autentifică-te din nou.':'Unlock failed. Try again or sign in again.');}
   finally{prompting.current=false;setBusy(false);}
  }
@@ -92,6 +119,11 @@ export function BiometricGate({children}){
    <button className="primary full" type="button" disabled={busy} onClick={enroll}>{ro?'Activează':'Enable fingerprint'}</button>
    <button type="button" disabled={busy} onClick={()=>setSetup(false)}>{ro?'Mai târziu':'Not now'}</button>
   </Panel></main>;
- if(!locked||!id)return children;
- return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}><Panel title="Pruvs"><p>{ro?'Aplicație blocată':'App locked'}</p>{error&&<p role="alert">{error}</p>}<button className="primary full" type="button" disabled={busy} onClick={unlock}>{ro?'Deblochează biometric':'Unlock with biometrics'}</button><button type="button" disabled={busy} onClick={async()=>{try{await logout()}catch{setError(ro?'Deconectarea nu a reușit.':'Could not sign out.')}}}>{ro?'Autentifică-te din nou':'Sign in again'}</button></Panel></main>;
+ if(!id)return children;
+ const hidden=locked||covered;
+ return <>
+  {mounted&&<div data-pruvs-protected="" hidden={hidden} inert={hidden} aria-hidden={hidden||undefined}
+    style={{display:hidden?'none':'contents'}}>{children}</div>}
+  {locked&&<main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}><Panel title="Pruvs"><p>{ro?'Aplicație blocată':'App locked'}</p>{error&&<p role="alert">{error}</p>}<button className="primary full" type="button" disabled={busy} onClick={unlock}>{ro?'Deblochează biometric':'Unlock with biometrics'}</button><button type="button" disabled={busy} onClick={async()=>{try{await logout()}catch{setError(ro?'Deconectarea nu a reușit.':'Could not sign out.')}}}>{ro?'Autentifică-te din nou':'Sign in again'}</button></Panel></main>}
+ </>;
 }
