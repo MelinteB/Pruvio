@@ -56,7 +56,7 @@ jobs:
         run: |
           mkdir -p artifacts
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.23 CURRENT_PROJECT_VERSION=24 build | tee artifacts/simulator-build.log
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" ENABLE_DEBUG_DYLIB=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.23 CURRENT_PROJECT_VERSION=24 build | tee artifacts/simulator-build.log
           APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
           test -f "$APP/public/index.html"
           test -f "$APP/public/build-manifest.json"
@@ -91,15 +91,19 @@ jobs:
           xcrun simctl install "$DEVICE" build-simulator/Build/Products/Debug-iphonesimulator/App.app
           DATA="$(xcrun simctl get_app_container "$DEVICE" io.pruvs.core.qa data)"
           rm -f "$DATA/Documents/pruvs-ready"
-          SIMCTL_CHILD_PRUVS_SMOKE=1 xcrun simctl launch --stdout="$PWD/launch.log" --stderr="$PWD/errors.log" "$DEVICE" io.pruvs.core.qa
+          SIMCTL_CHILD_PRUVS_SMOKE=1 xcrun simctl launch --console-pty "$DEVICE" io.pruvs.core.qa > launch.log 2>&1 &
+          LAUNCH=$!
           for i in {1..100}; do
+            kill -0 "$LAUNCH" 2>/dev/null || break
             if test -f "$DATA/Documents/pruvs-ready"; then break; fi
             sleep 3
           done
           sleep 8
           xcrun simctl io "$DEVICE" screenshot artifacts/pruvs-ios-preview.png
           if ! test -f "$DATA/Documents/pruvs-ready"; then
-            grep -Ei 'error|exception|failed|unknown class|loaded' launch.log errors.log | cut -c1-180 | tail -40 || true
+            tail -60 launch.log | cut -c1-200
+            xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "App" AND (messageType == error OR messageType == fault)' | tail -35 | cut -c1-250 || true
+            find "$HOME/Library/Logs/DiagnosticReports" -name 'App*.ips' -exec head -c 2300 {} \; || true
             exit 1
           fi
           .build-venv/bin/python -c 'from PIL import Image; im=Image.open("artifacts/pruvs-ios-preview.png").convert("L"); assert im.crop((0,im.height//10,im.width,im.height*9//10)).getextrema()[1]-im.crop((0,im.height//10,im.width,im.height*9//10)).getextrema()[0]>40, "Blank screen"'

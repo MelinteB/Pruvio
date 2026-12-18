@@ -5,12 +5,37 @@ import Security
 import Capacitor
 import UIKit
 
+@objc(PruvsSceneDelegate)
+final class PruvsSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let root = PruvsController(nibName: nil, bundle: nil)
+        let main = UIWindow(windowScene: scene)
+        window = main
+        (UIApplication.shared.delegate as? AppDelegate)?.window = main
+        main.rootViewController = root
+        main.makeKeyAndVisible()
+        route(connectionOptions.urlContexts)
+    }
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        route(contexts)
+    }
+    private func route(_ contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: context.url, options: [:])
+        }
+    }
+}
+
 @objc(PruvsController)
 final class PruvsController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(PruvsAuthTab())
         bridge?.registerPluginInstance(PruvsBiometrics())
         #if targetEnvironment(simulator) && DEBUG
+        print("Pruvs bridge initialized")
         if ProcessInfo.processInfo.environment["PRUVS_SMOKE"] == "1" {
             checkScreen(90)
         }
@@ -29,6 +54,7 @@ final class PruvsController: CAPBridgeViewController {
             })()
             """
             self.webView?.evaluateJavaScript(script) { result, _ in
+                if remaining % 10 == 0 { print("Pruvs UI check", remaining, result as? Bool ?? false, String(describing: self.webView?.url?.host)) }
                 if result as? Bool == true {
                     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     try? "ready".write(to: dir.appendingPathComponent("pruvs-ready"), atomically: true, encoding: .utf8)

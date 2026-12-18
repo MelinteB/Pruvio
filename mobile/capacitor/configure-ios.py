@@ -14,6 +14,13 @@ info['CFBundleDisplayName']='Pruvs Stage' if os.environ.get('PRUVS_MOBILE_ENV','
 info['CFBundleURLTypes']=[*info.get('CFBundleURLTypes',[]),{
     'CFBundleURLName':'Pruvs Sign In','CFBundleURLSchemes':['$(PRODUCT_BUNDLE_IDENTIFIER)']
 }]
+info.pop('UIMainStoryboardFile',None)
+info['UIApplicationSceneManifest']={
+    'UIApplicationSupportsMultipleScenes':False,
+    'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[
+        {'UISceneConfigurationName':'Pruvs','UISceneDelegateClassName':'PruvsSceneDelegate'}
+    ]}
+}
 # Keep Apple's default App Transport Security; no arbitrary-load exceptions.
 with p.open('wb') as f: plistlib.dump(info,f)
 asset=app/'Assets.xcassets/AppIcon.appiconset'
@@ -41,15 +48,6 @@ swift=swift.replace(anchor,anchor+'''
 host=json.loads((root/'capacitor.config.json').read_text())['server']['hostname']
 assert host in ('pruvs.io','pruvs-core-staging.onrender.com')
 delegate.write_text(swift+'\n'+(root/'native/PruvsIOS.swift').read_text().replace('PRUVS_API_HOST',host))
-import xml.etree.ElementTree as ET
-storyboard=next(app.rglob('Main.storyboard'))
-tree=ET.parse(storyboard)
-controller=tree.find(".//viewController[@customClass='CAPBridgeViewController']")
-assert controller is not None
-controller.set('customClass','PruvsController')
-controller.attrib.pop('customModule',None)
-controller.attrib.pop('customModuleProvider',None)
-tree.write(storyboard,encoding='utf-8',xml_declaration=True)
 # Only attach APNs capability for builds explicitly configured by the signing owner.
 if os.environ.get('PRUVS_IOS_PUSH_CONFIGURED')=='true':
     entitlements=app/'App.entitlements'
