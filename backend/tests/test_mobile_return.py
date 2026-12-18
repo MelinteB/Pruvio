@@ -213,3 +213,54 @@ def test_native_onboarding_only_in_bound_app(auth,monkeypatch,address,route):
     assert social._unseal(app.cookies[social.SIGNUP_COOKIE],max_age=900)['email']==address
     assert 'pruvs_session' not in app.cookies
     assert app.post(PREFIX+'exchange-direct',json=payload).status_code==400
+
+@pytest.mark.parametrize('case',['login','wrong-key','expired','disable','reset','inactive','other-client','replay'])
+def test_device_signin_after_logout(auth,case):
+    import base64
+    from cryptography.hazmat.primitives import hashes,serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from app.models.push_notification import PushDevice
+    from app.react_app.auth import revoke, revoke_user
+    from app.react_app.device_login import BIND, LOGIN
+    app,owner,engine=auth
+    PushDevice.__table__.create(engine,checkfirst=True)
+    root=PREFIX+'biometric/'
+    device='f'*64
+    key=ec.generate_private_key(ec.SECP256R1())
+    def proof(action,nonce,private):
+        message=f'pruvs-android-v1:{action}:{device}:{nonce}'.encode()
+        sig=private.sign(message,ec.ECDSA(hashes.SHA256()))
+        return dict(nonce=nonce,device=device,signature=base64.b64encode(sig).decode())
+    assert app.post(root+'setup',json={'device':device}).status_code==401
+    nonce=owner.post(root+'setup',json={'device':device}).json()['nonce']
+    public=key.public_key().public_bytes(serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)
+    enroll=dict(**proof('enroll',nonce,key),public_key=base64.b64encode(public).decode())
+    assert owner.post(root+'enroll',json=enroll).json()=={'enabled':True}
+    assert owner.post(root+'enroll',json=enroll).status_code==401
+    if case=='disable':
+        assert owner.post(root+'disable',json={'device':device}).json()=={'enabled':False}
+        assert app.post(root+'challenge',json={'device':device}).status_code==401
+        return
+    with Session(engine) as db:
+        revoke(db,digest('browser'))
+        db.commit()
+        assert db.query(ReactSession).count()==0
+    nonce=app.post(root+'challenge',json={'device':device}).json()['nonce']
+    binding=app.cookies[BIND]
+    body=proof('login',nonce,ec.generate_private_key(ec.SECP256R1()) if case=='wrong-key' else key)
+    with Session(engine) as db:
+        if case=='expired':db.query(ReactChallenge).filter_by(purpose=LOGIN).update({'expires_at':datetime.utcnow()-timedelta(seconds=1)})
+        if case=='reset':revoke_user(db,5)
+        if case=='inactive':db.get(User,5).status='blocked'
+        db.commit()
+    result=(owner if case=='other-client' else app).post(root+'login',json=body)
+    if case in ('login','replay'):
+        assert result.json()['user']['id']==5 and result.json()['csrf']
+        assert app.cookies.get('pruvs_session') and app.cookies.get('pruvs_session')!='browser'
+        if case=='replay':
+            app.cookies.clear()
+            app.cookies.set(BIND,binding)
+            assert app.post(root+'login',json=body).status_code==401
+    else:
+        assert result.status_code==401
+        with Session(engine) as db:assert db.query(ReactSession).count()==0
