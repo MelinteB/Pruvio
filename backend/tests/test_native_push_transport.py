@@ -3,7 +3,9 @@ from app.services.native_push import clean,enabled
 
 def test_transport_configuration_is_opt_in(monkeypatch):
     monkeypatch.setenv('PRUVS_NATIVE_PUSH_ENABLED','false')
-    monkeypatch.setenv('PRUVS_FCM_SERVICE_ACCOUNT_JSON','fixture')
+    import json
+    monkeypatch.setenv('PUBLIC_BASE_URL','https://pruvs.io')
+    monkeypatch.setenv('PRUVS_FCM_SERVICE_ACCOUNT_JSON',json.dumps({'type':'service_account','project_id':'pruvs-production','client_email':'fixture@example.iam.gserviceaccount.com','private_key':'-----BEGIN PRIVATE KEY-----\nfixture'}))
     assert not enabled('android')
     monkeypatch.setenv('PRUVS_NATIVE_PUSH_ENABLED','true')
     assert enabled('android')
@@ -62,3 +64,14 @@ def test_state_filters_transport_without_exposing_other_devices(monkeypatch):
     assert [row['id'] for row in result['devices']]==['native']
     assert result['devices'][0]['transport']=='android'
     assert 'subscription' not in result['devices'][0]
+
+def test_invalid_or_cross_environment_fcm_configuration_is_not_enabled(monkeypatch):
+    import json
+    from app.api.push_notifications import capabilities
+    from fastapi import Response
+    monkeypatch.setenv('PRUVS_NATIVE_PUSH_ENABLED','true')
+    monkeypatch.setenv('PUBLIC_BASE_URL','https://pruvs.io')
+    for raw in ('not-json',json.dumps({'type':'service_account','project_id':'pruvs-staging','client_email':'fixture@example.iam.gserviceaccount.com','private_key':'-----BEGIN PRIVATE KEY-----\nfixture'})):
+        monkeypatch.setenv('PRUVS_FCM_SERVICE_ACCOUNT_JSON',raw)
+        assert not enabled('android')
+    assert capabilities(Response())['native_enabled']['android'] is False

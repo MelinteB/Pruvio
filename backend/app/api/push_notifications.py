@@ -46,6 +46,13 @@ class PreferenceRequest(BaseModel):
     reminders: bool
 
 
+@router.get('/capabilities')
+def capabilities(response: Response):
+    # Readiness booleans only: no user data, token or credential information.
+    response.headers['Cache-Control']='no-store'
+    return {'native_enabled':{p:native_push.enabled(p) for p in ('android','ios')},
+            'worker_enabled':os.getenv('PRUVS_PUSH_WORKER_ENABLED','true').lower()=='true'}
+
 @router.get('/state')
 def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db), transport: Literal['web','android','ios','all']='all'):
     response.headers['Cache-Control'] = 'no-store'

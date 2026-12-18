@@ -548,7 +548,7 @@ def providers(db=Depends(get_db)):
 @router.get("/{provider}/start")
 def start(provider: str, request: Request,
           mode: str = Query("login", pattern="^(login|link)$"),
-          next: str = "/", db=Depends(get_db), mobile_direct: bool = False):
+          next: str = "/", db=Depends(get_db), mobile_direct: bool = False, mobile_auth_tab: bool = False):
     _ensure_provider(provider)
     _schema_ready(db)
     limit(db, request, "social-start", 25)
@@ -584,8 +584,10 @@ def start(provider: str, request: Request,
         params["client_key"] = params.pop("client_id")
     if provider == "instagram":
         params["enable_fb_login"] = "0"
+    if mobile_auth_tab and not mobile_direct:raise HTTPException(400,"Invalid mobile sign-in")
     if mobile_direct:
         if mode!="login":raise HTTPException(400,"Invalid mobile sign-in")
+        if mobile_auth_tab:body["auth_tab"]=True
         from app.react_app.mobile_return import start_direct
         start_direct(db,provider,next,body)
     logger.info("social_oauth_started provider=%s mode=%s", provider, mode)
@@ -701,6 +703,10 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
     except HTTPException:
         return _callback_problem(request,provider)
     if not _claim_callback(db,provider,state):
+        if flow.get("direct_mobile"):
+            response=mobile.duplicate_direct(db,flow,request)
+            _clear(response,cookie)
+            return response
         return _callback_problem(request,provider,duplicate=True)
     def finish(response):
         _clear(response,cookie)

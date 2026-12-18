@@ -1,13 +1,35 @@
 """Native transport for the existing authenticated outbox. No arbitrary endpoints."""
 import json, os, re, time
+from urllib.parse import urlsplit
 import httpx
 import jwt
+
+def android_account():
+    """Validate the credential envelope without logging credentials."""
+    try:
+        account=json.loads(os.getenv('PRUVS_FCM_SERVICE_ACCOUNT_JSON',''))
+        project=account['project_id']
+        if account.get('type')!='service_account' or not re.fullmatch(r'[a-z0-9-]{3,63}',project):
+            return None
+        email=account['client_email']
+        private=account['private_key']
+        if not isinstance(email,str) or not email.endswith('.iam.gserviceaccount.com'):
+            return None
+        if not isinstance(private,str) or not private.startswith('-----BEGIN PRIVATE KEY-----'):
+            return None
+        host=urlsplit(os.getenv('PUBLIC_BASE_URL','')).hostname
+        expected={'pruvs.io':'pruvs-production','pruvs-core-staging.onrender.com':'pruvs-staging'}.get(host)
+        if expected and project!=expected:
+            return None
+        return account
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return None
 
 def enabled(platform):
     if os.getenv('PRUVS_NATIVE_PUSH_ENABLED','false').lower()!='true':
         return False
     if platform=='android':
-        return bool(os.getenv('PRUVS_FCM_SERVICE_ACCOUNT_JSON'))
+        return android_account() is not None
     if platform=='ios':
         return all(os.getenv(k) for k in ('PRUVS_APNS_KEY','PRUVS_APNS_KEY_ID','PRUVS_APNS_TEAM_ID'))
     return False
@@ -29,7 +51,8 @@ def send(subscription,payload):
     if not enabled(platform): return 503
     data={'url':payload['url'],'event_id':payload['tag']}
     if platform=='android':
-        account=json.loads(os.environ['PRUVS_FCM_SERVICE_ACCOUNT_JSON'])
+        account=android_account()
+        if account is None:return 503
         project=account['project_id']
         if not re.fullmatch(r'[a-z0-9-]{3,63}',project): return 400
         now=int(time.time())
