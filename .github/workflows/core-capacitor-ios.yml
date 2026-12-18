@@ -27,16 +27,11 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: backend/frontend/package-lock.json
-      - name: Start iPhone simulator during compilation
-        run: |
-          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for rt in sorted(d,reverse=True) for x in d[rt] if x["name"].startswith("iPhone")))' )"
-          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl boot "$DEVICE" || xcrun simctl bootstatus "$DEVICE" -b
       - name: Verify Xcode and frontend integration tests
         run: |
           xcodebuild -version
           (cd backend/business_frontend && npm ci)
-          (cd backend/frontend && npm ci && npm test)
+          (cd backend/frontend && npm ci && npm test -- --testTimeout=30000)
       - name: Prepare locally bundled iOS Core
         working-directory: mobile/capacitor
         run: |
@@ -51,6 +46,11 @@ jobs:
           .build-venv/bin/python configure-ios.py
           npx cap sync ios
           xcrun swiftc -parse ios/App/App/AppDelegate.swift
+      - name: Start iPhone simulator during compilation
+        run: |
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for rt in sorted(d,reverse=True) for x in d[rt] if x["name"].startswith("iPhone")))' )"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || xcrun simctl bootstatus "$DEVICE" -b
       - name: Build unsigned simulator app
         working-directory: mobile/capacitor
         run: |
