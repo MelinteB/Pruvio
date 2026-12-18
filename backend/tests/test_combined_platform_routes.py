@@ -888,3 +888,28 @@ def test_receipt_review_is_bound_to_owner_and_original():
         assert db.query(ReactChallenge).count()==0
         with pytest.raises(HTTPException):
             save_review(db,1,b'photo',doc,payload)
+
+
+def test_upload_review_protocol_and_usage(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+    from fastapi import HTTPException, UploadFile
+    from app.react_app import api, usage, commerce, plan_catalog
+    import pytest
+    finishes=[]
+    monkeypatch.setattr(commerce,'account_plan',lambda *args:'free')
+    monkeypatch.setattr(plan_catalog,'plan_catalog',lambda db:{})
+    monkeypatch.setattr(usage,'reserve',lambda *args,**kw:'reservation')
+    monkeypatch.setattr(usage,'finish',lambda token,success:finishes.append((token,success)))
+    draft=dict(token='draft',items=[],total=318.46,currency='RON')
+    def mismatch(*args,**kw):
+        raise HTTPException(422,dict(code='receipt_review',review=draft))
+    monkeypatch.setattr(api.receipts,'create_standalone_receipt_case',mismatch)
+    def submit(headers):
+        return api.upload(SimpleNamespace(headers=headers),UploadFile(BytesIO(b'image'),filename='image.jpg'),
+                          [SimpleNamespace(id=1)],None,review=None)
+    assert submit({'X-Pruvs-Receipt-Review':'1'})==dict(status='review_required',review=draft)
+    with pytest.raises(HTTPException) as legacy:
+        submit({})
+    assert legacy.value.status_code==422
+    assert finishes==[('reservation',False)]*2

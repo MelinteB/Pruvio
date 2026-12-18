@@ -146,10 +146,10 @@ def create_standalone_receipt_case(
                 draft = offer_review(db, user_id, file_bytes, ocr_result)
                 if draft:
                     raise HTTPException(422,dict(code='receipt_review', review=draft,
-                        message='Review the detected items against the printed total. No receipt was saved.'))
+                        message='Check repeated items, quantities and bottle deposits against the printed total. Reload Pruvs to open the item editor, then scan again. No receipt was saved.'))
             raise HTTPException(422,{
                 'code':'receipt_invalid',
-                'message':'We could not verify the receipt total against its items. Take a clearer photo of the full receipt and try again. No receipt was saved.'})
+                'message':'We could not verify the receipt total against its items. Include the TOTAL line and right-hand prices, flatten the receipt and avoid reflections. No receipt was saved.'})
         # Strong semantic duplicate protection after OCR (same merchant, total,
         # dated fiscal/document number). Never block on amount alone.
         if deduplicate:

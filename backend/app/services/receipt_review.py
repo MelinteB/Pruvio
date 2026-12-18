@@ -2,7 +2,7 @@
 import hashlib
 import json
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from app.models.react_session import ReactChallenge
@@ -17,7 +17,7 @@ def offer_review(db, uid, data, result):
     total = result.get('receipt_total')
     if not total or cents(total) <= 0:
         return None
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     key = secrets.token_hex(24)
     meta = {k: result.get(k) for k in ('merchant_name','receipt_total','currency','receipt_identity')}
     meta['currency'] = meta['currency'] or 'RON'
@@ -45,7 +45,7 @@ def save_review(db, uid, data, document, payload):
     proof = db.query(ReactChallenge).filter_by(
         id=review['token'], user_id=uid, purpose=PURPOSE,
         binding_hash=hashlib.sha256(data).hexdigest()).with_for_update().first()
-    if not proof or proof.expires_at <= datetime.utcnow():
+    if not proof or proof.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(409, 'Review expired or photo changed. Scan again.')
     meta = json.loads(proof.challenge)
     total = meta['receipt_total']
