@@ -28,14 +28,30 @@ from .security import merchant_actor, customer_actor, decode
 router = APIRouter(tags=['Pruvs v0.6 Receipt Review'])
 MAX_IMAGE = 180_000
 
+def receipt_radius():
+    return max(50,min(5000,int(os.getenv('PRUVS_RECEIPT_LOCATION_RADIUS_METERS','500'))))
+
+def receipt_policy(store):
+    if os.getenv('PRUVS_RECEIPT_LOCATION_CHECK_ENABLED','false').lower()!='true':
+        return {'required':False}
+    return {'required':True,'radius_m':receipt_radius(),
+            'store':{'latitude':store.latitude,'longitude':store.longitude}}
+
 def require_receipt_location(proof,store):
     if os.getenv('PRUVS_RECEIPT_LOCATION_CHECK_ENABLED','false').lower()!='true':return
     location=proof.get('location')
     if not isinstance(location,dict):raise HTTPException(422,'Receipt location is required for this loyalty program')
-    lat,lon=location.get('latitude'),location.get('longitude')
-    if type(lat) not in (int,float) or type(lon) not in (int,float):
+    check_distance(location,store)
+    if 'gps' in location:
+        check_distance(location['gps'],store)
+
+def check_distance(location,store):
+    if not isinstance(location,dict):
         raise HTTPException(422,'Receipt location is invalid')
-    radius=max(50,min(5000,int(os.getenv('PRUVS_RECEIPT_LOCATION_RADIUS_METERS','500'))))
+    lat,lon=location.get('latitude'),location.get('longitude')
+    if type(lat) not in (int,float) or type(lon) not in (int,float) or not -90<=lat<=90 or not -180<=lon<=180:
+        raise HTTPException(422,'Receipt location is invalid')
+    radius=receipt_radius()
     lat1,lat2=radians(float(lat)),radians(float(store.latitude))
     h=sin((lat2-lat1)/2)**2+cos(lat1)*cos(lat2)*sin(radians(float(store.longitude)-float(lon))/2)**2
     distance=2*6371008.8*asin(min(1,sqrt(h)))

@@ -17,7 +17,7 @@ from .models import Merchant,Program,Membership,ReceiptClaim,Reward,Store,Staff,
 from .models_v06 import ReceiptEvidence
 from .models_v12 import CustomerClaimCode
 from .pilot_v05 import pilot_enabled,aware,program_is_discoverable
-from .pilot_v06 import EvidenceIn,safe_image,require_receipt_location
+from .pilot_v06 import EvidenceIn,safe_image,require_receipt_location,receipt_policy
 from .security import merchant_actor,customer_actor,decode
 router=APIRouter(tags=['Pruvs v1.2 customer claim codes'])
 
@@ -70,7 +70,8 @@ def eligible(program_id:str,consumer_id:str=Depends(customer_actor),db:Session=D
     except HTTPException:
         return {'eligible':False,'reason':'location_unavailable','program_id':p.id,'store_id':p.store_id}
     return {'eligible':True,'reason':'eligible','program_id':p.id,'store_id':p.store_id,
-            'currency':p.currency,'min_purchase_minor':p.min_purchase_minor}
+            'currency':p.currency,'min_purchase_minor':p.min_purchase_minor,
+            'location':receipt_policy(db.get(Store,p.store_id))}
 
 @router.post('/v1/customer/pilot/claims/v12/customer-code',status_code=201)
 def create_customer_code(payload:CustomerClaimIn,consumer_id:str=Depends(customer_actor),db:Session=Depends(get_db)):

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import time
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -81,10 +82,24 @@ def receipt_location(payload):
     supplied=payload.latitude is not None or payload.longitude is not None
     if supplied and (payload.latitude is None or payload.longitude is None):
         raise HTTPException(422,'Both latitude and longitude are required')
-    if supplied and os.getenv('PRUVS_LOCATION_TEST_MODE','false').lower()!='true':
-        raise HTTPException(403,'Manual receipt coordinates are available only in the staging test environment')
-    return ({'latitude':payload.latitude,'longitude':payload.longitude,'source':'manual_test'}
-            if supplied else None)
+    if not supplied:
+        return None
+    gps=getattr(payload,'gps',None)
+    source=getattr(payload,'location_source',None)
+    result={'latitude':payload.latitude,'longitude':payload.longitude}
+    if gps is not None and source in ('current','scan','manual'):
+        original=gps.model_dump()
+        result['source']=source if original==result else 'manual'
+        # Keep the device-reported reading distinct. It is not hardware attestation.
+        if not manual_location_allowed():
+            result['gps']=original
+        return result
+    if not manual_location_allowed():
+        raise HTTPException(422,'A device location reading is required for this campaign.')
+    return {**result,'source':'manual_test'}
+
+def manual_location_allowed():
+    return os.getenv('PRUVS_LOCATION_TEST_MODE','false').lower()=='true'
 
 def signed_proof(secret,uid,case_id,store_id,amount,currency,sha,merchant_label,receipt_date,location=None):
     now=int(time.time())
@@ -160,7 +175,13 @@ def my_claims(identity=Depends(current)):
 
 # Optional Core v7.1.49 customer-generated receipt code pilot.
 # Runs exclusively server-side and uses the existing signed evidence transport.
+class DevicePoint(BaseModel):
+    latitude:float=Field(ge=-90,le=90,strict=True)
+    longitude:float=Field(ge=-180,le=180,strict=True)
+
 class CustomerCodeRequest(BaseModel):
+    gps:DevicePoint|None=None
+    location_source:Literal['scan','current','manual']|None=None
     program_id:str=Field(min_length=36,max_length=36)
     share_consent:bool
     photo_base64:str|None=Field(default=None,max_length=MAX_UPLOAD_B64)
@@ -206,7 +227,10 @@ def customer_code_v12_eligibility(case_id:int,program_id:str=Query(...,min_lengt
     if amount_minor<minimum:
         return {'eligible':False,'reason':'minimum_not_met','message':f'This receipt is below the program minimum of {minimum/100:.2f} {currency}.',
                 'amount_minor':amount_minor,'min_purchase_minor':minimum,'currency':currency}
-    return {'eligible':True,'reason':'eligible','message':'This receipt meets the selected program conditions.',
+    policy=dict(eligible.get('location') or {'required':False})
+    policy['allow_manual']=manual_location_allowed()
+    return {'eligible':True,'reason':'eligible','location':policy,
+            'message':'Check your receipt location before submitting.' if policy['required'] else 'This receipt meets the selected program conditions.',
             'program_id':program_id,'store_id':eligible.get('store_id'),'amount_minor':amount_minor,
             'min_purchase_minor':minimum,'currency':currency}
 
@@ -246,6 +270,9 @@ def _submit_customer_receipt(case_id,payload,identity,db,*,with_code):
         raise HTTPException(422,'Receipt does not meet this program’s eligibility requirements')
     store_id=eligible.get('store_id')
     if not isinstance(store_id,str) or not store_id:raise HTTPException(502,'Merchant program validation unavailable')
+    location=receipt_location(payload)
+    if (eligible.get('location') or {}).get('required') and location is None:
+        raise HTTPException(422,'Location required. Update Pruvs and enable location for this receipt.')
     if payload.photo_base64:
         try:raw=base64.b64decode(payload.photo_base64,validate=True)
         except (binascii.Error,ValueError):raise HTTPException(422,'Invalid uploaded receipt photo') from None
@@ -260,7 +287,7 @@ def _submit_customer_receipt(case_id,payload,identity,db,*,with_code):
     date=str(detail.get('receipt_date') or detail.get('scan_date') or detail.get('date') or '')[:32]
     digest=hashlib.sha256(image).hexdigest()
     _,secret=config()
-    proof=signed_proof(secret,uid,case_id,store_id,amount,currency,digest,label,date,receipt_location(payload))
+    proof=signed_proof(secret,uid,case_id,store_id,amount,currency,digest,label,date,location)
     body={'program_id':program_id,'receipt_proof':proof,
           'evidence':{'consent':True,'merchant_label':label,'receipt_date':date,
                       'image_base64':base64.b64encode(image).decode('ascii')}}
