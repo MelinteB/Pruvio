@@ -1,0 +1,11 @@
+// Only the CI retry after a Central HTTP 429 loads this script. Preserve
+// Google Android, local repositories, coordinates and all dependency checks.
+gradle.beforeProject { project ->
+    [project.buildscript.repositories, project.repositories].each { repos ->
+        repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+            if (repo.url?.host == 'repo.maven.apache.org' && repo.url.path in ['/maven2', '/maven2/']) {
+                repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}

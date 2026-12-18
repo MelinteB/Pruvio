@@ -11,6 +11,7 @@ export const LOGIN_METHODS = Object.freeze([
   { id: 'facebook', label: 'Facebook' },
   { id: 'instagram', label: 'Instagram' },
   { id: 'tiktok', label: 'TikTok' },
+  { id: 'telegram', label: 'Telegram' },
 ]);
 
 function BrandMark({ provider }) {
@@ -25,6 +26,7 @@ function BrandMark({ provider }) {
   if (provider === 'facebook') return <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect width="48" height="48" rx="10" fill="#0866FF"/><path fill="#FFF" d="M28.4 47.9V29.5h6.2l.9-7.2h-7.1v-4.6c0-2.1.6-3.5 3.6-3.5h3.8V7.8c-.7-.1-3-.3-5.7-.3-5.7 0-9.6 3.5-9.6 9.9v4.9H14v7.2h6.5v18.4z"/></svg>;
   if (provider === 'instagram') return <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><defs><linearGradient id="pruvs-instagram-grad" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stopColor="#FEDA75"/><stop offset="35%" stopColor="#FA7E1E"/><stop offset="65%" stopColor="#D62976"/><stop offset="100%" stopColor="#4F5BD5"/></linearGradient></defs><rect width="48" height="48" rx="12" fill="url(#pruvs-instagram-grad)"/><rect x="10.5" y="10.5" width="27" height="27" rx="8" fill="none" stroke="#fff" strokeWidth="3.3"/><circle cx="24" cy="24" r="6.5" fill="none" stroke="#fff" strokeWidth="3.3"/><circle cx="32.5" cy="15.5" r="2.2" fill="#fff"/></svg>;
   if (provider === 'tiktok') return <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect width="48" height="48" rx="10" fill="#111"/><path d="M29 8v20.7a8.2 8.2 0 1 1-7.8-8.2v5a3.4 3.4 0 1 0 2.8 3.4V8zm0 0c.7 4.9 3.4 7.6 8.4 8v5.6c-4.1-.1-6.6-1.7-8.4-3.5" stroke="#25F4EE" strokeWidth="3.1" fill="none" transform="translate(-1.6,1)"/><path d="M29 8v20.7a8.2 8.2 0 1 1-7.8-8.2v5a3.4 3.4 0 1 0 2.8 3.4V8zm0 0c.7 4.9 3.4 7.6 8.4 8v5.6c-4.1-.1-6.6-1.7-8.4-3.5" stroke="#FE2C55" strokeWidth="3.1" fill="none" transform="translate(1.2,-.7)"/><path d="M29 8v20.7a8.2 8.2 0 1 1-7.8-8.2v5a3.4 3.4 0 1 0 2.8 3.4V8zm0 0c.7 4.9 3.4 7.6 8.4 8v5.6c-4.1-.1-6.6-1.7-8.4-3.5" stroke="white" strokeWidth="3.1" fill="none"/></svg>;
+  if (provider === 'telegram') return <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#229ED9"/><path d="M10 23 37 12l-5 25-9-7-5 4 1-8 13-11-16 10z" fill="#fff"/></svg>;
   return null;
 }
 

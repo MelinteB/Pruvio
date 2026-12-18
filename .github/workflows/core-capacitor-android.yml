@@ -1,0 +1,152 @@
+name: Package production Core with Capacitor (Android preview)
+on:
+  pull_request:
+    paths:
+      - 'mobile/capacitor/**'
+      - '.github/workflows/core-capacitor-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: staging
+            firebase_secret: PRUVS_ANDROID_FIREBASE_STAGING
+          - environment: production
+            firebase_secret: PRUVS_ANDROID_FIREBASE_PRODUCTION
+    env:
+      PRUVS_MOBILE_ENV: ${{ matrix.environment }}
+      PRUVS_ANDROID_FIREBASE_CONFIG: ${{ secrets[matrix.firebase_secret] }}
+      PRUVS_FIREBASE_REQUIRED: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+      VITE_GOOGLE_MAPS_EMBED_KEY: ${{ secrets.VITE_GOOGLE_MAPS_EMBED_KEY }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Business dependencies needed by cross-frontend integration tests
+        working-directory: backend/business_frontend
+        run: npm ci
+      - name: Test shared Core before applying the Android overlay
+        working-directory: backend/frontend
+        run: npm ci && npm test
+      - name: Generate the Android project with the bundled Core frontend
+        working-directory: mobile/capacitor
+        run: |
+          python3 validate-firebase-config.py
+          npm install
+          node --test native/*.test.mjs
+          if [ -n "$PRUVS_ANDROID_FIREBASE_CONFIG" ]; then export VITE_PRUVS_NATIVE_PUSH_CLIENT=true; fi
+          npm run prepareCore
+          npx cap add android
+          if [ -n "$PRUVS_ANDROID_FIREBASE_CONFIG" ]; then printf '%s' "$PRUVS_ANDROID_FIREBASE_CONFIG" > android/app/google-services.json; fi
+          python3 -m pip install Pillow==11.3.0
+          python3 configure-android.py
+          npx cap sync android
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Package separate QA APK and unsigned Play bundle
+        working-directory: mobile/capacitor/android
+        run: |
+          set -o pipefail
+          options=()
+          tasks=(:app:assembleDebug)
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then tasks+=(:app:bundleRelease); fi
+          for attempt in 1 2 3; do
+            if ./gradlew "${options[@]}" --no-daemon --max-workers=2 "${tasks[@]}" 2>&1 | tee /tmp/pruvs-gradle.log; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset' /tmp/pruvs-gradle.log; then
+              exit 1
+            fi
+            if grep -Eq 'repo.maven.apache.org.*(429|Too Many Requests)' /tmp/pruvs-gradle.log; then
+              echo "Retrying Maven Central downloads via Google's Central mirror"
+              options=(--init-script "$PWD/../central-retry.gradle")
+            fi
+            sleep "$((attempt * 30))"
+          done
+          mkdir -p ../artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/pruvs-core-qa.apk
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then
+            cp app/build/outputs/bundle/release/app-release.aab ../artifacts/pruvs-core-unsigned.aab
+          fi
+      - name: Verify native package and bundled React assets
+        working-directory: mobile/capacitor/artifacts
+        run: |
+          set -eu
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose pruvs-core-qa.apk
+          "$build_tools/aapt" dump badging pruvs-core-qa.apk > qa-package.txt
+          grep -F "package: name='io.pruvs.core.qa' versionCode='21' versionName='1.0.20'" qa-package.txt
+          unzip -Z1 pruvs-core-qa.apk | grep -Fx 'assets/public/index.html'
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then
+            unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/index.html'
+            unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/build-manifest.json'
+            if unzip -Z1 pruvs-core-unsigned.aab | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then exit 1; fi
+          else
+            test ! -f pruvs-core-unsigned.aab
+          fi
+          # Ensure the Firebase resource was packaged (no configuration or keys in logs).
+          if [ -n "$PRUVS_ANDROID_FIREBASE_CONFIG" ]; then
+            "$build_tools/aapt" dump resources pruvs-core-qa.apk | grep -F 'string/google_app_id' >/dev/null
+          fi
+          sha256sum pruvs-core-* > SHA256SUMS
+          cp ../../google-play/Sign-PruvsCore.ps1 .
+          cp ../README.md ANDROID-PREVIEW-README.md
+          cp ../package-lock.json capacitor-package-lock.json
+          unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
+          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.20"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
+          git rev-parse HEAD > SOURCE-COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pruvs-core-android-1.0.20-${{ matrix.environment }}
+          if-no-files-found: error
+          path: mobile/capacitor/artifacts/
+  device:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare device smoke script
+        run: cp mobile/capacitor/native/android-smoke.sh delivery-smoke.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: pruvs-core-android-1.0.20-${{ matrix.environment }}
+          path: delivery
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            bash delivery-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruvs-core-android-1.0.20-emulator-${{ matrix.environment }}
+          path: |
+            pruvs-ui.xml
+            pruvs-android-preview.png
+            pruvs-device-diagnostic.txt

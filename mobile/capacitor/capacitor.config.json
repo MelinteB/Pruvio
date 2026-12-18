@@ -1,0 +1,38 @@
+{
+  "appId": "io.pruvs.core",
+  "appName": "Pruvs",
+  "webDir": "www",
+  "server": {
+    "hostname": "pruvs.io",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "resolveServiceWorkerRequests": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "CapacitorCookies": {
+      "enabled": false
+    },
+    "SystemBars": {
+      "insetsHandling": "disable"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "banner",
+        "list"
+      ]
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_pruvs_notification",
+      "iconColor": "#3979E8"
+    }
+  }
+}

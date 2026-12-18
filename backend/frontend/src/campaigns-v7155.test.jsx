@@ -53,6 +53,8 @@ describe('Core v7.1.55 customer campaign discovery',()=>{
     const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(false);
     request.mockResolvedValue([campaign,secondCampaign]);
     await act(async()=>mount());
+    // This test checks rotation with loaded media. A separate test covers a stalled download.
+    fireEvent.load(screen.getByAltText('Lunch campaign creative'));
     hidden.mockReturnValue(true);
     fireEvent(document,new Event('visibilitychange'));
     await act(()=>vi.advanceTimersByTime(8000));
@@ -90,4 +92,15 @@ describe('Core v7.1.55 customer campaign discovery',()=>{
     mount();
     expect(await screen.queryByText('Lunch Rewards')).toBeNull();
   });
+});
+
+it('replaces stalled campaign media with a fallback rather than leaving a blank canvas',async()=>{
+  vi.useFakeTimers();
+  request.mockResolvedValue([campaign]);
+  await act(async()=>mount());
+  expect(screen.getByAltText('Lunch campaign creative')).toBeTruthy();
+  await act(()=>vi.advanceTimersByTime(12000));
+  expect(screen.queryByAltText('Lunch campaign creative')).toBeNull();
+  expect(document.querySelector('.home-feature').dataset.mediaState).toBe('fallback');
+  expect(screen.getByRole('link',{name:'See loyalty program'})).toBeTruthy();
 });
