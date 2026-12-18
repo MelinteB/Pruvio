@@ -10,8 +10,8 @@ shutil.copyfile(root/'native/MainActivity.java',java)
 shutil.copyfile(root/'native/PruvsAuthTabPlugin.java',java.parent/'PruvsAuthTabPlugin.java')
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 19',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.18"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 20',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.19"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 s,n=re.subn(r'dependencies\s*\{', 'dependencies {\\n    implementation "androidx.browser:browser:1.9.0"',s,count=1); assert n==1

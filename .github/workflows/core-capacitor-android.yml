@@ -12,10 +12,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [staging, production]
+        include:
+          - environment: staging
+            firebase_secret: PRUVS_ANDROID_FIREBASE_STAGING
+          - environment: production
+            firebase_secret: PRUVS_ANDROID_FIREBASE_PRODUCTION
     env:
       PRUVS_MOBILE_ENV: ${{ matrix.environment }}
-      PRUVS_ANDROID_FIREBASE_CONFIG: ${{ secrets.PRUVS_ANDROID_FIREBASE_CONFIG }}
+      PRUVS_ANDROID_FIREBASE_CONFIG: ${{ secrets[matrix.firebase_secret] }}
+      PRUVS_FIREBASE_REQUIRED: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
       VITE_GOOGLE_MAPS_EMBED_KEY: ${{ secrets.VITE_GOOGLE_MAPS_EMBED_KEY }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -39,6 +44,7 @@ jobs:
       - name: Generate the Android project with the bundled Core frontend
         working-directory: mobile/capacitor
         run: |
+          python3 validate-firebase-config.py
           npm install
           node --test native/*.test.mjs
           if [ -n "$PRUVS_ANDROID_FIREBASE_CONFIG" ]; then export VITE_PRUVS_NATIVE_PUSH_CLIENT=true; fi
@@ -54,8 +60,10 @@ jobs:
         run: |
           set -o pipefail
           options=()
+          tasks=(:app:assembleDebug)
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then tasks+=(:app:bundleRelease); fi
           for attempt in 1 2 3; do
-            if ./gradlew "${options[@]}" --no-daemon --max-workers=2 :app:assembleDebug :app:bundleRelease 2>&1 | tee /tmp/pruvs-gradle.log; then
+            if ./gradlew "${options[@]}" --no-daemon --max-workers=2 "${tasks[@]}" 2>&1 | tee /tmp/pruvs-gradle.log; then
               break
             fi
             if [ "$attempt" = 3 ] || ! grep -Eq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset' /tmp/pruvs-gradle.log; then
@@ -69,7 +77,9 @@ jobs:
           done
           mkdir -p ../artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/pruvs-core-qa.apk
-          cp app/build/outputs/bundle/release/app-release.aab ../artifacts/pruvs-core-unsigned.aab
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then
+            cp app/build/outputs/bundle/release/app-release.aab ../artifacts/pruvs-core-unsigned.aab
+          fi
       - name: Verify native package and bundled React assets
         working-directory: mobile/capacitor/artifacts
         run: |
@@ -77,22 +87,29 @@ jobs:
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$build_tools/apksigner" verify --verbose pruvs-core-qa.apk
           "$build_tools/aapt" dump badging pruvs-core-qa.apk > qa-package.txt
-          grep -F "package: name='io.pruvs.core.qa' versionCode='19' versionName='1.0.18'" qa-package.txt
+          grep -F "package: name='io.pruvs.core.qa' versionCode='20' versionName='1.0.19'" qa-package.txt
           unzip -Z1 pruvs-core-qa.apk | grep -Fx 'assets/public/index.html'
-          unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/index.html'
-          unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/build-manifest.json'
-          if unzip -Z1 pruvs-core-unsigned.aab | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then exit 1; fi
+          if [ "$PRUVS_MOBILE_ENV" = production ]; then
+            unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/index.html'
+            unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/build-manifest.json'
+            if unzip -Z1 pruvs-core-unsigned.aab | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then exit 1; fi
+          else
+            test ! -f pruvs-core-unsigned.aab
+          fi
+          # Ensure the Firebase resource was packaged (no configuration or keys in logs).
+          if [ -n "$PRUVS_ANDROID_FIREBASE_CONFIG" ]; then
+            "$build_tools/aapt" dump resources pruvs-core-qa.apk | grep -F 'string/google_app_id' >/dev/null
+          fi
           sha256sum pruvs-core-* > SHA256SUMS
           cp ../../google-play/Sign-PruvsCore.ps1 .
           cp ../README.md ANDROID-PREVIEW-README.md
           cp ../package-lock.json capacitor-package-lock.json
           unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
-          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.18"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
-          if [ "$PRUVS_MOBILE_ENV" = staging ]; then rm pruvs-core-unsigned.aab; sha256sum pruvs-core-qa.apk > SHA256SUMS; fi
+          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.19"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
           git rev-parse HEAD > SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-android-1.0.18-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.19-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
@@ -109,7 +126,7 @@ jobs:
         run: cp mobile/capacitor/native/android-smoke.sh delivery-smoke.sh
       - uses: actions/download-artifact@v4
         with:
-          name: pruvs-core-android-1.0.18-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.19-${{ matrix.environment }}
           path: delivery
       - name: Enable emulator acceleration
         run: |
@@ -128,7 +145,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruvs-core-android-1.0.18-emulator-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.19-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png
