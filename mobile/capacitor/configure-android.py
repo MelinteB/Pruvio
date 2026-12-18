@@ -11,8 +11,8 @@ shutil.copyfile(root/'native/PruvsAuthTabPlugin.java',java.parent/'PruvsAuthTabP
 shutil.copyfile(root/'native/PruvsBiometricPlugin.java',java.parent/'PruvsBiometricPlugin.java')
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 22',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.21"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 23',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.22"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 s,n=re.subn(r'dependencies\s*\{', 'dependencies {\\n    implementation "androidx.browser:browser:1.9.0"\\n    implementation "androidx.biometric:biometric:1.1.0"',s,count=1); assert n==1

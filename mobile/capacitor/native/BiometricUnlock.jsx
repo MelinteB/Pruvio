@@ -2,11 +2,13 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Capacitor,registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
 import {BiometricAuth,AndroidBiometryStrength} from '../../../mobile/capacitor/node_modules/@aparajita/capacitor-biometric-auth';
 import {useApp,Panel} from './common';
-import {request} from './api';
+import {request,send} from './api';
+import {deviceFor,loginDevice,enrollDevice,disableDevice} from './device-login.mjs';
 import {verifyBiometric} from './biometric-unlock.mjs';
 const App=registerPlugin('App'),AndroidBiometrics=registerPlugin('PruvsBiometrics'),key=id=>'pruvs-biometric-lock:'+id;
 const preference=id=>!!id&&localStorage.getItem(key(id))==='1';
-export function clearBiometricPreference(id){if(id)localStorage.removeItem(key(id));}
+export const fingerprintLogin=language=>loginDevice(AndroidBiometrics,send,request,language==='ro'?'Autentificare în Pruvs':'Sign in to Pruvs');
+const setupError=(e,ro)=>e?.status===404?(ro?'Serviciul biometric nu este disponibil pe server.':'Fingerprint sign-in is unavailable on this server.'):e?.status?e.message:availabilityMessage(e?.code,ro);
 const nativeBiometric=Capacitor.getPlatform()==='android'?{checkBiometry:()=>AndroidBiometrics.check(),authenticate:options=>AndroidBiometrics.authenticate(options)}:BiometricAuth;
 const verify=(id,reason)=>verifyBiometric({native:Capacitor.isNativePlatform(),biometric:nativeBiometric,request,userId:id,strength:AndroidBiometryStrength.strong,reason});
 const availabilityMessage=(code,ro)=>{
@@ -35,18 +37,20 @@ export function BiometricSettings(){
  async function change(){
   setBusy(true);setError('');
   try{
-   await verify(id,ro?'Confirmă identitatea':'Confirm your identity');
-   if(enabled)clearBiometricPreference(id);else localStorage.setItem(key(id),'1');
+   if(enabled){
+    await verify(id,ro?'Confirmă identitatea':'Confirm your identity');
+    await disableDevice(id,AndroidBiometrics,send);
+   }else await enrollDevice(id,AndroidBiometrics,send,ro?'Activează autentificarea':'Enable fingerprint sign-in');
    setEnabled(!enabled);window.dispatchEvent(new Event(eventName));
-  }catch(e){setError(availabilityMessage(e?.code,ro));}finally{setBusy(false);}
+  }catch(e){setError(setupError(e,ro));}finally{setBusy(false);}
  }
- return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Deblochează sesiunea activă cu amprenta sau Face ID, fără cheie de acces.':'Unlock your existing session with your device fingerprint or Face ID. No passkey or browser is needed.'}</p>{availability?.strongBiometryIsAvailable===false&&<p role="status">{availabilityMessage(availability.code,ro)}</p>}{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
+ return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Folosește amprenta și după deconectare. Dezactivează pentru a elimina cheia dispozitivului.':'Use your fingerprint to unlock Pruvs and sign in again after signing out. Disable here to remove this device key.'}</p>{availability?.strongBiometryIsAvailable===false&&<p role="status">{availabilityMessage(availability.code,ro)}</p>}{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
 }
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';
- const [locked,setLocked]=useState(()=>Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[foreground,setForeground]=useState(false);
- const [setup,setSetup]=useState(()=>!!id&&Capacitor.isNativePlatform()&&!preference(id)&&sessionStorage.getItem('pruvs-enroll-user')===String(id));
- const setupStarted=useRef(false);
+ const [fresh]=useState(()=>!!id&&sessionStorage.getItem('pruvs-enroll-user')===String(id));
+ const [locked,setLocked]=useState(()=>!fresh&&Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[foreground,setForeground]=useState(false);
+ const [setup,setSetup]=useState(()=>fresh&&Capacitor.getPlatform()==='android'&&!deviceFor(id));
  useEffect(()=>{
   if(id)sessionStorage.removeItem('pruvs-enroll-user');
  },[id]);
@@ -76,18 +80,14 @@ export function BiometricGate({children}){
   if(prompting.current)return;
   prompting.current=true;setBusy(true);setError('');
   try{
-   await verify(id,ro?'Activează deblocarea biometrică':'Enable biometric unlock');
-   localStorage.setItem(key(id),'1');
+   await enrollDevice(id,AndroidBiometrics,send,ro?'Activează autentificarea':'Enable fingerprint sign-in');
    setSetup(false);
-  }catch(e){setError(availabilityMessage(e?.code,ro));}
+  }catch(e){setError(setupError(e,ro));}
   finally{prompting.current=false;setBusy(false);}
  }
- useEffect(()=>{
-  if(setup&&foreground&&!setupStarted.current){setupStarted.current=true;void enroll();}
- },[setup,foreground]);
  if(setup)return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}>
   <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}>
-   <p>{ro?'Confirmă cu amprenta pentru a debloca Pruvs pe acest telefon.':'Confirm your fingerprint to unlock Pruvs on this phone.'}</p>
+   <p>{ro?'Folosești amprenta data viitoare, chiar și după deconectare?':'Use your fingerprint next time, even after signing out?'}</p>
    {error&&<p role="alert">{error}</p>}
    <button className="primary full" type="button" disabled={busy} onClick={enroll}>{ro?'Activează':'Enable fingerprint'}</button>
    <button type="button" disabled={busy} onClick={()=>setSetup(false)}>{ro?'Mai târziu':'Not now'}</button>
