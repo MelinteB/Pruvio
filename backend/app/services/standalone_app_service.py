@@ -63,6 +63,7 @@ def create_standalone_receipt_case(
     user_id: int | None = None,
     deduplicate: bool = False,
     storage_plan: str | None = None,
+    review: str | None = None,
 ) -> dict[str, Any]:
     """Create a case, save the upload and immediately process it with Azure OCR."""
     if user_id is not None:
@@ -127,16 +128,25 @@ def create_standalone_receipt_case(
                     return {'case': existing_case, 'duplicate': True, 'restored_original': True}
                 return {'case': existing_case, 'duplicate': True}
 
-        ocr_result = process_document_with_azure_receipt_direct(
-            db=db,
-            document_id=document.id,
-        )
+        if review is not None and user_id is not None:
+            from app.services.receipt_review import save_review
+            ocr_result = save_review(db, user_id, file_bytes, document, review)
+        else:
+            ocr_result = process_document_with_azure_receipt_direct(
+                db=db, document_id=document.id,
+            )
 
         from app.services.receipt_cleanup import delete_case
         if (not ocr_result.get('is_valid') or int(ocr_result.get('items_count') or 0)<1
                 or float(ocr_result.get('receipt_total') or 0)<=0):
             delete_case(db,case.id,strict=False)
             from fastapi import HTTPException
+            if user_id is not None and review is None:
+                from app.services.receipt_review import offer_review
+                draft = offer_review(db, user_id, file_bytes, ocr_result)
+                if draft:
+                    raise HTTPException(422,dict(code='receipt_review', review=draft,
+                        message='Review the detected items against the printed total. No receipt was saved.'))
             raise HTTPException(422,{
                 'code':'receipt_invalid',
                 'message':'We could not verify the receipt total against its items. Take a clearer photo of the full receipt and try again. No receipt was saved.'})

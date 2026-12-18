@@ -93,3 +93,28 @@ def receipt_ocr_stream(path: Path):
         # Receipt contents, paths and metadata should never appear in logs.
         log.warning('Receipt enhancement skipped (%s)', type(exc).__name__)
     return path.open('rb')
+
+
+def retry_stream(path: Path):
+    """Second pass for small print, preserving the original field of view."""
+    if (path.suffix.lower() in {'.jpg', '.jpeg', '.webp', '.png'}
+            and os.getenv('PRUVS_RECEIPT_PHOTO_ENHANCEMENT', 'true').lower() == 'true'):
+        try:
+            with Image.open(path) as source:
+                if (min(source.size) >= 240 and max(source.size) <= 10000
+                        and source.width * source.height <= 6_000_000
+                        and not getattr(source, 'is_animated', False)):
+                    gray = ImageOps.exif_transpose(source.convert('L'))
+                    scale = min(2.5, 3600 / max(gray.size), (6_000_000/(gray.width*gray.height))**.5)
+                    if scale > 1.1:
+                        gray = gray.resize(tuple(round(d*scale) for d in gray.size), Image.Resampling.LANCZOS)
+                    sharp = gray.filter(ImageFilter.UnsharpMask(radius=2, percent=165, threshold=2))
+                    stream = io.BytesIO()
+                    sharp.save(stream, 'JPEG', quality=96)
+                    if stream.tell() <= 10*1024*1024:
+                        stream.seek(0)
+                        return stream
+                    stream.close()
+        except Exception as exc:
+            log.warning('Receipt retry enhancement skipped (%s)', type(exc).__name__)
+    return path.open('rb')

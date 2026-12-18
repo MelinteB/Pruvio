@@ -1,3 +1,4 @@
+import ReceiptReview from './ReceiptReview';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -249,6 +250,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   </>;
 }
 export function Upload() {
+  const [review,setReview]=useState(null);
   const nav = useNavigate();
   const location=useLocation();
   const fromProject=new URLSearchParams(location.search).get('project_id');
@@ -290,6 +292,7 @@ export function Upload() {
       setError('Maximum file size is 10 MB.');
       return;
     }
+    setReview(null);
     setFile(f);
     setOriginal(f);
     setCrop({
@@ -321,13 +324,14 @@ export function Upload() {
       }
       img.close();
       const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('Could not prepare the image.')),'image/jpeg',.92));
+      setReview(null);
       setFile(new File([blob],(original?.name||'receipt').replace(/\.[^.]+$/,'')+(rotate?'-rotated':'-cropped')+'.jpg',{type:'image/jpeg'}));
       setCrop({x:0,y:0,w:100,h:100});
     } catch (e) {
       setError(e.message||'Could not edit this image. Try the original file.');
     }
   }
-  async function upload() {
+  async function upload(correction=null) {
     if (!file || busy) return;
     setBusy(true);
     setError('');
@@ -337,7 +341,7 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits});
+      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction});
         try{await saveLocalReceipt(user.id,r.case_id,file)}
         catch(storageError){
           savedLocally=false;
@@ -346,6 +350,7 @@ export function Upload() {
           if(membership?.plan==='free')throw storageError;
         }
       }finally{if(membership?.plan==='free')await deleteLocalReceipt(user.id,0).catch(()=>{});}
+      setReview(null);
       await refreshMembership?.();
       if(projectId&&CORE_PROJECTS_ENABLED){
         if(!/^\d+$/.test(projectId))throw new Error('Invalid project selection.');
@@ -354,6 +359,7 @@ export function Upload() {
         nav('/projects/'+projectId);
       } else nav('/receipt/' + r.case_id, {state:{...(r.duplicate?{duplicate:true,restored_original:r.restored_original}:{}),savedLocally,justScanned:!r.duplicate}});
     } catch (e) {
+      if(e.code==='receipt_review'&&e.detail?.review){setReview(e.detail.review);return;}
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
@@ -371,7 +377,7 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -382,7 +388,7 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy} onClick={upload}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {review&&<ReceiptReview draft={review} busy={busy} submit={upload} cancel={()=>{setReview(null);setError('')}}/>}{error&&<Message error={error}/>}{file&&!review&&<button className="primary full" disabled={!file||busy} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {

@@ -953,27 +953,63 @@ def process_document_with_azure_receipt_direct(
             ReceiptItem.document_id == document.id
         ).delete(synchronize_session=False)
 
-        structure = build_receipt_structure(
-            raw_items=result.items,
-            default_currency=result.currency or "RON",
-        )
+        from app.services.receipt_recovery import cents, consistent, printed_rows
 
-        # Azure may omit a visible discount/adjustment from structured Items.
-        # Recover only adjustments explicitly present in raw OCR text.
-        recover_missing_adjustments_from_raw_text(
-            raw_text=raw_ocr_text,
-            structure=structure,
-        )
+        def resolve(candidate, raw_text):
+            structure = build_receipt_structure(
+                raw_items=candidate.items,
+                default_currency=candidate.currency or "RON",
+            )
 
-        # Explicit basket-level adjustments are allocated proportionally so
-        # selectable split-bill items still reconcile to the receipt total.
-        apply_basket_adjustments_proportionally(
-            structure=structure, receipt_total=float(result.receipt_total or 0),
-        )
+            # Azure may omit a visible discount/adjustment from structured Items.
+            # Recover only adjustments explicitly present in raw OCR text.
+            recover_missing_adjustments_from_raw_text(
+                raw_text=raw_text,
+                structure=structure,
+            )
 
-        net_items = finalize_receipt_items(
-            structure=structure,
-        )
+            # Explicit basket-level adjustments are allocated proportionally so
+            # selectable split-bill items still reconcile to the receipt total.
+            apply_basket_adjustments_proportionally(
+                structure=structure, receipt_total=float(candidate.receipt_total or 0),
+            )
+
+            net_items = finalize_receipt_items(
+                structure=structure,
+            )
+
+            return structure, net_items
+
+        structure, net_items = resolve(result, raw_ocr_text)
+        recovery = 'structured'
+        target = result.receipt_total
+        if not consistent(net_items, target):
+            # The original detected total remains authoritative for both passes.
+            for attempt in range(2):
+                try:
+                    if attempt:
+                        second = provider.process_document(document=document, request=external_request, retry=True)
+                        if (cents(second.receipt_total) != cents(target)
+                                or second.currency != result.currency):
+                            break
+                        second_structure, second_items = resolve(second, provider.last_raw_content)
+                        if consistent(second_items, target):
+                            structure, net_items = second_structure, second_items
+                            result_dict = model_to_dict(second)
+                            raw_ocr_text = provider.last_raw_content
+                            recovery = 'retry'
+                            break
+                    rows = printed_rows(getattr(provider, 'last_pages', []), target, result.currency or 'RON')
+                    if rows:
+                        net_items = rows
+                        structure = build_receipt_structure([], result.currency or 'RON')
+                        raw_ocr_text = provider.last_raw_content
+                        recovery = 'printed_retry' if attempt else 'printed'
+                        break
+                except Exception as exc:
+                    logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
+        logger.info('Receipt verification method=%s rows=%d balanced=%s',
+                    recovery, len(net_items), consistent(net_items, target))
 
         saved_items = []
 
@@ -1024,7 +1060,7 @@ def process_document_with_azure_receipt_direct(
             2,
         )
 
-        is_valid = total_difference <= MONEY_TOLERANCE
+        is_valid = consistent(net_items, receipt_total)
 
         validation_status = _validation_status(
             items_total=items_total,
@@ -1053,6 +1089,7 @@ def process_document_with_azure_receipt_direct(
         )
 
         audit_payload = {
+            "recovery_method": recovery,
             "provider_result": result_dict,
             "raw_ocr_text": raw_ocr_text,
             "adjustments": {
