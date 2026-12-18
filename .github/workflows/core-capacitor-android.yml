@@ -35,6 +35,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Never deliver a QA APK signed with an automatically generated runner key.
+      - name: Require persistent QA signing configuration
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PRUVS_QA_SIGNING_READY: ${{ secrets.PRUVS_ANDROID_QA_KEYSTORE_BASE64 != '' && secrets.PRUVS_ANDROID_QA_KEYSTORE_PASSWORD != '' && vars.PRUVS_ANDROID_QA_CERT_SHA256 != '' }}
+        run: |
+          if [ "$PRUVS_QA_SIGNING_READY" != 'true' ]; then
+            echo '::error::Configure PRUVS_ANDROID_QA_KEYSTORE_BASE64 and PRUVS_ANDROID_QA_KEYSTORE_PASSWORD as repository Actions secrets and PRUVS_ANDROID_QA_CERT_SHA256 as an Actions variable.'
+            exit 1
+          fi
       - name: Install Business dependencies needed by cross-frontend integration tests
         working-directory: backend/business_frontend
         run: npm ci
@@ -80,6 +90,43 @@ jobs:
           if [ "$PRUVS_MOBILE_ENV" = production ]; then
             cp app/build/outputs/bundle/release/app-release.aab ../artifacts/pruvs-core-unsigned.aab
           fi
+      # Share the QA certificate across both origins; Play AAB signing remains separate.
+      # Credentials are available only to this signing step, not the Gradle/npm build.
+      - name: Sign QA APK with the persistent certificate
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: mobile/capacitor/artifacts
+        env:
+          PRUVS_ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.PRUVS_ANDROID_QA_KEYSTORE_BASE64 }}
+          PRUVS_ANDROID_QA_KEYSTORE_PASSWORD: ${{ secrets.PRUVS_ANDROID_QA_KEYSTORE_PASSWORD }}
+          PRUVS_ANDROID_QA_CERT_SHA256: ${{ vars.PRUVS_ANDROID_QA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          expected=$(printf '%s' "$PRUVS_ANDROID_QA_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::PRUVS_ANDROID_QA_CERT_SHA256 must be a SHA-256 certificate fingerprint.'
+            exit 1
+          fi
+          tmp=$(mktemp -d "$RUNNER_TEMP/pruvs-qa-sign.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s' "$PRUVS_ANDROID_QA_KEYSTORE_BASE64" | base64 --decode > "$tmp/qa.p12"
+          unset PRUVS_ANDROID_QA_KEYSTORE_BASE64
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" sign --ks "$tmp/qa.p12" --ks-type PKCS12 \
+            --ks-key-alias pruvs-qa --ks-pass env:PRUVS_ANDROID_QA_KEYSTORE_PASSWORD \
+            --key-pass env:PRUVS_ANDROID_QA_KEYSTORE_PASSWORD \
+            --out "$tmp/signed.apk" pruvs-core-qa.apk
+          unset PRUVS_ANDROID_QA_KEYSTORE_PASSWORD
+          "$build_tools/apksigner" verify --print-certs --verbose "$tmp/signed.apk" > "$tmp/certs.txt"
+          mapfile -t digests < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' "$tmp/certs.txt")
+          if [[ ${#digests[@]} -ne 1 ]] || [[ "${digests[0]:-}" != "$expected" ]]; then
+            echo '::error::QA APK signer does not match the pinned certificate. No APK will be published.'
+            exit 1
+          fi
+          mv -f -- "$tmp/signed.apk" pruvs-core-qa.apk
+          fingerprint=$(printf '%s' "$expected" | sed 's/../&:/g;s/:$//' | tr '[:lower:]' '[:upper:]')
+          printf '%s\n' "$fingerprint" > QA-CERTIFICATE-SHA256.txt
+          printf '### Android QA signing (%s)\n\nPackage: `io.pruvs.core.qa`\n\nSHA-256: `%s`\n' "$PRUVS_MOBILE_ENV" "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify native package and bundled React assets
         working-directory: mobile/capacitor/artifacts
         run: |
@@ -107,13 +154,16 @@ jobs:
           unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
           python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.22"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
           git rev-parse HEAD > SOURCE-COMMIT
+      # Fork PRs still build/test, but never receive signing secrets or a distributable artifact.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           name: pruvs-core-android-1.0.22-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
     needs: package
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
