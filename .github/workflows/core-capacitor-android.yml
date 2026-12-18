@@ -45,6 +45,33 @@ jobs:
             echo '::error::Configure PRUVS_ANDROID_QA_KEYSTORE_BASE64 and PRUVS_ANDROID_QA_KEYSTORE_PASSWORD as repository Actions secrets and PRUVS_ANDROID_QA_CERT_SHA256 as an Actions variable.'
             exit 1
           fi
+      - name: Verify the configured QA keystore certificate
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PRUVS_ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.PRUVS_ANDROID_QA_KEYSTORE_BASE64 }}
+          PRUVS_ANDROID_QA_KEYSTORE_PASSWORD: ${{ secrets.PRUVS_ANDROID_QA_KEYSTORE_PASSWORD }}
+          PRUVS_ANDROID_QA_CERT_SHA256: ${{ vars.PRUVS_ANDROID_QA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          expected=$(printf '%s' "$PRUVS_ANDROID_QA_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::PRUVS_ANDROID_QA_CERT_SHA256 must contain exactly 64 hexadecimal characters.'
+            exit 1
+          fi
+          tmp=$(mktemp -d "$RUNNER_TEMP/pruvs-qa-check.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s' "$PRUVS_ANDROID_QA_KEYSTORE_BASE64" | base64 --decode > "$tmp/qa.p12"
+          unset PRUVS_ANDROID_QA_KEYSTORE_BASE64
+          keytool -exportcert -keystore "$tmp/qa.p12" -storetype PKCS12 -alias pruvs-qa \
+            -storepass:env PRUVS_ANDROID_QA_KEYSTORE_PASSWORD -file "$tmp/qa.der"
+          unset PRUVS_ANDROID_QA_KEYSTORE_PASSWORD
+          actual=$(sha256sum "$tmp/qa.der" | awk '{print $1}')
+          printf 'Configured SHA-256: %s\nKeystore certificate SHA-256: %s\n' "$expected" "$actual"
+          if [[ "$actual" != "$expected" ]]; then
+            echo '::error::The configured fingerprint is not the certificate of the uploaded QA keystore. Verify the keystore and update the public fingerprint variable only after confirming the intended certificate.'
+            exit 1
+          fi
       - name: Install Business dependencies needed by cross-frontend integration tests
         working-directory: backend/business_frontend
         run: npm ci
@@ -118,7 +145,10 @@ jobs:
             --out "$tmp/signed.apk" pruvs-core-qa.apk
           unset PRUVS_ANDROID_QA_KEYSTORE_PASSWORD
           "$build_tools/apksigner" verify --print-certs --verbose "$tmp/signed.apk" > "$tmp/certs.txt"
-          mapfile -t digests < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' "$tmp/certs.txt")
+          mapfile -t digests < <(awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:/ {sub(/^[^:]*:/, ""); gsub(/[[:space:]:]/, ""); print tolower($0)}' "$tmp/certs.txt")
+          printf 'Configured SHA-256: %s\n' "$expected"
+          printf 'Observed APK signer SHA-256 (%s signer(s)):\n' "${#digests[@]}"
+          printf '%s\n' "${digests[@]}"
           if [[ ${#digests[@]} -ne 1 ]] || [[ "${digests[0]:-}" != "$expected" ]]; then
             echo '::error::QA APK signer does not match the pinned certificate. No APK will be published.'
             exit 1
