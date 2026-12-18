@@ -264,3 +264,50 @@ def test_device_signin_after_logout(auth,case):
     else:
         assert result.status_code==401
         with Session(engine) as db:assert db.query(ReactSession).count()==0
+
+
+def test_linkedin_duplicate_waits_for_verified_first_callback(auth,monkeypatch):
+    import time
+    from urllib.parse import urlsplit, parse_qs
+    from starlette.requests import Request
+    from app.react_app import social_auth as social
+    monkeypatch.setattr(social,'_ensure_provider',lambda p:None)
+    monkeypatch.setenv('PRUVS_SOCIAL_AUTH_STATE_SECRET','test-key-'*5)
+    app,browser,engine=auth
+    params=app.post(PREFIX+'begin-direct',json={'provider':'linkedin','app':'io.pruvs.core.qa'}).json()
+    dest='/mobile-return?state='+params['state']+'&app=io.pruvs.core.qa'
+    flow={'iat':int(time.time()),'state':'a'*43,'provider':'linkedin','mode':'login',
+          'next':dest,'auth_tab':True,'native_enrollment':True}
+    req=Request({'type':'http','method':'GET','path':'/','headers':[],'query_string':b''})
+    elapsed=[0.0]
+    def finish_later(seconds):
+        elapsed[0]+=seconds
+        if elapsed[0]>=1.67:
+            with Session(engine) as first:
+                mobile.finish_direct(first,flow,first.get(User,5),req)
+    with Session(engine) as db:
+        mobile.start_direct(db,'linkedin',dest,flow)
+        with monkeypatch.context() as clock:
+            clock.setattr(time,'sleep',finish_later)
+            clock.setattr(time,'monotonic',lambda:elapsed[0])
+            result=mobile.duplicate_direct(db,flow,req)
+        assert result.status_code==303 and 1.67<=elapsed[0]<=2.25
+        fields=parse_qs(urlsplit(result.headers['location']).fragment)
+        assert fields['state']==[params['state']]
+        payload={**params,'code':fields['code'][0]}
+    assert browser.post(PREFIX+'exchange-direct',json=payload).status_code==400
+    assert app.post(PREFIX+'exchange-direct',json=payload).json()['user']['id']==5
+    assert app.post(PREFIX+'exchange-direct',json=payload).status_code==400
+
+
+def test_linkedin_uses_complete_verified_identity_without_second_fetch(monkeypatch):
+    from app.react_app import social_auth as social
+    identity={'subject':'test-subject','email':'demo@example.test','verified':True,'name':'Demo'}
+    calls=[]
+    def fetch(url,**kwargs):
+        calls.append(url)
+        return {'id_token':'test', 'access_token':'test'}
+    monkeypatch.setattr(social,'_fetch',fetch)
+    monkeypatch.setattr(social,'_oidc_identity',lambda *args:identity)
+    assert social._oauth_identity('linkedin','code','id','secret','https://example.test',{'nonce':'n'})==identity
+    assert calls==[social.TOKEN['linkedin']]
