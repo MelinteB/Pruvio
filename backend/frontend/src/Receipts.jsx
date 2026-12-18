@@ -1,4 +1,6 @@
-import {useReceiptPosition} from './receiptPosition';
+import ReceiptReview from './ReceiptReview';
+import './customer-code-v12.css';
+import {useReceiptPosition,savedPosition,point} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -250,6 +252,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   </>;
 }
 export function Upload() {
+  const [review,setReview]=useState(null);
   const nav = useNavigate();
   const location=useLocation();
   const fromProject=new URLSearchParams(location.search).get('project_id');
@@ -268,6 +271,8 @@ export function Upload() {
       h: 100
     });
   const scanPosition=useReceiptPosition();
+  const fix=scanPosition.state;
+  const invalidPosition=!!fix.gps&&!point(fix);
   const ro=getLanguage()==='ro';
   const abort = useRef();
   const [projectOptions,setProjectOptions]=useState([]);
@@ -293,6 +298,7 @@ export function Upload() {
       setError('Maximum file size is 10 MB.');
       return;
     }
+    setReview(null);
     scanPosition.reset();
     setFile(f);
     setOriginal(f);
@@ -325,14 +331,15 @@ export function Upload() {
       }
       img.close();
       const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('Could not prepare the image.')),'image/jpeg',.92));
+      setReview(null);
       setFile(new File([blob],(original?.name||'receipt').replace(/\.[^.]+$/,'')+(rotate?'-rotated':'-cropped')+'.jpg',{type:'image/jpeg'}));
       setCrop({x:0,y:0,w:100,h:100});
     } catch (e) {
       setError(e.message||'Could not edit this image. Try the original file.');
     }
   }
-  async function upload() {
-    if (!file || busy) return;
+  async function upload(correction=null) {
+    if (!file || busy || fix.loading || invalidPosition) return;
     setBusy(true);
     setError('');
     abort.current = new AbortController();
@@ -341,8 +348,10 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits});
-        try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
+      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+        if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
+        if(!r?.case_id)throw new Error(getLanguage()==='ro'?'Verifică totalul și fotografiază toate prețurile.':'Check the total and include all printed prices.');
+        try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:savedPosition(scanPosition.state))}
         catch(storageError){
           savedLocally=false;
           // Paid accounts still have their private cloud copy. A Free scan
@@ -350,6 +359,7 @@ export function Upload() {
           if(membership?.plan==='free')throw storageError;
         }
       }finally{if(membership?.plan==='free')await deleteLocalReceipt(user.id,0).catch(()=>{});}
+      setReview(null);
       await refreshMembership?.();
       if(projectId&&CORE_PROJECTS_ENABLED){
         if(!/^\d+$/.test(projectId))throw new Error('Invalid project selection.');
@@ -358,12 +368,16 @@ export function Upload() {
         nav('/projects/'+projectId);
       } else nav('/receipt/' + r.case_id, {state:{...(r.duplicate?{duplicate:true,restored_original:r.restored_original}:{}),savedLocally,justScanned:!r.duplicate}});
     } catch (e) {
+      if(e.code==='receipt_review'&&e.detail?.review){setReview(e.detail.review);return;}
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
       setBusy(false);
     }
   }
+  if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
+    preview={preview} pdf={file?.type==='application/pdf'} error={error}
+    cancel={()=>{setReview(null);setError('')}}/></Panel>;
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
@@ -380,9 +394,17 @@ export function Upload() {
      <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?scanPosition.reset():scanPosition.refresh()}>
        {scanPosition.state.loading?t("Cancel"):scanPosition.state.gps?(ro?'Elimină locația':'Remove location'):(ro?'Adaugă locația GPS':'Add GPS location')}
      </button>
-     <small role="status">{scanPosition.state.loading?t("Finding location…"):scanPosition.state.failed?t("Location unavailable."):scanPosition.state.gps&&[scanPosition.state.latitude,scanPosition.state.longitude].join(', ')}</small>
+     {fix.loading&&<small role="status">{t("Finding location…")}</small>}
+     {fix.failed&&<small role="alert">{ro?'GPS indisponibil. Permite accesul la locație sau continuă fără GPS.':'GPS unavailable. Allow location access or continue without GPS.'}</small>}
+     {fix.gps&&<>
+       <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
+         <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>scanPosition.edit(key,e.target.value)}/>
+       </label>)}</div>
+       {invalidPosition&&<small role="alert">{ro?'Verifică latitudinea (±90) și longitudinea (±180).':'Check latitude (±90) and longitude (±180).'}</small>}
+       <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>scanPosition.refresh()}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
+     </>}
    </div>}
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -393,7 +415,10 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy||scanPosition.state.loading} onClick={upload}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<div role="alert" ref={el=>el?.scrollIntoView({block:'center'})} style={{padding:14,border:'1px solid currentColor',borderRadius:14,marginBottom:12}}>
+     <strong>{error}</strong>
+     {file&&<p>{getLanguage()==='ro'?'Verifică dacă se văd totalul și prețurile din dreapta. Evită reflexiile și păstrează toate rândurile în cadru.':'Check that the total and right-hand prices are visible. Avoid glare and keep every row in the frame.'}</p>}
+   </div>}{file&&<button className="primary full" disabled={!file||busy||scanPosition.state.loading||invalidPosition} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {

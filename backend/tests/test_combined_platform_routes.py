@@ -852,3 +852,66 @@ def test_discovery_page_paginates_and_filters_before_slice(monkeypatch):
     last=main.discover_page(offset=24,city='',program_id='',latitude=None,longitude=None,radius_km=10,db=db)
     assert len(last['offers'])==1 and last['next_offset'] is None
     assert main.discover_page(offset=0,city='Cluj',program_id='',latitude=None,longitude=None,radius_km=10,db=db)['offers']==[]
+
+
+from test_receipt_recovery import Recovery as TestPrintedReceiptRecovery
+
+
+def test_receipt_review_is_bound_to_owner_and_original():
+    import importlib, pkgutil, json, pytest
+    import app.models
+    for module in pkgutil.iter_modules(app.models.__path__):
+        importlib.import_module('app.models.'+module.name)
+    from fastapi import HTTPException
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.services.receipt_review import (ReactChallenge, ReceiptItem, ExternalOCRRequest,
+                                             offer_review, save_review)
+    engine=create_engine("sqlite://")
+    for model in (ReactChallenge,ReceiptItem,ExternalOCRRequest):
+        model.__table__.create(engine)
+    with Session(engine) as db:
+        doc=SimpleNamespace(id=1,case_id=1)
+        draft=offer_review(db,1,b'photo',dict(receipt_total=3,currency='RON',items=[]))
+        payload=json.dumps(dict(token=draft['token'],items=[dict(name='Garantie',quantity=6,unit_price='0,50')]))
+        for uid,data in [(2,b'photo'),(1,b'other')]:
+            with pytest.raises(HTTPException) as err:
+                save_review(db,uid,data,doc,payload)
+            assert err.value.status_code==409
+        with pytest.raises(HTTPException) as err:
+            save_review(db,1,b'photo',doc,payload.replace('0,50','0,51'))
+        assert err.value.status_code==422
+        result=save_review(db,1,b'photo',doc,payload)
+        assert result['validation_status']=='manually_reviewed'
+        assert db.query(ReceiptItem).one().total_price==3
+        assert db.query(ReactChallenge).count()==0
+        with pytest.raises(HTTPException):
+            save_review(db,1,b'photo',doc,payload)
+
+
+def test_upload_review_protocol_and_usage(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+    from fastapi import HTTPException, UploadFile
+    from app.react_app import api, usage, commerce, plan_catalog
+    import pytest
+    finishes=[]
+    monkeypatch.setattr(commerce,'account_plan',lambda *args:'free')
+    monkeypatch.setattr(plan_catalog,'plan_catalog',lambda db:{})
+    monkeypatch.setattr(usage,'reserve',lambda *args,**kw:'reservation')
+    monkeypatch.setattr(usage,'finish',lambda token,success:finishes.append((token,success)))
+    draft=dict(token='draft',items=[],total=318.46,currency='RON')
+    def mismatch(*args,**kw):
+        raise HTTPException(422,dict(code='receipt_review',review=draft))
+    monkeypatch.setattr(api.receipts,'create_standalone_receipt_case',mismatch)
+    def submit(headers):
+        return api.upload(SimpleNamespace(headers=headers),UploadFile(BytesIO(b'image'),filename='image.jpg'),
+                          [SimpleNamespace(id=1)],None,review=None)
+    assert submit({'X-Pruvs-Receipt-Review':'1'})==dict(status='review_required',review=draft)
+    with pytest.raises(HTTPException) as legacy:
+        submit({})
+    assert legacy.value.status_code==422
+    assert finishes==[('reservation',False)]*2
+
+from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates

@@ -10,6 +10,10 @@ export function point(fields){
   const latitude=decimal(fields?.latitude,90),longitude=decimal(fields?.longitude,180);
   return latitude===null||longitude===null?null:{latitude,longitude};
 }
+export function savedPosition(state){
+  const coords=point(state);
+  return coords&&point(state.gps)?{...coords,gps:point(state.gps),source:state.source}:null;
+}
 export function outside(a,b,radius){
   if(!a||!b||!radius)return false;
   const rad=Math.PI/180;
@@ -42,8 +46,10 @@ export function useReceiptPosition(active=false,uid,id){
       const cached=saved&&uid&&id?(await Promise.resolve(getLocalReceipt(uid,id)).catch(()=>null))?.position:null;
       if(token!==revision.current)return;
       const scan=point(cached);
-      const gps=scan?cached:await locate();
-      if(token===revision.current)set({...gps,gps:point(gps),source:scan?'scan':'current'});
+      const fix=scan||await locate();
+      const original=scan&&point(cached.gps);
+      if(token===revision.current)set({...fix,gps:original||point(fix),
+        source:scan?(original&&cached.source==='manual'?'manual':'scan'):'current'});
     }catch{
       if(token===revision.current)set(old=>({...old,loading:false,failed:true}));
     }
