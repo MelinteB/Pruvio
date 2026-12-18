@@ -10,7 +10,33 @@ final class PruvsController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(PruvsAuthTab())
         bridge?.registerPluginInstance(PruvsBiometrics())
+        #if targetEnvironment(simulator) && DEBUG
+        if ProcessInfo.processInfo.environment["PRUVS_SMOKE"] == "1" {
+            checkScreen(90)
+        }
+        #endif
     }
+    #if targetEnvironment(simulator) && DEBUG
+    private func checkScreen(_ remaining: Int) {
+        guard remaining > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self = self else { return }
+            let script = """
+            (() => {
+              const visible = el => el.getClientRects().length > 0
+              const fields = [...document.querySelectorAll('input,button,a[href]')].filter(visible)
+              return document.readyState === 'complete' && document.body.innerText.trim().length > 15 && fields.length >= 2
+            })()
+            """
+            self.webView?.evaluateJavaScript(script) { result, _ in
+                if result as? Bool == true {
+                    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    try? "ready".write(to: dir.appendingPathComponent("pruvs-ready"), atomically: true, encoding: .utf8)
+                } else { self.checkScreen(remaining - 1) }
+            }
+        }
+    }
+    #endif
 }
 
 @objc(PruvsAuthTab)
