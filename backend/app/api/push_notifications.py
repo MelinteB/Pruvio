@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.push_notification import PushDevice, PushEvent, PushDelivery
 from app.services import push_service as service
+from app.services import native_push
 import os
 
 router = APIRouter(prefix='/notifications-api', tags=['Notifications'])
@@ -22,6 +24,12 @@ class SubscriptionRequest(BaseModel):
     label: str = Field(default='Browser', max_length=120)
 
 
+class NativeSubscription(BaseModel):
+    platform: str = Field(pattern=r'^(android|ios)$')
+    token: str = Field(min_length=32,max_length=4096)
+    app_id: str = Field(pattern=r'^io\.pruvs\.core(?:\.qa)?$')
+
+
 class DeviceRequest(BaseModel):
     device_id: str = Field(max_length=36)
 
@@ -38,25 +46,37 @@ class PreferenceRequest(BaseModel):
     reminders: bool
 
 
+@router.get('/capabilities')
+def capabilities(response: Response):
+    # Readiness booleans only: no user data, token or credential information.
+    response.headers['Cache-Control']='no-store'
+    return {'native_enabled':{p:native_push.enabled(p) for p in ('android','ios')},
+            'worker_enabled':os.getenv('PRUVS_PUSH_WORKER_ENABLED','true').lower()=='true'}
+
 @router.get('/state')
-def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db)):
+def state(response: Response, grant=Depends(authenticate), db: Session = Depends(get_db), transport: Literal['web','android','ios','all']='all'):
     response.headers['Cache-Control'] = 'no-store'
     pref = service.preferences(db, grant.user_id)
     db.commit()
     devices = db.query(PushDevice).filter_by(user_id=grant.user_id).order_by(PushDevice.updated_at.desc()).limit(50).all()
+    if transport!='all':
+        devices=[d for d in devices if service.device_transport(d)==transport]
     events = db.query(PushEvent).filter_by(user_id=grant.user_id).order_by(PushEvent.created_at.desc()).limit(50).all()
     # Report only the caller's events. Never expose subscription endpoints,
     # private payloads or another user's delivery attempts.
     event_ids = [e.id for e in events]
     deliveries = (db.query(PushDelivery).filter(PushDelivery.event_id.in_(event_ids)).all() if event_ids else [])
     attempts = {}
+    visible_ids={d.id for d in devices}
     for delivery in deliveries:
+        if transport!='all' and delivery.device_id not in visible_ids:continue
         summary = attempts.setdefault(delivery.event_id, {'accepted': 0, 'pending': 0, 'failed': 0})
         if delivery.status in summary:
             summary[delivery.status] += 1
     return {'enabled': service.enabled(), 'worker_enabled': os.getenv('PRUVS_PUSH_WORKER_ENABLED', 'true').lower() == 'true', 'public_key': os.getenv('PRUVS_VAPID_PUBLIC_KEY', ''),
+            'native_enabled': {p:native_push.enabled(p) for p in ('android','ios')},
             'preferences': {key: bool(getattr(pref, key)) for key in PreferenceRequest.model_fields},
-            'devices': [{'id': d.id, 'label': d.label, 'active': d.active,
+            'devices': [{'id': d.id, 'label': d.label, 'active': d.active, 'transport': service.device_transport(d),
                          'current_login': d.grant_hash == grant.token_hash,
                          'confirmed_at': d.confirmed_at.isoformat() if d.confirmed_at else None} for d in devices],
             'events': [{'id': e.id, 'title': e.title, 'body': e.body, 'status': e.status, 'email_status': e.email_status,
@@ -75,6 +95,17 @@ def subscribe(payload: SubscriptionRequest, grant=Depends(authenticate), db: Ses
         raise HTTPException(400, str(exc))
 
 
+@router.post('/native-subscribe')
+def native_subscribe(payload: NativeSubscription, grant=Depends(authenticate), db: Session=Depends(get_db)):
+    if not native_push.enabled(payload.platform):
+        raise HTTPException(503,'Native notifications are not configured yet.')
+    try:
+        device=service.register_native_device(db,grant,payload.platform,payload.token,payload.app_id)
+        return {'device_id':device.id}
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+
+
 @router.post('/disable')
 def disable(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
     device = db.get(PushDevice, payload.device_id)
@@ -88,8 +119,11 @@ def disable(payload: DeviceRequest, grant=Depends(authenticate), db: Session = D
 
 @router.post('/test')
 def test(payload: DeviceRequest, grant=Depends(authenticate), db: Session = Depends(get_db)):
-    if not service.enabled():
-        raise HTTPException(503, 'Device notifications have not been configured yet.')
+    device=db.get(PushDevice,payload.device_id)
+    if not device or device.user_id!=grant.user_id:
+        raise HTTPException(404,'Device not found.')
+    if not service.delivery_enabled(device):
+        raise HTTPException(503,'Device notifications have not been configured yet.')
     try:
         event = service.test_device(db, grant, payload.device_id)
         return {'queued': True, 'event_id': event.id}

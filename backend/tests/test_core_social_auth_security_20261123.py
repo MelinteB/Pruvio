@@ -385,7 +385,11 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
             assert "package=io.pruvs.core.qa" in page.body.decode()
         assert all(not header.startswith(social.COOKIE+"=") for header in page.headers.getlist("set-cookie"))
         duplicate=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
-        assert duplicate.status_code==409
+        assert duplicate.status_code==page.status_code
+        if auth_tab:
+            assert duplicate.headers["location"]==page.headers["location"]
+        else:
+            assert re.search(r"code=([A-Za-z0-9_-]{43})",duplicate.body.decode()).group(1)==code
         exchange.assert_called_once()
         # A normal web callback without its cookie must remain rejected.
         assert social.callback(provider,req,code="fixture-code",state=wq["state"][0],db=db).status_code==400
@@ -394,4 +398,10 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         body=mobile.Exchange(**params,code=code)
         with pytest.raises(HTTPException):mobile.exchange_direct(body,req,Response(),db)
         assert mobile.exchange_direct(body,bound,Response(),db)["user"]["id"]==uid
+        again=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
+        assert exchange.call_count==1
+        if auth_tab:
+            assert parse_qs(urlparse(again.headers["location"]).fragment)=={"state":[params["state"]],"done":["1"]}
+        else:
+            assert "done=1" in again.body.decode() and code not in again.body.decode()
         with pytest.raises(HTTPException):mobile.exchange_direct(body,bound,Response(),db)

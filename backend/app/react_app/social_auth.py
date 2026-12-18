@@ -703,6 +703,10 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
     except HTTPException:
         return _callback_problem(request,provider)
     if not _claim_callback(db,provider,state):
+        if flow.get("direct_mobile"):
+            response=mobile.duplicate_direct(db,flow,request)
+            _clear(response,cookie)
+            return response
         return _callback_problem(request,provider,duplicate=True)
     def finish(response):
         _clear(response,cookie)
