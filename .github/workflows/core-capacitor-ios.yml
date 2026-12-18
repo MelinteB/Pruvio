@@ -1,0 +1,115 @@
+name: Package production Core with Capacitor (iOS preview)
+on:
+  pull_request:
+    paths:
+      - 'mobile/capacitor/**'
+      - '.github/workflows/core-capacitor-ios.yml'
+      - 'backend/frontend/src/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    env:
+      PRUVS_MOBILE_ENV: ${{ matrix.environment }}
+      PRUVS_IOS_PUSH_CONFIGURED: ${{ vars.PRUVS_IOS_PUSH_CONFIGURED }}
+      VITE_GOOGLE_MAPS_EMBED_KEY: ${{ secrets.VITE_GOOGLE_MAPS_EMBED_KEY }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/frontend/package-lock.json
+      - name: Verify Xcode and frontend integration tests
+        run: |
+          xcodebuild -version
+          (cd backend/business_frontend && npm ci)
+          (cd backend/frontend && npm ci && npm test -- --testTimeout=30000)
+      - name: Prepare locally bundled iOS Core
+        working-directory: mobile/capacitor
+        run: |
+          npm install
+          node --test native/*.test.mjs
+          if [ "$PRUVS_IOS_PUSH_CONFIGURED" = true ]; then export VITE_PRUVS_NATIVE_PUSH_CLIENT=true; fi
+          PRUVS_MOBILE_PLATFORM=ios npm run prepareCore
+          cp capacitor.ios.config.json capacitor.config.json
+          npx cap add ios --packagemanager SPM
+          python3 -m venv .build-venv
+          .build-venv/bin/pip install Pillow==11.3.0
+          .build-venv/bin/python configure-ios.py
+          npx cap sync ios
+          xcrun swiftc -parse ios/App/App/AppDelegate.swift
+      - name: Start iPhone simulator during compilation
+        run: |
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for rt in sorted(d,reverse=True) for x in d[rt] if x["name"].startswith("iPhone")))' )"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || xcrun simctl bootstatus "$DEVICE" -b
+      - name: Build unsigned simulator app
+        working-directory: mobile/capacitor
+        run: |
+          mkdir -p artifacts
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build-simulator" ENABLE_DEBUG_DYLIB=NO PRODUCT_BUNDLE_IDENTIFIER=io.pruvs.core.qa MARKETING_VERSION=1.0.23 CURRENT_PROJECT_VERSION=24 build | tee artifacts/simulator-build.log
+          APP="$PWD/build-simulator/Build/Products/Debug-iphonesimulator/App.app"
+          test -f "$APP/public/index.html"
+          test -f "$APP/public/build-manifest.json"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist" | grep -Fx io.pruvs.core.qa
+          ditto -c -k --sequesterRsrc --keepParent "$APP" artifacts/pruvs-core-ios-simulator.zip
+      - name: Create unsigned device archive for future signing
+        if: matrix.environment == 'production'
+        working-directory: mobile/capacitor
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build-device/Pruvs.xcarchive" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.0.23 CURRENT_PROJECT_VERSION=24 archive | tee artifacts/device-build.log
+          test -f build-device/Pruvs.xcarchive/Products/Applications/App.app/public/index.html
+          ditto -c -k --sequesterRsrc --keepParent build-device/Pruvs.xcarchive artifacts/pruvs-core-ios-unsigned-xcarchive.zip
+
+      - name: Verify environment metadata
+        working-directory: mobile/capacitor
+        run: |
+          cp build-simulator/Build/Products/Debug-iphonesimulator/App.app/public/mobile-environment.json artifacts/MOBILE-ENVIRONMENT.json
+          python3 -c 'import json,os; d=json.load(open("artifacts/MOBILE-ENVIRONMENT.json")); assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
+          cp package-lock.json artifacts/capacitor-package-lock.json
+          git rev-parse HEAD > artifacts/SOURCE-COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pruvs-core-ios-1.0.23-${{ matrix.environment }}
+          if-no-files-found: error
+          path: mobile/capacitor/artifacts/
+      - name: Launch bundled app in an iPhone simulator
+        working-directory: mobile/capacitor
+        run: |
+          set -e
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build-simulator/Build/Products/Debug-iphonesimulator/App.app
+          DATA="$(xcrun simctl get_app_container "$DEVICE" io.pruvs.core.qa data)"
+          rm -f "$DATA/Documents/pruvs-ready"
+          SIMCTL_CHILD_PRUVS_SMOKE=1 xcrun simctl launch --console-pty "$DEVICE" io.pruvs.core.qa > launch.log 2>&1 &
+          LAUNCH=$!
+          for i in {1..100}; do
+            kill -0 "$LAUNCH" 2>/dev/null || break
+            if test -f "$DATA/Documents/pruvs-ready"; then break; fi
+            sleep 3
+          done
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot artifacts/pruvs-ios-preview.png
+          if ! test -f "$DATA/Documents/pruvs-ready"; then
+            tail -60 launch.log | cut -c1-200
+            xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "App" AND (messageType == error OR messageType == fault)' | tail -35 | cut -c1-250 || true
+            find "$HOME/Library/Logs/DiagnosticReports" -name 'App*.ips' -exec head -c 2300 {} \; || true
+            exit 1
+          fi
+          .build-venv/bin/python -c 'from PIL import Image; im=Image.open("artifacts/pruvs-ios-preview.png").convert("L"); assert im.crop((0,im.height//10,im.width,im.height*9//10)).getextrema()[1]-im.crop((0,im.height//10,im.width,im.height*9//10)).getextrema()[0]>40, "Blank screen"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruvs-core-ios-1.0.23-evidence-${{ matrix.environment }}
+          if-no-files-found: warn
+          path: mobile/capacitor/artifacts/pruvs-ios-preview.png

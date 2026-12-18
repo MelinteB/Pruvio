@@ -46,9 +46,11 @@ public class MainActivity extends BridgeActivity {
         });
 
     String authBrowser() {
+        // Use the Auth Tab result contract before falling back to another
+        // supported browser that might delegate the callback to an external app.
+        if (CustomTabsClient.isAuthTabSupported(this, "com.android.chrome")) return "com.android.chrome";
         String preferred = CustomTabsClient.getPackageName(this, Arrays.asList("com.android.chrome"));
         if (preferred != null && CustomTabsClient.isAuthTabSupported(this, preferred)) return preferred;
-        if (CustomTabsClient.isAuthTabSupported(this, "com.android.chrome")) return "com.android.chrome";
         return null;
     }
 

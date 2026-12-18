@@ -1,13 +1,14 @@
 {
   "name": "pruvs-core-capacitor",
   "private": true,
-  "version": "1.0.20",
+  "version": "1.0.23",
   "type": "module",
   "scripts": {
     "prepareCore": "node prepare-core.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.0.0",
+    "@capacitor/ios": "8.0.0",
     "@capacitor/android": "8.0.0",
     "@capacitor/share": "8.0.0",
     "@capacitor/app": "8.0.0",

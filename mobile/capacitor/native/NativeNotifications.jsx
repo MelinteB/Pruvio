@@ -74,11 +74,19 @@ export default function NativeNotifications({embedded=false}){
  const [state,setState]=useState(null),[prefs,setPrefs]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [device,setDevice]=useState(()=>{const saved=currentDevice();return saved&&saved.userId===user?.id?saved.deviceId:'';});
  const available=configured&&state?.native_enabled?.[platform]===true&&state?.worker_enabled!==false;
- const readiness=!configured?T('This Android build does not include Firebase configuration. Install the latest APK.','Această versiune Android nu include configurarea Firebase. Instalează ultimul APK.'):!state?T('Checking native notification service…','Se verifică serviciul de notificări…'):!state.native_enabled?T('The backend native notification API is not deployed yet.','API-ul de notificări native nu este instalat încă.') :state.native_enabled[platform]!==true?T('Native push is disabled on this server. Check the Firebase configuration in Render.','Notificările native sunt dezactivate pe server. Verifică configurarea Firebase în Render.'):state.worker_enabled===false?T('The notification worker is not running.','Procesul de trimitere a notificărilor nu rulează.'):null;
+ const readiness=!configured?platform==='ios'?T('APNs is not configured for this build.','APNs nu este configurat pentru această versiune.'):T('This Android build does not include Firebase configuration. Install the latest APK.','Această versiune Android nu include configurarea Firebase. Instalează ultimul APK.'):!state?T('Checking native notification service…','Se verifică serviciul de notificări…'):!state.native_enabled?T('The backend native notification API is not deployed yet.','API-ul de notificări native nu este instalat încă.') :state.native_enabled[platform]!==true?T('Native push is disabled on this server. Check the push configuration in Render.','Notificările native sunt dezactivate pe server. Verifică configurarea push în Render.'):state.worker_enabled===false?T('The notification worker is not running.','Procesul de trimitere a notificărilor nu rulează.'):null;
  const current=Array.isArray(state?.devices)?state.devices.find(d=>d&&d.id===device&&d.transport===platform&&d.active&&d.current_login):undefined;
  async function load(){const s=await request('/notifications-api/state?transport='+platform);setState(s);setPrefs(s.preferences||{});return s}
  async function run(fn){setBusy(true);setError('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
- useEffect(()=>{run(load);},[user?.id]);
+ useEffect(()=>{
+  if(!user?.id)return;
+  let active=true,handle;
+  const refreshState=()=>{if(active)void run(load)};
+  refreshState();
+  window.addEventListener('online',refreshState);
+  App.addListener('appStateChange',event=>{if(event.isActive)refreshState()}).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
+  return()=>{active=false;window.removeEventListener('online',refreshState);handle?.remove();};
+ },[user?.id]);
  useEffect(()=>{
   const code=new URLSearchParams(location.hash.slice(1)).get('confirm');
   if(!code||!notificationRoute('/notifications#confirm='+code))return;
