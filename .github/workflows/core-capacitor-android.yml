@@ -189,7 +189,7 @@ jobs:
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$build_tools/apksigner" verify --verbose pruvs-core-qa.apk
           "$build_tools/aapt" dump badging pruvs-core-qa.apk > qa-package.txt
-          grep -F "package: name='io.pruvs.core.qa' versionCode='25' versionName='1.0.24'" qa-package.txt
+          grep -F "package: name='io.pruvs.core.qa' versionCode='26' versionName='1.0.25'" qa-package.txt
           unzip -Z1 pruvs-core-qa.apk | grep -Fx 'assets/public/index.html'
           if [ "$PRUVS_MOBILE_ENV" = production ]; then
             unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/index.html'
@@ -207,13 +207,13 @@ jobs:
           cp ../README.md ANDROID-PREVIEW-README.md
           cp ../package-lock.json capacitor-package-lock.json
           unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
-          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.24"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
+          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.25"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
           git rev-parse HEAD > SOURCE-COMMIT
       # Fork PRs still build/test, but never receive signing secrets or a distributable artifact.
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         with:
-          name: pruvs-core-android-1.0.24-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.25-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
@@ -231,7 +231,7 @@ jobs:
         run: cp mobile/capacitor/native/android-smoke.sh delivery-smoke.sh
       - uses: actions/download-artifact@v4
         with:
-          name: pruvs-core-android-1.0.24-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.25-${{ matrix.environment }}
           path: delivery
       - name: Enable emulator acceleration
         run: |
@@ -250,7 +250,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruvs-core-android-1.0.24-emulator-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.25-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png
