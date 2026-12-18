@@ -45,6 +45,11 @@ export function BiometricSettings(){
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';
  const [locked,setLocked]=useState(()=>Capacitor.isNativePlatform()&&preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[foreground,setForeground]=useState(false);
+ const [setup,setSetup]=useState(()=>!!id&&Capacitor.isNativePlatform()&&!preference(id)&&sessionStorage.getItem('pruvs-enroll-user')===String(id));
+ const setupStarted=useRef(false);
+ useEffect(()=>{
+  if(id)sessionStorage.removeItem('pruvs-enroll-user');
+ },[id]);
  const prompting=useRef(false), autoPrompted=useRef(false);
  useEffect(()=>{
   if(!id||!Capacitor.isNativePlatform())return;
@@ -67,6 +72,26 @@ export function BiometricGate({children}){
   if(!locked){autoPrompted.current=false;return;}
   if(id&&foreground&&!autoPrompted.current){autoPrompted.current=true;void unlock();}
  },[locked,id,foreground]);
+ async function enroll(){
+  if(prompting.current)return;
+  prompting.current=true;setBusy(true);setError('');
+  try{
+   await verify(id,ro?'Activează deblocarea biometrică':'Enable biometric unlock');
+   localStorage.setItem(key(id),'1');
+   setSetup(false);
+  }catch(e){setError(availabilityMessage(e?.code,ro));}
+  finally{prompting.current=false;setBusy(false);}
+ }
+ useEffect(()=>{
+  if(setup&&foreground&&!setupStarted.current){setupStarted.current=true;void enroll();}
+ },[setup,foreground]);
+ if(setup)return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}>
+  <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}>
+   <p>{ro?'Confirmă cu amprenta pentru a debloca Pruvs pe acest telefon.':'Confirm your fingerprint to unlock Pruvs on this phone.'}</p>
+   {error&&<p role="alert">{error}</p>}
+   <button className="primary full" type="button" disabled={busy} onClick={enroll}>{ro?'Activează':'Enable fingerprint'}</button>
+   <button type="button" disabled={busy} onClick={()=>setSetup(false)}>{ro?'Mai târziu':'Not now'}</button>
+  </Panel></main>;
  if(!locked||!id)return children;
  return <main className="app core-experience boot" style={{padding:24,display:'grid',placeContent:'center',minHeight:'100dvh'}}><Panel title="Pruvs"><p>{ro?'Aplicație blocată':'App locked'}</p>{error&&<p role="alert">{error}</p>}<button className="primary full" type="button" disabled={busy} onClick={unlock}>{ro?'Deblochează biometric':'Unlock with biometrics'}</button><button type="button" disabled={busy} onClick={async()=>{try{await logout()}catch{setError(ro?'Deconectarea nu a reușit.':'Could not sign out.')}}}>{ro?'Autentifică-te din nou':'Sign in again'}</button></Panel></main>;
 }

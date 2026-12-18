@@ -7,13 +7,13 @@ const secretPattern=/^[A-Za-z0-9_-]{43}$/;
 const defaultOrigin='https://pruvs-core-staging.onrender.com';
 const origins=new Set(['https://pruvs.io',defaultOrigin]);
 
-export function browserUrl(provider,state,app,origin=defaultOrigin,direct=false,authTab=false){
+export function browserUrl(provider,state,app,origin=defaultOrigin,direct=false,authTab=false,nativeEnrollment=false){
   if(!origins.has(origin))throw Error('Invalid sign-in environment');
   if(!apps.has(app)||!statePattern.test(state))throw Error('Invalid sign-in request');
   const next='/mobile-return?'+new URLSearchParams({state,app});
   if(provider==='browser'&&!direct)return origin+'/login?'+new URLSearchParams({next});
   if(!providers.has(provider))throw Error('Unsupported provider');
-  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next,...(direct?{mobile_direct:'true',...(authTab?{mobile_auth_tab:'true'}:{})}:{})});
+  return origin+'/api/v1/auth/social/'+provider+'/start?'+new URLSearchParams({mode:'login',next,...(direct?{mobile_direct:'true',...(authTab?{mobile_auth_tab:'true',...(nativeEnrollment?{native_enrollment:'true'}:{})}:{})}:{})});
 }
 
 export function callbackCode(raw,app,state){
@@ -37,13 +37,14 @@ export function callbackState(raw,app,state){
   const fields=new URLSearchParams(raw.slice(base.length+1));
   return [...fields.keys()].length===1&&fields.get('state')===state;
 }
-export async function signIn({App,Browser,External,NativeAuth,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000,direct=false}){
+export async function signIn({App,Browser,External,NativeAuth,request,send,provider,language,origin=defaultOrigin,signal,pollMs=10000,timeoutMs=590000,direct=false,nativeEnrollment=false}){
   const ro=language==='ro';
   const failed=ro?'Autentificarea nu s-a încheiat. Încearcă din nou.':'Sign-in did not finish. Please try again.';
   const handles=[];
   // Facebook's mobile Custom Tab can hand off to another Meta activity and
   // fail before the HTTPS callback. Use the same regular browser flow as Web.
   const nativeTab=direct&&NativeAuth&&await NativeAuth.available().then(r=>r?.supported===true).catch(()=>false);
+  if(nativeEnrollment&&!nativeTab)throw Error(ro?'Actualizează sau activează Chrome pentru autentificare în aplicație. Poți folosi și parola.':'Enable or update Chrome for in-app sign-in, or use your password.');
   const external=!nativeTab&&provider==='facebook'&&!!External;
   let timer,wake,opened=false,completed=false;
   const notify=()=>{if(wake)wake()};
@@ -60,7 +61,7 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
     // send defaults to an empty JSON object; no email is required.
     const {state,verifier}=direct?await send('/mobile/begin-direct',{provider,app:id}):await send('/mobile/begin-provider');
     if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
-    const url=browserUrl(provider,state,id,origin,direct,nativeTab);
+    const url=browserUrl(provider,state,id,origin,direct,nativeTab,nativeEnrollment);
     let callbackSeen=false,returnCode=null,callbackFailed=false,alreadyReturned=false;
     const onReturn=raw=>{
       if(direct){
@@ -90,7 +91,11 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
       if(signal?.aborted)return null;
       // Some browsers deliver the verified app URL through onNewIntent before
       // Android closes the tab with RESULT_CANCELED.
-      if(result?.cancelled&&!returnCode&&!callbackFailed&&!alreadyReturned)return null;
+      if(result?.cancelled&&!returnCode&&!callbackFailed&&!alreadyReturned){
+        // Activity result and the app intent may arrive in either order.
+        await wait(350);
+        if(!returnCode&&!callbackFailed&&!alreadyReturned)return null;
+      }
       onReturn(result?.url);
       if(!callbackSeen&&!callbackFailed&&!alreadyReturned)throw Error(failed);
     }else if(external){
@@ -138,6 +143,10 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
       }
       if(signal?.aborted)return null;
       if(result?.pending)continue;
+      if(nativeEnrollment&&returnCode&&['register','link'].includes(result?.enrollment)){
+        completed=true;
+        return {enrollment:result.enrollment};
+      }
       if(!result?.user?.id||!result.csrf)throw Error(failed);
       // The one-time ticket was consumed; verify the new app cookie independently.
       let session;

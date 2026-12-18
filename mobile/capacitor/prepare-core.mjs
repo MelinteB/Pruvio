@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.20';
+const apkVersion='1.0.21';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -92,6 +92,16 @@ if(environment==='staging'){
   overlay('main.jsx','  static getDerivedStateFromError() {','  componentDidCatch(error,info) { if(window.location.pathname==="/account") console.error("[Pruvs Android Account route]",error?.name,info?.componentStack); }\n  static getDerivedStateFromError() {');
 }
 
+overlay('Auth.jsx','  const linkMode=',`  const [useFingerprint,setUseFingerprint]=useState(()=>sessionStorage.getItem('pruvs-setup-choice')!=='off');
+  const linkMode=`);
+overlay('Auth.jsx','    accept(result);',`    if(result?.user?.id&&useFingerprint)sessionStorage.setItem('pruvs-enroll-user',String(result.user.id));
+    else sessionStorage.removeItem('pruvs-enroll-user');
+    sessionStorage.removeItem('pruvs-setup-choice');
+    accept(result);`);
+overlay('Auth.jsx',' {socialNotice && <Message error={socialNotice}/>}',` {socialNotice && <Message error={socialNotice}/>}
+ {(mode==='login'||mode==='register')&&<label style={{display:'flex',alignItems:'center',gap:10,padding:'12px 0'}}>
+ <input type="checkbox" style={{width:22,height:22,flexShrink:0}} checked={useFingerprint} disabled={busy} onChange={e=>{setUseFingerprint(e.target.checked);sessionStorage.setItem('pruvs-setup-choice',e.target.checked?'on':'off')}}/>
+ {language==='ro'?'Activează deblocarea cu amprenta după autentificare':'Enable fingerprint unlock after sign-in'}</label>}`);
 overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const [refreshingProviders,setRefreshingProviders]=useState(false);
   const [mobileAttempt,setMobileAttempt]=useState(null);
@@ -119,13 +129,18 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
   }
   function startMobileLogin(provider){
     if(busy)return;
-    if(socialProviders.data?.mobile_direct_return!==4){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
+    if(socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.native_enrollment){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
     const controller=new AbortController();
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,NativeAuth:nativeAuth,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true});
-        if(result)signed(result);
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,NativeAuth:nativeAuth,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true,nativeEnrollment:true});
+        if(result?.enrollment){
+          const route=result.enrollment==='link'?'/login?social=link':'/register?social=pending';
+          sessionStorage.removeItem('pruvs-pending-register');
+          setChallenge(null);setSocialPending(null);setSocialNotice('');
+          navigate(route+'&next='+encodeURIComponent(safeNext(returnTo)),{replace:true});
+        }else if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
 overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false; // Android preview: Play Billing not yet integrated.");

@@ -171,3 +171,26 @@ test('successful callback is not overwritten by duplicate retry status',async()=
  const send=async(path,payload)=>{if(path==='/mobile/begin-direct')return {state,verifier};assert.equal(path,'/mobile/exchange-direct');assert.equal(payload.code,code);return session};
  assert.deepEqual(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
 });
+
+test('native onboarding returns only a local action without creating a session',async()=>{
+ const id='io.pruvs.core.qa';
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const NativeAuth={available:async()=>({supported:true}),open:async({url})=>{
+   const query=new URL(url).searchParams;
+   assert.equal(query.get('native_enrollment'),'true');
+   assert.equal(query.get('mobile_auth_tab'),'true');
+   return {url:id+'://auth/complete#state='+state+'&code='+code};
+ }};
+ for(const enrollment of ['link','register']){
+   const send=async(path,payload)=>{
+     if(path==='/mobile/begin-direct')return {state,verifier};
+     assert.equal(path,'/mobile/exchange-direct');
+     assert.deepEqual(payload,{state,verifier,code});
+     return {enrollment};
+   };
+   assert.deepEqual(await signIn({App,NativeAuth,send,request:assert.fail,provider:'google',direct:true,nativeEnrollment:true}),{enrollment});
+ }
+});
+test('unsupported browser cannot silently open the web app',async()=>{
+ await assert.rejects(signIn({NativeAuth:{available:async()=>({supported:false})},Browser:{open:assert.fail},send:assert.fail,provider:'google',direct:true,nativeEnrollment:true}),/Chrome/);
+});
