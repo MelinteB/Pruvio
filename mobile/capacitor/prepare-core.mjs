@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.20';
+const apkVersion='1.0.26';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -29,11 +29,11 @@ fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-
 fs.copyFileSync(path.join(here,'native/mobile-navigation.mjs'),path.join(root,'src/mobile-navigation.mjs'));
 
 fs.copyFileSync(path.join(here,'native/foreground-location.mjs'),path.join(root,'src/foreground-location.mjs'));
-for(const name of ['PromotionsPreview.jsx','Rewards.jsx']){
+for(const name of ['PromotionsPreview.jsx','Rewards.jsx','receiptPosition.js']){
   const p=path.join(root,'src',name);
   const s=fs.readFileSync(p,'utf8');
   if(!s.includes('navigator.geolocation'))throw Error('Review location overlay: '+name);
-  fs.writeFileSync(p,"import {registerPlugin as registerGeoPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';\nimport {makeLocation} from './foreground-location.mjs';\nconst mobileLocation=makeLocation(registerGeoPlugin('Geolocation'));\n"+s.replaceAll('navigator.geolocation','mobileLocation'));
+  fs.writeFileSync(p,"import {registerPlugin as registerGeoPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';\nimport {makeLocation} from './foreground-location.mjs';\nconst mobileLocation=makeLocation(registerGeoPlugin('Geolocation'),"+(name==='receiptPosition.js')+");\n"+s.replaceAll('navigator.geolocation','mobileLocation'));
 }
 overlay('Rewards.jsx','Map preview requires a Google Maps Embed API key','Map preview unavailable');
 const adapter=path.join(root,'src/android-native-preview.js');
@@ -45,7 +45,7 @@ overlay('main.jsx',"if ('serviceWorker' in navigator) navigator.serviceWorker.re
 overlay('main.jsx',"if ('serviceWorker' in navigator) {", "if (false && 'serviceWorker' in navigator) {");
 fs.copyFileSync(path.join(here,'native/BiometricUnlock.jsx'),path.join(root,'src/BiometricUnlock.jsx'));
 fs.copyFileSync(path.join(here,'native/biometric-unlock.mjs'),path.join(root,'src/biometric-unlock.mjs'));
-overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {BiometricGate,clearBiometricPreference} from './BiometricUnlock.jsx';");
+overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {BiometricGate} from './BiometricUnlock.jsx';");
 overlay('Account.jsx',"import Notifications from './Notifications';","import Notifications from './Notifications';\nimport {BiometricSettings} from './BiometricUnlock.jsx';");
 overlay('Account.jsx','description={t("Password and passkeys" )}><Panel','description={t("Password and biometric unlock")}><BiometricSettings/><Panel');
 overlay('main.jsx','</React.Fragment>}</div></Context.Provider>;','</React.Fragment>}</div></BiometricGate></Context.Provider>;');
@@ -54,7 +54,7 @@ fs.copyFileSync(path.join(here,'native/notification-route.mjs'),path.join(root,'
 overlay('Notifications.jsx','export default function Notifications({ embedded = false }) {','function LegacyNotifications({ embedded = false }) {');
 fs.appendFileSync(path.join(root,'src/Notifications.jsx'),"\nexport {default} from './NativeNotifications.jsx';\n");
 overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {NativeNotificationBridge,clearNativeNotifications} from './NativeNotifications.jsx';");
-overlay('main.jsx',"    await send('/auth/logout');","    await send('/auth/logout');\n    await clearNativeNotifications();\n    clearBiometricPreference(session?.user?.id);");
+overlay('main.jsx',"    await send('/auth/logout');","    await send('/auth/logout');\n    await clearNativeNotifications();");
 overlay('main.jsx',"}}><div className={user ?", "}}><NativeNotificationBridge/><BiometricGate key={user?.id||\'guest\'}><div className={user ?");
 overlay('api.js',"async function performRequest(path,options){", `async function performRequest(path,options){
  if (options.method && options.method !== 'GET' && (/^\\/commerce\\/(?:billing|upgrade-request|credits)(?:\\/|$)/.test(path))) throw new Error('Paid plan changes are not available in this Android preview.');
@@ -92,6 +92,19 @@ if(environment==='staging'){
   overlay('main.jsx','  static getDerivedStateFromError() {','  componentDidCatch(error,info) { if(window.location.pathname==="/account") console.error("[Pruvs Android Account route]",error?.name,info?.componentStack); }\n  static getDerivedStateFromError() {');
 }
 
+fs.copyFileSync(path.join(here,'native/device-login.mjs'),path.join(root,'src/device-login.mjs'));
+overlay('Auth.jsx','    accept(result);',`    if(result?.user?.id){
+      remember(result.user.id);
+      sessionStorage.setItem('pruvs-enroll-user',String(result.user.id));
+    }
+    accept(result);`);
+overlay('Auth.jsx',"\n </form>}\n {(mode==='login'",`
+ </form>}
+ {mode==='login'&&!challenge&&deviceFor()&&<button type="button" className="secondary full" style={{marginTop:12,display:'flex',justifyContent:'center',alignItems:'center',gap:8}} disabled={busy} onClick={()=>run(async()=>{
+    const session=await fingerprintLogin(language);
+    signed(session);
+ })}><Fingerprint size={22}/> {language==='ro'?'Autentificare cu amprenta':'Sign in with fingerprint'}</button>}
+ {(mode==='login'`);
 overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const [refreshingProviders,setRefreshingProviders]=useState(false);
   const [mobileAttempt,setMobileAttempt]=useState(null);
@@ -102,16 +115,18 @@ overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/soci
   }
   useEffect(()=>{
     const reload=()=>{socialProviders.reload().catch(()=>{})};
-    window.addEventListener('online',reload);
-    return()=>window.removeEventListener('online',reload);
+    window.addEventListener('online',reload); window.addEventListener('focus',reload);
+    return()=>{window.removeEventListener('online',reload);window.removeEventListener('focus',reload)};
   },[]);`);
 overlay('Auth.jsx','    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,p.enabled===true]))}',`    <>
-    {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
+    {socialProviders.loading||refreshingProviders?<p role="status">{language==='ro'?'Se încarcă serviciile de autentificare…':'Loading sign-in services…'}</p>:socialProviders.error||socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.native_enrollment||!socialProviders.data?.providers?.some(p=>p.enabled===true)?<div className="panel"><p role="status">{language==='ro'?'Serviciile externe nu sunt disponibile momentan. Poți folosi emailul și parola.':'External sign-in is currently unavailable. You can still use email and password.'}</p><button className="secondary full" type="button" disabled={busy||refreshingProviders} onClick={refreshProviders}>{language==='ro'?'Reîncearcă':'Retry sign-in services'}</button></div>:null}
     {mobileAttempt&&<div className="panel"><button type="button" className="secondary full" onClick={()=>mobileAttempt.abort()}>{language==='ro'?'Anulează autentificarea':'Cancel sign-in'}</button></div>}
-    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_direct_return===4&&p.enabled===true]))}`);
+    <LoginMethodGrid enabledProviders={Object.fromEntries((socialProviders.data?.providers||[]).map(p=>[p.id,socialProviders.data.mobile_direct_return===4&&socialProviders.data.native_enrollment===true&&p.enabled===true]))}`);
 overlay('Auth.jsx','      disabled={busy} onChoose={chooseLoginMethod} />}','      disabled={busy||refreshingProviders} onChoose={chooseLoginMethod} /></>}');
 overlay('Auth.jsx',"import LoginMethodGrid from './LoginMethodGrid';", `import LoginMethodGrid from './LoginMethodGrid';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
+import {remember,deviceFor} from './device-login.mjs';
+import {fingerprintLogin} from './BiometricUnlock.jsx';
 import {signIn} from './native-sign-in.mjs';
 const mobileApp=registerPlugin('App'),mobileBrowser=registerPlugin('Browser'),mobileExternal=registerPlugin('AppLauncher'),nativeAuth=registerPlugin('PruvsAuthTab');`);
 overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIComponent(provider)+'/start?mode=login&next='+
@@ -119,13 +134,18 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
   }
   function startMobileLogin(provider){
     if(busy)return;
-    if(socialProviders.data?.mobile_direct_return!==4){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
+    if(socialProviders.data?.mobile_direct_return!==4||!socialProviders.data?.native_enrollment){setError(language==='ro'?'Autentificarea socială necesită o actualizare. Încearcă din nou.':'Secure sign-in is unavailable. Refresh sign-in services or update Pruvs.');return;}
     const controller=new AbortController();
     setMobileAttempt(controller);
     return run(async()=>{
       try{
-        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,NativeAuth:nativeAuth,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true});
-        if(result)signed(result);
+        const result=await signIn({App:mobileApp,Browser:mobileBrowser,External:mobileExternal,NativeAuth:nativeAuth,request,send,provider,language,origin:${JSON.stringify(origin)},signal:controller.signal,direct:true,nativeEnrollment:true});
+        if(result?.enrollment){
+          const route=result.enrollment==='link'?'/login?social=link':'/register?social=pending';
+          sessionStorage.removeItem('pruvs-pending-register');
+          setChallenge(null);setSocialPending(null);setSocialNotice('');
+          navigate(route+'&next='+encodeURIComponent(safeNext(returnTo)),{replace:true});
+        }else if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
 overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false; // Android preview: Play Billing not yet integrated.");
@@ -140,8 +160,9 @@ overlay('PromotionsPreview.jsx','window.setTimeout(()=>setFailed(true),12000)','
 for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
 }
-if(environment==='staging')execFileSync('npm',['test','--','src/android-account-recovery.test.jsx'],{cwd:root,stdio:'inherit'});
-execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
+fs.copyFileSync(path.join(here,'native/receipt-resume.test.jsx'),path.join(root,'src/receipt-resume.test.jsx'));
+execFileSync('npm',['test','--','src/receipt-resume.test.jsx',...(environment==='staging'?['src/android-account-recovery.test.jsx']:[])],{cwd:root,stdio:'inherit'});
+execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOCATION_TEST_MODE:String(environment==='staging'),VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});

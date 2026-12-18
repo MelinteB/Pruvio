@@ -100,3 +100,11 @@
  .pruvs-v12-actions{display:grid;grid-template-columns:1fr}
  .pruvs-v12-actions button,.pruvs-v12-actions .pruvs-v12-submit{width:100%;min-width:0}
 }
+.pruvs-v12-overlay{align-items:safe center;max-height:100dvh}
+.pruvs-v12-dialog{max-height:min(84dvh,780px)!important;overscroll-behavior:contain}
+.receipt-position{display:grid;gap:10px;padding:14px;border:1px solid #8799b655;border-radius:16px;margin-block:12px;text-align:left;min-width:0}
+.receipt-position small{line-height:1.45}
+.receipt-position .receipt-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:10px}
+.receipt-position .receipt-pair label{display:grid;min-width:0;font-size:14px;gap:4px}
+.receipt-position .receipt-pair input{min-width:0;width:100%;padding:10px 6px;font-size:16px}
+.receipt-position [role=alert]{color:var(--danger,#b43240)}
