@@ -913,3 +913,5 @@ def test_upload_review_protocol_and_usage(monkeypatch):
         submit({})
     assert legacy.value.status_code==422
     assert finishes==[('reservation',False)]*2
+
+from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates
