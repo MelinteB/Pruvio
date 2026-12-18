@@ -17,7 +17,7 @@ final class PruvsController: CAPBridgeViewController {
 final class PruvsAuthTab: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
     let identifier = "PruvsAuthTab"
     let jsName = "PruvsAuthTab"
-    let pluginMethods = [
+    let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
@@ -68,7 +68,7 @@ final class PruvsAuthTab: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresen
 final class PruvsBiometrics: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PruvsBiometrics"
     let jsName = "PruvsBiometrics"
-    let pluginMethods = [
+    let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "authenticate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise)
     ]
