@@ -451,6 +451,11 @@ def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
         else:
             tokens = _fetch(TOKEN[provider], method="POST", data=data)
         identity = _oidc_identity(provider, tokens, client_id, flow["nonce"])
+        # A complete, verified LinkedIn ID token already supplies the identity.
+        # Avoid an extra external request unless a profile claim is missing.
+        if (provider == "linkedin" and identity["verified"] and
+                "@" in identity["email"] and identity["name"]):
+            return identity
         if provider in ("linkedin", "yahoo"):
             access = tokens.get("access_token")
             if not isinstance(access, str) or not access:
@@ -645,8 +650,8 @@ def _rejected_google_code_response(provider, request, flow, db):
     Otherwise send the browser back to the sign-in page to restart the flow.
     """
     if flow.get("direct_mobile"):
-        from app.react_app.mobile_return import direct_page
-        return direct_page(flow,request)
+        from app.react_app.mobile_return import fail_direct
+        return fail_direct(db, flow, request)
     destination = "/login?social_error=retry"
     if flow.get("mode") == "login":
         if _has_live_pruvs_session(request, db):
@@ -671,8 +676,8 @@ def _rejected_google_code_response(provider, request, flow, db):
 def _callback_failure(provider, request, flow, db, reason="retry"):
     # Only a verified flow can carry a next URL or select the account page.
     if flow.get("direct_mobile"):
-        from app.react_app.mobile_return import direct_page
-        return direct_page(flow,request)
+        from app.react_app.mobile_return import fail_direct
+        return fail_direct(db, flow, request)
     if flow.get("mode") == "link" and _has_live_pruvs_session(request, db):
         destination = "/account?social_error=" + reason + "#account-social"
     else:
@@ -717,6 +722,9 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
         response.headers["Referrer-Policy"]="no-referrer"
         return response
     if error or not code or len(code) > 2048:
+        # Keep provider details, codes and account identifiers out of logs.
+        logger.warning("social_authorization_incomplete provider=%s reason=%s",
+                       provider, "denied" if error == "access_denied" else "invalid_response")
         return finish(_callback_failure(provider, request, flow, db, "cancelled"))
     client_id, client_secret, _ = _client(provider)
     try:

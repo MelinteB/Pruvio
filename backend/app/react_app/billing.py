@@ -21,7 +21,7 @@ from app.models.pruvs_billing import (PruvsPlanConfig, PruvsStripeAccount,
 from app.react_app.auth import current, admin
 from app.react_app.admin_reporting import acquisition_rows, day_window, escaped_like
 from app.react_app.stripe_tax_policy import catalog_tax_policy
-from app.react_app.subscription_schedule import lower_tier, schedule_downgrade, pending_downgrade, cancel_downgrade
+from app.react_app.subscription_schedule import pending_downgrade, cancel_downgrade
 from app.react_app.staging_stripe_catalog import ready as stage_catalog_ready, core_diagnostic, core_portal_id, resolve_core_portal
 from app.react_app.plan_catalog import PLAN_NAMES, get_plan, plan_catalog, update_plan, credit_costs, update_credit_costs
 
@@ -100,11 +100,20 @@ def stripe_account(db, uid):
     return row
 
 
+def changes_enabled():
+    staging = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').strip().lower() == 'true'
+    production = os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').strip().lower() == 'true'
+    return ((staging, production, live_mode()) in ((True, False, False), (False, True, True))
+            and stage_catalog_ready('core'))
+
+
 def billing_snapshot(db, uid):
     row = db.get(PruvsStripeAccount, uid)
     current_price=None
     pending_change=None
     scheduled_downgrade=None
+    invoice_url=None
+    verified=False
     if row and row.subscription_id and row.customer_id and enabled():
         try:
             api=stripe_sdk(require_enabled=False)
@@ -114,11 +123,26 @@ def billing_snapshot(db, uid):
                 current_price={'price_minor':read(price,'unit_amount'),'currency':read(price,'currency'),
                                'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
             sub=api.v1.subscriptions.retrieve(row.subscription_id)
+            items=read(read(sub,'items'),'data',[]) or []
+            if (identifier(sub)!=row.subscription_id or identifier(read(sub,'customer'))!=row.customer_id
+                    or read(sub,'livemode') is not live_mode()):
+                raise ValueError('Unverified subscription')
             pending_change=bool(read(sub,'schedule') or read(sub,'pending_update'))
             scheduled_downgrade=pending_downgrade(api,sub,'core')
+            verified=(len(items)==1 and identifier(read(items[0],'price'))==row.price_id
+                      and read(sub,'status')=='active' and not read(sub,'cancel_at')
+                      and not read(sub,'cancel_at_period_end') and not read(sub,'pause_collection'))
+            if (read(sub,'pending_update') or row.status=='past_due') and identifier(read(sub,'latest_invoice')):
+                invoice=api.v1.invoices.retrieve(identifier(read(sub,'latest_invoice')))
+                if (read(invoice,'status')=='open' and identifier(read(invoice,'customer'))==row.customer_id
+                        and _invoice_subscription_id(invoice)==row.subscription_id):
+                    invoice_url=_stripe_https(read(invoice,'hosted_invoice_url'))
         except Exception:
             pass
     return {
+        'can_change_plan':bool(row and verified and enabled() and changes_enabled() and not pending_change
+                               and row.status=='active' and not row.cancel_at_period_end),
+        'pending_invoice_url':invoice_url,
         'current_price_id': row.price_id if row else None,
         'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade,
         'payment_available': enabled() and stage_catalog_ready('core') and bool(os.getenv('STRIPE_SECRET_KEY')) and bool(webhook_secret()),
@@ -184,62 +208,33 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
 
 @router.post('/change-plan')
 def change_plan(body:dict, identity=Depends(current), db=Depends(get_db)):
-    staging = os.getenv('PRUVS_PLATFORM_COMBINED_STAGING', '').lower() == 'true'
-    production = os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION', '').lower() == 'true'
-    if (staging, production, live_mode()) not in ((True, False, False), (False, True, True)) or not stage_catalog_ready('core'):
+    if not changes_enabled():
         raise HTTPException(503,'Subscription change setup is pending.')
     stripe=stripe_sdk()
     key=str(body.get('plan','')).strip().lower()
     if key=='pro':key='business'
     if key not in ('plus','business'):
         raise HTTPException(422,'Choose Plus or Pro.')
+    uid=identity[0].id
+    db.query(User).filter_by(id=uid).with_for_update().one()
     row=subscribed(identity,db)
     offer=get_plan(db,key)
     if row.status!='active' or not row.customer_id or not offer['stripe_ready']:
         raise HTTPException(409,'An active subscription and published target plan are required.')
-    if row.price_id==offer['stripe_price_id']:
-        raise HTTPException(409,'This is already your current plan.')
+    if row.plan not in ('plus','business') or row.plan==key or row.price_id==offer['stripe_price_id']:
+        raise HTTPException(409,'Choose a different paid plan.')
     from app.react_app.staging_stripe_catalog import verify_price
+    from app.react_app.plan_change import prepare
     try:
-        product_id=verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],offer['interval'],offer['interval_count'],offer['currency'],live=live_mode())
+        verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],offer['interval'],offer['interval_count'],offer['currency'],live=live_mode())
         sub=stripe.v1.subscriptions.retrieve(row.subscription_id)
-        items=read(read(sub,'items'),'data',[]) or []
-        if (read(sub,'livemode') is not live_mode() or identifier(read(sub,'customer'))!=row.customer_id or read(sub,'status')!='active'
-            or read(sub,'cancel_at_period_end') or read(sub,'pending_update') or read(sub,'schedule')
-            or len(items)!=1 or read(items[0],'quantity',1)!=1
-            or identifier(read(items[0],'price'))!=row.price_id):
-            raise HTTPException(409,'Resolve the existing subscription change or cancellation first.')
-        open_invoices=stripe.v1.invoices.list({'subscription':row.subscription_id,'status':'open','limit':1})
-        if read(open_invoices,'data',[]):
-            raise HTTPException(409,'Resolve the open invoice before changing plans.')
-        if lower_tier('core',row.plan,key):
-            return schedule_downgrade(stripe,sub,offer,'core',row.current_period_end,body.get('confirm_downgrade'))
-        config=stripe.v1.billing_portal.configurations.create({
-            'name':'Pruvs Core change '+key,
-            'default_return_url':base_url()+'/account?stripe=changed#membership',
-            'features':{'payment_method_update':{'enabled':True},'subscription_update':{'enabled':True,'default_allowed_updates':['price'],
-                'proration_behavior':'always_invoice',
-                'products':[{'product':product_id,'prices':[offer['stripe_price_id']]}]}}},
-            {'idempotency_key':'pruvs-core-change-v2-'+hashlib.sha256(offer['stripe_price_id'].encode()).hexdigest()})
-        session=stripe.v1.billing_portal.sessions.create({'customer':row.customer_id,
-            'configuration':identifier(config),'return_url':base_url()+'/account#membership',
-            'locale':'ro' if body.get('language')=='ro' else 'en',
-            'flow_data':{'type':'subscription_update_confirm',
-                'subscription_update_confirm':{'subscription':row.subscription_id,
-                    'items':[{'id':identifier(items[0]),'price':offer['stripe_price_id'],'quantity':1}]},
-                'after_completion':{'type':'redirect','redirect':{'return_url':base_url()+'/account?stripe=changed#membership'}}}})
-        url=read(session,'url')
-        parsed=urlparse(url or '')
-        if parsed.scheme!='https' or not parsed.hostname or not (parsed.hostname=='stripe.com' or parsed.hostname.endswith('.stripe.com')) or parsed.username or parsed.password:
-            raise ValueError('Invalid portal destination')
-        return {'url':url}
+        return prepare(stripe,row,sub,offer,live_mode(),db,body)
     except HTTPException:
         raise
     except Exception as exc:
         import logging
-        logging.getLogger('pruvs.billing').warning('Stripe plan-change confirmation failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
-        raise HTTPException(502,'Stripe could not open the plan change confirmation.')
-
+        logging.getLogger('pruvs.billing').warning('Stripe plan change failed: %s code=%s param=%s',type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None))
+        raise HTTPException(502,'Unable to verify the plan change. Refresh billing before retrying.') from exc
 
 
 def subscribed(identity, db):
@@ -299,6 +294,30 @@ def resume(identity=Depends(current), db=Depends(get_db)):
     return {'ok': True, 'cancel_at_period_end': row.cancel_at_period_end}
 
 
+def payment_portal_id(stripe):
+    # A default portal with price updates would bypass the paid change controls.
+    if not live_mode():
+        return core_portal_id() or resolve_core_portal(stripe)
+    api=stripe.v1.billing_portal.configurations
+    def allowed(config):
+        features=read(config,'features')
+        cancel=read(features,'subscription_cancel')
+        return (read(config,'active') is True and read(config,'livemode') is True
+                and read(read(features,'subscription_update'),'enabled') is False
+                and read(read(features,'payment_method_update'),'enabled') is True
+                and (read(cancel,'enabled') is False or read(cancel,'mode')=='at_period_end'))
+    configured=(os.getenv('CORE_STRIPE_PORTAL_CONFIG_ID') or os.getenv('STRIPE_PORTAL_CONFIG_ID','')).strip()
+    if configured.startswith('bpc_'):
+        configured_portal=api.retrieve(configured)
+        if identifier(configured_portal)==configured and allowed(configured_portal):
+            return configured
+    page=api.list({'active':True,'limit':100})
+    candidates=[identifier(c) for c in read(page,'data',[]) if read(c,'name')=='Pruvs Core RON' and allowed(c)]
+    if read(page,'has_more') or len(candidates)!=1 or not candidates[0]:
+        raise ValueError('Core payment portal not uniquely verified')
+    return candidates[0]
+
+
 @router.post('/portal')
 def portal(body:dict, identity=Depends(current), db=Depends(get_db)):
     stripe = stripe_sdk()
@@ -307,11 +326,7 @@ def portal(body:dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'There is no billing customer on this account.')
     try:
         params = {'customer': row.customer_id, 'locale':'ro' if body.get('language')=='ro' else 'en', 'return_url': base_url()+'/account#membership'}
-        config = (os.getenv('CORE_STRIPE_PORTAL_CONFIG_ID') or os.getenv('STRIPE_PORTAL_CONFIG_ID', '')).strip()
-        if os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true':
-            config=core_portal_id() or resolve_core_portal(stripe)
-        if config:
-            params['configuration'] = config
+        params['configuration'] = payment_portal_id(stripe)
         session = stripe.v1.billing_portal.sessions.create(params)
     except Exception:
         raise HTTPException(502, 'Billing portal is not yet configured in Stripe.')
@@ -357,6 +372,11 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
         balance = client.v1.balance.retrieve()
         result['api_connected'] = True
         result['mode_verified'] = read(balance, 'livemode') is (mode == 'live')
+        if result['mode_verified']:
+            try:
+                result['portal_verified']=bool(payment_portal_id(client))
+            except Exception:
+                result['portal_verified']=False
     except Exception:
         result['message'] = 'Unable to verify Stripe API; check key, Balance read permission and environment.'
     return result
@@ -705,6 +725,8 @@ def _sync_paid(db, subscription, stripe, invoice=None):
             if (read(verified,'livemode') is not live_mode() or read(meta,'pruvs_app')!='core'
                 or plan not in ('plus','business') or read(verified,'currency')!=read(invoice,'currency')):
                 return None
+    same_period = bool(previous and previous.subscription_id==sub_id and
+                       getattr(previous,'current_period_end',None)==period_end(subscription))
     row = previous or stripe_account(db,uid)
     row.customer_id = customer_id
     row.subscription_id = sub_id
@@ -719,9 +741,22 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     if current is None:
         current=DemoSubscription(user_id=uid)
         db.add(current)
+    # A paid mid-cycle upgrade keeps the original allowance window. The
+    # pair distinguishes a verified billing period from legacy activation times.
+    keep_period = (same_period and getattr(current,'status',None)=='stripe_paid'
+                   and getattr(current,'expires_at',None)==row.current_period_end
+                   and getattr(current,'activated_at',None) is not None)
+    if not keep_period:
+        start=dt(read(items[0],'current_period_start') or read(subscription,'current_period_start'))
+        if start and start<row.current_period_end:
+            current.activated_at=start
+            current.expires_at=row.current_period_end
+        else:
+            if not same_period or not getattr(current,'activated_at',None):
+                current.activated_at=datetime.utcnow()
+            current.expires_at=None
     current.plan=plan
     current.status='stripe_paid'
-    current.activated_at=datetime.utcnow()
     return uid
 
 
@@ -796,7 +831,7 @@ def _stripe_https(url):
     parsed = urlparse(url)
     if parsed.scheme != 'https' or not parsed.hostname:
         return None
-    return url if parsed.hostname=='stripe.com' or parsed.hostname.endswith('.stripe.com') else None
+    return url if not parsed.username and not parsed.password and (parsed.hostname=='stripe.com' or parsed.hostname.endswith('.stripe.com')) else None
 
 
 def send_invoice_notice(invoice_id):

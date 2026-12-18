@@ -69,7 +69,7 @@ def pending_downgrade(stripe,sub,application):
     return {'plan':target,'effective_at':datetime.fromtimestamp(effective,timezone.utc).isoformat(),
             'price_id':target_price}
 
-def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
+def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed,*,operation=None):
     if confirmed is not True:
         raise HTTPException(422,'Confirm the downgrade and its effective date.')
     items=read(read(sub,'items'),'data',[]) or []
@@ -98,12 +98,18 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
         raise HTTPException(409,'Changing billing currency requires assisted scheduling.')
     next_end=next_phase_end(end,offer['interval'],offer['interval_count'])
     subscription_id=ident(sub)
-    token=hashlib.sha256((subscription_id+str(end)+offer['stripe_price_id']+uuid4().hex).encode()).hexdigest()
+    token=hashlib.sha256((subscription_id+str(end)+offer['stripe_price_id']+(operation or uuid4().hex)).encode()).hexdigest()
     api=stripe.v1.subscription_schedules
-    schedule=api.create({'from_subscription':subscription_id},{'idempotency_key':'pruvs-downgrade-create-'+token})
+    options={'idempotency_key':'pruvs-downgrade-create-'+token}
+    try:
+        schedule=api.create({'from_subscription':subscription_id},options)
+    except Exception:
+        # A lost response must replay the same create, never create a second schedule.
+        schedule=api.create({'from_subscription':subscription_id},options)
     schedule_id=ident(schedule)
     if (not schedule_id or read(schedule,'livemode') is not expected_live(application)
-        or ident(read(schedule,'subscription'))!=subscription_id or read(schedule,'status')!='active'):
+        or ident(read(schedule,'subscription'))!=subscription_id or read(schedule,'status')!='active'
+        or ident(read(schedule,'customer'))!=ident(read(sub,'customer'))):
         raise ValueError('Unexpected schedule ownership or state')
     try:
         current_phase=read(schedule,'current_phase')
@@ -158,7 +164,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
         # Record the exact failing source line, not customer data or request bodies.
         frames=traceback.extract_tb(exc.__traceback__)
         location=next((str(frame.lineno) for frame in reversed(frames) if frame.filename.endswith('subscription_schedule.py')),'unknown')
-        log.warning('Sandbox downgrade schedule update failed: line=%s type=%s code=%s param=%s request_id=%s',location,type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None),getattr(exc,'request_id',None))
+        log.warning('Stripe downgrade schedule update failed: line=%s type=%s code=%s param=%s request_id=%s',location,type(exc).__name__,getattr(exc,'code',None),getattr(exc,'param',None),getattr(exc,'request_id',None))
         # A network error may mean Stripe accepted the update. Inspect it before
         # releasing anything; never release an uncertain or changed schedule.
         try:
@@ -170,7 +176,7 @@ def schedule_downgrade(stripe,sub,offer,application,paid_until,confirmed):
                     api.release(schedule_id,{})
                 raise ValueError('Schedule update failed')
         except Exception as recovery_error:
-            log.warning('Sandbox downgrade recovery: type=%s code=%s param=%s',type(recovery_error).__name__,getattr(recovery_error,'code',None),getattr(recovery_error,'param',None))
+            log.warning('Stripe downgrade recovery: type=%s code=%s param=%s',type(recovery_error).__name__,getattr(recovery_error,'code',None),getattr(recovery_error,'param',None))
             raise HTTPException(502,'Downgrade scheduling could not be verified. Refresh billing before retrying.')
     result=pending_downgrade(stripe,{'id':subscription_id,'customer':read(sub,'customer'),'schedule':ident(updated)},application)
     if not result:raise HTTPException(502,'Downgrade scheduling could not be verified. Refresh billing before retrying.')
