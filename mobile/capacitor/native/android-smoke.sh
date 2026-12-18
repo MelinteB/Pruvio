@@ -15,7 +15,15 @@ for attempt in $(seq 1 30); do
   fi
   sleep 2
 done
+# Wait for boot animation and the launcher to settle before cold-starting
+# Chromium. Do not mask an app ANR or skip the WebView assertions.
+for attempt in $(seq 1 30); do
+  [[ "$(adb shell getprop init.svc.bootanim | tr -d '\r')" == stopped ]] && break
+  sleep 2
+done
 adb shell wm dismiss-keyguard
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+sleep 10
 adb logcat -c
 adb install delivery/pruvs-core-qa.apk
 adb shell am start -W -n io.pruvs.core.qa/io.pruvs.core.MainActivity

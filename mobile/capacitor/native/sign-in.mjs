@@ -97,6 +97,13 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
         if(!returnCode&&!callbackFailed&&!alreadyReturned)return null;
       }
       onReturn(result?.url);
+      // An earlier duplicate callback may have reported retry before the
+      // provider exchange completed. Only accept the original state-bound code.
+      if(callbackFailed&&!returnCode&&!alreadyReturned){
+        const grace=Math.min(deadline,Date.now()+2000);
+        while(!signal?.aborted&&callbackFailed&&!returnCode&&!alreadyReturned&&Date.now()<grace)
+          await wait(grace-Date.now());
+      }
       if(!callbackSeen&&!callbackFailed&&!alreadyReturned)throw Error(failed);
     }else if(external){
       const launched=await External.openUrl({url});

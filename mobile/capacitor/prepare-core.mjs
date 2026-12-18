@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.22';
+const apkVersion='1.0.23';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -98,11 +98,13 @@ overlay('Auth.jsx','    accept(result);',`    if(result?.user?.id){
       sessionStorage.setItem('pruvs-enroll-user',String(result.user.id));
     }
     accept(result);`);
-overlay('Auth.jsx',' {socialNotice && <Message error={socialNotice}/>}',` {socialNotice && <Message error={socialNotice}/>}
- {mode==='login'&&deviceFor()&&<button type="button" className="secondary full" disabled={busy} onClick={()=>run(async()=>{
+overlay('Auth.jsx',"\n </form>}\n {(mode==='login'",`
+ </form>}
+ {mode==='login'&&!challenge&&deviceFor()&&<button type="button" className="secondary full" style={{marginTop:12,display:'flex',justifyContent:'center',alignItems:'center',gap:8}} disabled={busy} onClick={()=>run(async()=>{
     const session=await fingerprintLogin(language);
     signed(session);
- })}><Fingerprint size={22}/> {language==='ro'?'Autentificare cu amprenta':'Sign in with fingerprint'}</button>}`);
+ })}><Fingerprint size={22}/> {language==='ro'?'Autentificare cu amprenta':'Sign in with fingerprint'}</button>}
+ {(mode==='login'`);
 overlay('Auth.jsx','  const socialProviders = useLoad(() => request(\'/auth/social/providers\'), []);',`  const socialProviders = useLoad(() => request('/auth/social/providers'), []);
   const [refreshingProviders,setRefreshingProviders]=useState(false);
   const [mobileAttempt,setMobileAttempt]=useState(null);
