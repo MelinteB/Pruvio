@@ -144,15 +144,38 @@ jobs:
             --key-pass env:PRUVS_ANDROID_QA_KEYSTORE_PASSWORD \
             --out "$tmp/signed.apk" pruvs-core-qa.apk
           unset PRUVS_ANDROID_QA_KEYSTORE_PASSWORD
-          "$build_tools/apksigner" verify --print-certs --verbose "$tmp/signed.apk" > "$tmp/certs.txt"
-          mapfile -t digests < <(awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:/ {sub(/^[^:]*:/, ""); gsub(/[[:space:]:]/, ""); print tolower($0)}' "$tmp/certs.txt")
-          printf 'Configured SHA-256: %s\n' "$expected"
-          printf 'Observed APK signer SHA-256 (%s signer(s)):\n' "${#digests[@]}"
-          printf '%s\n' "${digests[@]}"
-          if [[ ${#digests[@]} -ne 1 ]] || [[ "${digests[0]:-}" != "$expected" ]]; then
-            echo '::error::QA APK signer does not match the pinned certificate. No APK will be published.'
-            exit 1
-          fi
+          # Verify the APK with Android tooling, then hash the returned DER certificate
+          # bytes rather than relying on SDK-dependent human-readable signer labels.
+          "$build_tools/apksigner" verify --print-certs-pem --verbose "$tmp/signed.apk" > "$tmp/certs.txt"
+          python3 - "$tmp/certs.txt" "$expected" <<'PY'
+          import base64
+          import hashlib
+          import pathlib
+          import re
+          import sys
+
+          report = pathlib.Path(sys.argv[1]).read_bytes()
+          pin = sys.argv[2]
+          certificates = re.findall(
+              rb'-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----',
+              report, re.DOTALL,
+          )
+          # QA APKs must have exactly one certificate, with no rotation or stamp.
+          if (len(certificates) != 1
+                  or report.count(b'-----BEGIN CERTIFICATE-----') != 1
+                  or report.count(b'-----END CERTIFICATE-----') != 1):
+              print(f'::error::Expected one QA APK signing certificate; found {len(certificates)}. No APK will be published.')
+              sys.exit(1)
+          try:
+              der = base64.b64decode(re.sub(rb'\s+', b'', certificates[0]), validate=True)
+          except ValueError:
+              sys.exit('::error::Invalid APK signer certificate encoding.')
+          observed = hashlib.sha256(der).hexdigest()
+          print(f'Configured SHA-256: {pin}')
+          print(f'Verified APK signer SHA-256: {observed}')
+          if observed != pin:
+              sys.exit('::error::QA APK signer does not match the pinned certificate. No APK will be published.')
+          PY
           mv -f -- "$tmp/signed.apk" pruvs-core-qa.apk
           fingerprint=$(printf '%s' "$expected" | sed 's/../&:/g;s/:$//' | tr '[:lower:]' '[:upper:]')
           printf '%s\n' "$fingerprint" > QA-CERTIFICATE-SHA256.txt
