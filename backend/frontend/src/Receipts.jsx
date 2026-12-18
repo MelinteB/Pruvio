@@ -1,4 +1,6 @@
 import ReceiptReview from './ReceiptReview';
+import './customer-code-v12.css';
+import {useReceiptPosition,savedPosition,point} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -268,6 +270,10 @@ export function Upload() {
       w: 100,
       h: 100
     });
+  const scanPosition=useReceiptPosition();
+  const fix=scanPosition.state;
+  const invalidPosition=!!fix.gps&&!point(fix);
+  const ro=getLanguage()==='ro';
   const abort = useRef();
   const [projectOptions,setProjectOptions]=useState([]);
   const [projectId,setProjectId]=useState(fromProject||'');
@@ -293,6 +299,7 @@ export function Upload() {
       return;
     }
     setReview(null);
+    scanPosition.reset();
     setFile(f);
     setOriginal(f);
     setCrop({
@@ -332,7 +339,7 @@ export function Upload() {
     }
   }
   async function upload(correction=null) {
-    if (!file || busy) return;
+    if (!file || busy || fix.loading || invalidPosition) return;
     setBusy(true);
     setError('');
     abort.current = new AbortController();
@@ -344,7 +351,7 @@ export function Upload() {
       try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
         if(!r?.case_id)throw new Error(getLanguage()==='ro'?'Verifică totalul și fotografiază toate prețurile.':'Check the total and include all printed prices.');
-        try{await saveLocalReceipt(user.id,r.case_id,file)}
+        try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:savedPosition(scanPosition.state))}
         catch(storageError){
           savedLocally=false;
           // Paid accounts still have their private cloud copy. A Free scan
@@ -382,6 +389,21 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
+   {file?.type.startsWith('image/')&&<div className="receipt-position">
+     <small>{ro?'Opțional pentru recompense. Locația se salvează pe acest dispozitiv cu bonul.':'Optional for rewards. Store location with this receipt on this device.'}</small>
+     <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?scanPosition.reset():scanPosition.refresh()}>
+       {scanPosition.state.loading?t("Cancel"):scanPosition.state.gps?(ro?'Elimină locația':'Remove location'):(ro?'Adaugă locația GPS':'Add GPS location')}
+     </button>
+     {fix.loading&&<small role="status">{t("Finding location…")}</small>}
+     {fix.failed&&<small role="alert">{ro?'GPS indisponibil. Permite accesul la locație sau continuă fără GPS.':'GPS unavailable. Allow location access or continue without GPS.'}</small>}
+     {fix.gps&&<>
+       <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
+         <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>scanPosition.edit(key,e.target.value)}/>
+       </label>)}</div>
+       {invalidPosition&&<small role="alert">{ro?'Verifică latitudinea (±90) și longitudinea (±180).':'Check latitude (±90) and longitude (±180).'}</small>}
+       <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>scanPosition.refresh()}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
+     </>}
+   </div>}
    {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
@@ -396,7 +418,7 @@ export function Upload() {
    {error&&<div role="alert" ref={el=>el?.scrollIntoView({block:'center'})} style={{padding:14,border:'1px solid currentColor',borderRadius:14,marginBottom:12}}>
      <strong>{error}</strong>
      {file&&<p>{getLanguage()==='ro'?'Verifică dacă se văd totalul și prețurile din dreapta. Evită reflexiile și păstrează toate rândurile în cadru.':'Check that the total and right-hand prices are visible. Avoid glare and keep every row in the frame.'}</p>}
-   </div>}{file&&<button className="primary full" disabled={!file||busy} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   </div>}{file&&<button className="primary full" disabled={!file||busy||scanPosition.state.loading||invalidPosition} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {
