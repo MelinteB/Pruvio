@@ -7,12 +7,15 @@ app=android/'app'
 java=app/'src/main/java/io/pruvs/core/MainActivity.java'
 assert java.is_file(), java
 shutil.copyfile(root/'native/MainActivity.java',java)
+shutil.copyfile(root/'native/PruvsAuthTabPlugin.java',java.parent/'PruvsAuthTabPlugin.java')
+shutil.copyfile(root/'native/PruvsBiometricPlugin.java',java.parent/'PruvsBiometricPlugin.java')
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 15',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.14"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 24',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.23"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
+s,n=re.subn(r'dependencies\s*\{', 'dependencies {\\n    implementation "androidx.browser:browser:1.9.0"\\n    implementation "androidx.biometric:biometric:1.1.0"',s,count=1); assert n==1
 gradle.write_text(s)
 # Use the existing Pruvs store icon for the generated launcher resources.
 from PIL import Image
@@ -31,6 +34,11 @@ ns='http://schemas.android.com/apk/res/android'
 ET.register_namespace('android',ns)
 manifest=app/'src/main/AndroidManifest.xml'
 tree=ET.parse(manifest); r=tree.getroot(); a=r.find('application')
+queries=r.find('queries')
+if queries is None: queries=ET.SubElement(r,'queries')
+query=ET.SubElement(queries,'intent')
+ET.SubElement(query,'action',{'{'+ns+'}name':'android.support.customtabs.action.CustomTabsService'})
+ET.SubElement(queries,'package',{'{'+ns+'}name':'com.android.chrome'})
 a.set('{'+ns+'}usesCleartextTraffic','false')
 a.set('{'+ns+'}allowBackup','false')
 a.set('{'+ns+'}icon','@mipmap/ic_launcher')

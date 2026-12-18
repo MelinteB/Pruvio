@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parent
 app=root/'ios/App/App'
 p=app/'Info.plist'
 with p.open('rb') as f: info=plistlib.load(f)
-info['NSFaceIDUsageDescription']='Unlock your active Pruvs session using Face ID.'
+info['NSFaceIDUsageDescription']='Use Face ID to unlock Pruvs and sign in on this iPhone.'
 info['NSCameraUsageDescription']='Pruvs uses the camera to scan receipts and QR codes.'
 info['NSPhotoLibraryUsageDescription']='Select receipt images to upload and organize your expenses.'
 info['NSLocationWhenInUseUsageDescription']='Find loyalty offers near you when you choose to share your location.'
@@ -38,11 +38,22 @@ swift=swift.replace(anchor,anchor+'''
         NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
     }
 ''')
-delegate.write_text(swift)
+host=json.loads((root/'capacitor.config.json').read_text())['server']['hostname']
+assert host in ('pruvs.io','pruvs-core-staging.onrender.com')
+delegate.write_text(swift+'\n'+(root/'native/PruvsIOS.swift').read_text().replace('PRUVS_API_HOST',host))
+import xml.etree.ElementTree as ET
+storyboard=next(app.rglob('Main.storyboard'))
+tree=ET.parse(storyboard)
+controller=tree.find(".//viewController[@customClass='CAPBridgeViewController']")
+assert controller is not None
+controller.set('customClass','PruvsController')
+controller.attrib.pop('customModule',None)
+controller.attrib.pop('customModuleProvider',None)
+tree.write(storyboard,encoding='utf-8',xml_declaration=True)
 # Only attach APNs capability for builds explicitly configured by the signing owner.
 if os.environ.get('PRUVS_IOS_PUSH_CONFIGURED')=='true':
     entitlements=app/'App.entitlements'
-    with entitlements.open('wb') as f: plistlib.dump({'aps-environment':os.environ.get('PRUVS_APNS_ENTITLEMENT','development')},f)
+    with entitlements.open('wb') as f: plistlib.dump({'aps-environment':'production' if host=='pruvs.io' else 'development'},f)
     project=root/'ios/App/App.xcodeproj/project.pbxproj'
     text=project.read_text()
     import re

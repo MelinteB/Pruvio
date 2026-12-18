@@ -14,6 +14,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.CookieManager;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.JSObject;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.browser.auth.AuthTabIntent;
+import androidx.browser.customtabs.CustomTabsClient;
+import java.util.Arrays;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import java.io.ByteArrayInputStream;
@@ -21,7 +27,58 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 public class MainActivity extends BridgeActivity {
+    private PluginCall pendingAuth;
+    private final ActivityResultLauncher<Intent> authLauncher =
+        AuthTabIntent.registerActivityResultLauncher(this, result -> {
+            PluginCall call = pendingAuth;
+            pendingAuth = null;
+            if (call == null) return;
+            JSObject value = new JSObject();
+            if (result.resultCode == AuthTabIntent.RESULT_OK && result.resultUri != null) {
+                value.put("url", result.resultUri.toString());
+            } else if (result.resultCode == AuthTabIntent.RESULT_CANCELED) {
+                value.put("cancelled", true);
+            } else {
+                call.reject("Native authentication did not complete");
+                return;
+            }
+            call.resolve(value);
+        });
+
+    String authBrowser() {
+        // Use the Auth Tab result contract before falling back to another
+        // supported browser that might delegate the callback to an external app.
+        if (CustomTabsClient.isAuthTabSupported(this, "com.android.chrome")) return "com.android.chrome";
+        String preferred = CustomTabsClient.getPackageName(this, Arrays.asList("com.android.chrome"));
+        if (preferred != null && CustomTabsClient.isAuthTabSupported(this, preferred)) return preferred;
+        return null;
+    }
+
+    void openAuthTab(PluginCall call, Uri url) {
+        runOnUiThread(() -> {
+            if (pendingAuth != null) { call.reject("Authentication is already active"); return; }
+            String provider = authBrowser();
+            if (provider == null || !core(url) || url.getPath() == null ||
+                !url.getPath().matches("/api/v1/auth/social/(google|linkedin|yahoo|facebook|tiktok|instagram|apple|telegram)/start") ||
+                !"true".equals(url.getQueryParameter("mobile_direct")) ||
+                !"login".equals(url.getQueryParameter("mode"))) {
+                call.reject("Invalid or unavailable native authentication"); return;
+            }
+            try {
+                pendingAuth = call;
+                AuthTabIntent tab = new AuthTabIntent.Builder().build();
+                tab.intent.setPackage(provider);
+                tab.launch(authLauncher, url, getPackageName());
+            } catch (Exception e) {
+                pendingAuth = null;
+                call.reject("Could not open native authentication");
+            }
+        });
+    }
+
     @Override public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(PruvsAuthTabPlugin.class);
+        registerPlugin(PruvsBiometricPlugin.class);
         super.onCreate(savedInstanceState);
         Bridge bridge = getBridge();
         if (bridge == null) return;

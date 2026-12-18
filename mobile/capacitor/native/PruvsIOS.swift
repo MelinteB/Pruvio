@@ -1,0 +1,124 @@
+import AuthenticationServices
+import CryptoKit
+import LocalAuthentication
+import Security
+import Capacitor
+import UIKit
+
+@objc(PruvsController)
+final class PruvsController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(PruvsAuthTab())
+        bridge?.registerPluginInstance(PruvsBiometrics())
+    }
+}
+
+@objc(PruvsAuthTab)
+final class PruvsAuthTab: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+    let identifier = "PruvsAuthTab"
+    let jsName = "PruvsAuthTab"
+    let pluginMethods = [
+        CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
+    ]
+    private var current: ASWebAuthenticationSession?
+    private weak var anchor: UIWindow?
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        anchor ?? ASPresentationAnchor()
+    }
+
+    @objc func available(_ call: CAPPluginCall) { call.resolve(["supported": true]) }
+    @objc func cancel(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.current?.cancel()
+            call.resolve()
+        }
+    }
+    @objc func open(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.current == nil, let window = self.bridge?.viewController?.view.window,
+                  let scheme = Bundle.main.bundleIdentifier,
+                  let raw = call.getString("url"), let url = URL(string: raw),
+                  url.scheme == "https", url.host == "PRUVS_API_HOST", url.port == nil,
+                  url.user == nil, url.password == nil,
+                  url.path.range(of: "^/api/v1/auth/social/[a-z]+/start$", options: .regularExpression) != nil
+            else { call.reject("Cannot start sign-in"); return }
+            self.anchor = window
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
+                DispatchQueue.main.async {
+                    self.current = nil
+                    if let callback = callback, callback.scheme == scheme,
+                       callback.host == "auth", callback.path == "/complete" {
+                        // The JS client checks state before exchanging the single-use code.
+                        call.resolve(["url": callback.absoluteString])
+                    } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                        call.resolve(["cancelled": true])
+                    } else { call.reject("Sign-in did not finish") }
+                }
+            }
+            session.presentationContextProvider = self
+            self.current = session
+            if !session.start() { self.current = nil; call.reject("Cannot open sign-in") }
+        }
+    }
+}
+
+@objc(PruvsBiometrics)
+final class PruvsBiometrics: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "PruvsBiometrics"
+    let jsName = "PruvsBiometrics"
+    let pluginMethods = [
+        CAPPluginMethod(name: "authenticate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise)
+    ]
+    private let queue = DispatchQueue(label: "io.pruvs.core.device-proof")
+    private func field(_ call: CAPPluginCall, _ name: String) -> String? {
+        guard let value = call.getString(name), value.utf8.count == 64,
+              value.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }
+        return value
+    }
+    @objc func forget(_ call: CAPPluginCall) {
+        guard let device = field(call, "device") else { call.reject("Invalid device"); return }
+        queue.async {
+            UserDefaults.standard.removeObject(forKey: "pruvs.se." + device)
+            call.resolve()
+        }
+    }
+    @objc func authenticate(_ call: CAPPluginCall) {
+        guard let device = field(call, "device"), let nonce = field(call, "nonce"),
+              let action = call.getString("action"), ["login", "enroll"].contains(action),
+              SecureEnclave.isAvailable else { call.reject("Device unavailable"); return }
+        queue.async {
+            let context = LAContext()
+            context.localizedFallbackTitle = ""
+            context.localizedReason = call.getString("reason") ?? "Pruvs"
+            let name = "pruvs.se." + device
+            let store = UserDefaults.standard
+            do {
+                let key: SecureEnclave.P256.Signing.PrivateKey
+                if action == "enroll" {
+                    guard store.data(forKey: name) == nil,
+                          let policy = SecAccessControlCreateWithFlags(nil,
+                              kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                              [.privateKeyUsage, .biometryCurrentSet], nil)
+                    else { call.reject("Enrollment unavailable"); return }
+                    key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: policy, authenticationContext: context)
+                } else {
+                    guard let blob = store.data(forKey: name) else {
+                        call.reject("Sign in again", "invalid_key"); return
+                    }
+                    key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob, authenticationContext: context)
+                }
+                // Compatibility prefix for the existing server's v1 device proof.
+                let message = Data("pruvs-android-v1:\(action):\(device):\(nonce)".utf8)
+                let proof = try key.signature(for: message).derRepresentation.base64EncodedString()
+                if action == "enroll" {
+                    // Only the hardware-wrapped representation leaves the Secure Enclave.
+                    store.set(key.dataRepresentation, forKey: name)
+                    call.resolve(["signature": proof, "public_key": key.publicKey.derRepresentation.base64EncodedString()])
+                } else { call.resolve(["signature": proof]) }
+            } catch { call.reject("Biometric verification did not finish") }
+        }
+    }
+}

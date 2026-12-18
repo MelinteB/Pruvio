@@ -101,3 +101,116 @@ test('direct mode does not offer browser passkeys or accept forged callbacks',()
  assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code,'io.pruvs.core.qa',state),code);
  assert.equal(callbackCode('io.pruvs.core.qa://auth/complete?state='+state+'&code='+code+'&extra=bad','io.pruvs.core.qa',state),null);
 });
+
+test('native authentication tab delivers callback directly without a browser handoff',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const Browser={open:async()=>{throw Error('must not use legacy browser')},addListener:async()=>{throw Error('must not add legacy listener')}};
+ const NativeAuth={available:async()=>({supported:true}),open:async({url})=>{
+   assert.equal(new URL(url).searchParams.get('mobile_direct'),'true');
+   assert.equal(new URL(url).searchParams.get('mobile_auth_tab'),'true');
+   return {url:id+'://auth/complete?state='+state+'&code='+code};
+ }};
+ const send=async(path,payload)=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/exchange-direct');assert.deepEqual(payload,{state,verifier,code});return session;
+ };
+ assert.deepEqual(await signIn({App,Browser,NativeAuth,send,request:async()=>session,provider:'google',language:'en',direct:true}),session);
+ NativeAuth.open=async()=>({cancelled:true});
+ assert.equal(await signIn({App,Browser,NativeAuth,send,request:async()=>{throw Error('cancelled')},provider:'google',language:'en',direct:true}),null);
+ NativeAuth.open=async()=>({url:'https://pruvs.io/login'});
+ await assert.rejects(signIn({App,Browser,NativeAuth,send,request:async()=>{throw Error('invalid')},provider:'google',language:'en',direct:true}),/did not finish/);
+});
+
+test('Android verifies the matching app intent even when the Auth Tab reports dismissal',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const handlers={};
+ const App={getInfo:async()=>({id}),addListener:async(k,f)=>{handlers[k]=f;return {remove(){delete handlers[k]}}}};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>{
+   handlers.appUrlOpen({url:id+'://auth/complete?state='+state+'&code='+code});
+   return {cancelled:true};
+ }};
+ const send=async(path,data)=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/exchange-direct');
+   assert.deepEqual(data,{state,verifier,code});
+   return session;
+ };
+ assert.equal(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+ assert.deepEqual(handlers,{});
+});
+
+test('cancellation during direct status cannot resume enrollment',async()=>{
+ const id='io.pruvs.core.qa',controller=new AbortController();
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const Browser={open:async()=>{},close:async()=>{},addListener:App.addListener};
+ const send=async path=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/direct-status');
+   controller.abort();
+   return {enrollment:true};
+ };
+ assert.equal(await signIn({App,Browser,send,signal:controller.signal,provider:'google',direct:true}),null);
+});
+
+test('duplicate completed callback closes the tab without minting another session',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>({url:id+'://auth/complete?state='+state+'&done=1'})};
+ const send=async path=>{assert.equal(path,'/mobile/begin-direct');return {state,verifier}};
+ assert.deepEqual(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+ await assert.rejects(signIn({App,NativeAuth,send,request:async()=>null,provider:'google',direct:true}),/did not finish/);
+});
+test('successful callback is not overwritten by duplicate retry status',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'},handlers={};
+ const App={getInfo:async()=>({id}),addListener:async(k,f)=>{handlers[k]=f;return {remove(){}}}};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>{
+   handlers.appUrlOpen({url:id+'://auth/complete?state='+state+'&code='+code});
+   return {url:id+'://auth/complete?state='+state+'&error=retry'};
+ }};
+ const send=async(path,payload)=>{if(path==='/mobile/begin-direct')return {state,verifier};assert.equal(path,'/mobile/exchange-direct');assert.equal(payload.code,code);return session};
+ assert.deepEqual(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+});
+
+test('native onboarding returns only a local action without creating a session',async()=>{
+ const id='io.pruvs.core.qa';
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const NativeAuth={available:async()=>({supported:true}),open:async({url})=>{
+   const query=new URL(url).searchParams;
+   assert.equal(query.get('native_enrollment'),'true');
+   assert.equal(query.get('mobile_auth_tab'),'true');
+   return {url:id+'://auth/complete#state='+state+'&code='+code};
+ }};
+ for(const enrollment of ['link','register']){
+   const send=async(path,payload)=>{
+     if(path==='/mobile/begin-direct')return {state,verifier};
+     assert.equal(path,'/mobile/exchange-direct');
+     assert.deepEqual(payload,{state,verifier,code});
+     return {enrollment};
+   };
+   assert.deepEqual(await signIn({App,NativeAuth,send,request:assert.fail,provider:'google',direct:true,nativeEnrollment:true}),{enrollment});
+ }
+});
+test('unsupported browser cannot silently open the web app',async()=>{
+ await assert.rejects(signIn({NativeAuth:{available:async()=>({supported:false})},Browser:{open:assert.fail},send:assert.fail,provider:'google',direct:true,nativeEnrollment:true}),/Chrome/);
+});
+
+test('LinkedIn late verified result wins over an early duplicate retry',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'},handlers={};
+ const App={getInfo:async()=>({id}),addListener:async(k,f)=>{handlers[k]=f;return {remove(){delete handlers[k]}}}};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>{
+   setTimeout(()=>handlers.appUrlOpen({url:id+'://auth/complete#state='+state+'&code='+code}),25);
+   return {url:id+'://auth/complete#state='+state+'&error=retry'};
+ }};
+ let writes=0;
+ const send=async(path,payload)=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/exchange-direct');
+   assert.deepEqual(payload,{state,verifier,code});
+   writes++;
+   return session;
+ };
+ assert.equal(await signIn({App,NativeAuth,send,request:async()=>session,provider:'linkedin',direct:true,nativeEnrollment:true}),session);
+ assert.equal(writes,1);
+ assert.deepEqual(handlers,{});
+});
