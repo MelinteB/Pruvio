@@ -30,7 +30,7 @@
     }
   },
   "ios": {
-    "contentInset": "automatic",
+    "contentInset": "never",
     "allowsLinkPreview": false,
     "webContentsDebuggingEnabled": false
   }

@@ -164,6 +164,8 @@ if(membership.split(stripe).length!==3)throw new Error('Review membership overla
 fs.writeFileSync(membershipFile,membership.replaceAll(stripe,"<Message>{language==='ro'?'Platile pentru abonamente nu sunt disponibile in aceasta versiune Android de test.':'Subscription payments are unavailable in this Android test release.'}</Message>"));
 // A broken creative must fail quickly into the compact card instead of leaving a blank poster.
 if(ios){
+  // A web reload cannot update an installed native bundle.
+  overlay('main.jsx','<ReleaseUpdateBanner />','');
   // The WKWebView local scheme is not an HTTPS origin. Share real public URLs.
   for(const name of ['Bill.jsx','Receipts.jsx','BillProjects.jsx']){
     const p=path.join(root,'src',name);

@@ -11,11 +11,25 @@ final class PruvsSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        let root = PruvsController(nibName: nil, bundle: nil)
+        let root = UIViewController()
+        root.view.backgroundColor = .systemBackground
+        let core = PruvsController(nibName: nil, bundle: nil)
         let main = UIWindow(windowScene: scene)
         window = main
         (UIApplication.shared.delegate as? AppDelegate)?.window = main
         main.rootViewController = root
+        root.addChild(core)
+        let content = core.view!
+        content.translatesAutoresizingMaskIntoConstraints = false
+        root.view.addSubview(content)
+        let safe = root.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: safe.topAnchor),
+            content.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+        ])
+        core.didMove(toParent: root)
         main.makeKeyAndVisible()
         route(connectionOptions.urlContexts)
     }
