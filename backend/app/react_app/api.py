@@ -65,7 +65,7 @@ def logout(response:Response,identity=Depends(current),db=Depends(get_db)):
     return {'ok':True}
 
 @router.post('/auth/register')
-def register(body:dict,request:Request,db=Depends(get_db)):
+def register(body:dict,request:Request,db=Depends(get_db),response:Response=None):
     limit(db,request,'registration',10)
     if not body.get('password'):raise ValueError('Password is required.')
     # Registration must work without a supported push browser or OS permission.
@@ -81,7 +81,21 @@ def register(body:dict,request:Request,db=Depends(get_db)):
         result['user'].preferred_language = body['preferred_language']
     result['user'].notifications_opt_in=notifications_opt_in
     db.commit()
+    if response is not None and result.get('created'):
+        from app.react_app.registration_draft import bind
+        bind(db,result['user'],response)
     return {'challenge_id':result['challenge_id'],'delivery':result['email_delivery'],'email':result['user'].email}
+
+@router.post('/auth/register/cancel')
+def cancel_registration(request:Request,response:Response,db=Depends(get_db)):
+    limit(db,request,'registration-cancel',15)
+    from app.react_app.registration_draft import cancel
+    from app.react_app.social_auth import SIGNUP_COOKIE,_clear
+    result=cancel(db,request,response)
+    _clear(response,SIGNUP_COOKIE)
+    response.delete_cookie('pruvs_passkey_signup',path='/api/v1/auth/passkey/signup',secure=secure(),httponly=True,samesite='strict')
+    response.delete_cookie('pruvs_webauthn',path='/',secure=secure(),httponly=True,samesite='strict')
+    return result
 
 @router.post('/auth/register/resend')
 def resend(body:dict,request:Request,db=Depends(get_db)):
@@ -132,10 +146,10 @@ def passkey_signup_start(body:dict,request:Request,response:Response,db=Depends(
     lock_email(db,email)
     existing=onboarding.find_user_by_email(db,email)
     if existing and existing.password_hash:raise HTTPException(409,'Finish your existing email registration or sign in first.')
-    user=onboarding.create_or_update_registration_user(db,phone_number=body.get('phone_number',''),
+    user,created=onboarding.create_or_update_registration_user(db,phone_number=body.get('phone_number',''),
         display_name=body.get('name',''),email=body.get('email',''),username=body.get('username'),
         phone_country=body.get('phone_country','RO'),accepted_terms=body.get('accepted_terms') is True,
-        accepted_privacy=body.get('accepted_privacy') is True,marketing_opt_in=body.get('marketing_opt_in') is True)
+        accepted_privacy=body.get('accepted_privacy') is True,marketing_opt_in=body.get('marketing_opt_in') is True,return_created=True)
     if user.password_hash:raise HTTPException(409,'Finish your existing email registration first.')
     if body.get('preferred_language') in ('ro', 'en'):
         user.preferred_language = body['preferred_language']
@@ -145,6 +159,9 @@ def passkey_signup_start(body:dict,request:Request,response:Response,db=Depends(
     row,code=onboarding.create_verification_code(db,user,'email',user.email,'passkey_registration',context_value=_signup_context(user,binding))
     delivery=onboarding._deliver('email',user.email,code,db=db,row=row)
     response.set_cookie(PASSKEY_SIGNUP_COOKIE,binding,httponly=True,secure=secure(),samesite='strict',max_age=900,path='/api/v1/auth/passkey/signup')
+    if created:
+        from app.react_app.registration_draft import bind
+        bind(db,user,response)
     return {'challenge_id':row.challenge_id,'email':user.email,'delivery':delivery}
 
 @router.post('/auth/passkey/signup/options')

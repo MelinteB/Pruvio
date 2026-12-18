@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.db.database import get_db
 from app.models.react_session import ReactChallenge, ReactSession
@@ -13,6 +13,8 @@ from app.models.user import User
 from app.react_app.auth import COOKIE, current, digest, issue, limit, secure
 
 router=APIRouter(prefix='/api/v1/mobile')
+from app.react_app.device_login import router as device_router
+router.include_router(device_router)
 BINDING='pruvs_mobile_binding'
 PATH='/api/v1/mobile'
 VALID=r'^[A-Za-z0-9_-]{43}$'
@@ -178,6 +180,7 @@ DIRECT_INIT='mobile-direct-init'
 DIRECT_STARTED='mobile-direct-start'
 DIRECT_READY='mobile-direct-ready'
 DIRECT_OAUTH='mobile-direct-oauth'
+DIRECT_DONE='mobile-direct-done'
 APP_IDS=('io.pruvs.core','io.pruvs.core.qa')
 
 class DirectBegin(BaseModel):
@@ -193,7 +196,7 @@ def begin_direct(body:DirectBegin,request:Request,response:Response,db=Depends(g
     verifier=secrets.token_urlsafe(32)
     state=proof(binding,verifier)
     now=datetime.utcnow()
-    db.execute(delete(ReactChallenge).where(ReactChallenge.purpose.in_([DIRECT_INIT,DIRECT_STARTED,DIRECT_READY,DIRECT_OAUTH]),ReactChallenge.expires_at<=now))
+    db.execute(delete(ReactChallenge).where(ReactChallenge.purpose.in_([DIRECT_INIT,DIRECT_STARTED,DIRECT_READY,DIRECT_OAUTH,DIRECT_DONE]),ReactChallenge.expires_at<=now))
     db.add(ReactChallenge(id=state,purpose=DIRECT_INIT,binding_hash=state,challenge=body.provider+':'+body.app,expires_at=now+timedelta(minutes=10)))
     db.commit()
     response.set_cookie(BINDING,binding,max_age=600,httponly=True,secure=secure(),samesite='strict',path=PATH)
@@ -232,7 +235,7 @@ def read_direct(db,provider,oauth_state):
         raise unavailable()
     return flow
 
-def direct_page(flow,request,code=None):
+def direct_page(flow,request,code=None,completed=False):
     # No provider access token, browser session, or app verifier in this page.
     # A code is usable only with the originating app's binding and verifier.
     from fastapi.responses import HTMLResponse
@@ -245,22 +248,60 @@ def direct_page(flow,request,code=None):
     if code:
         if not re.fullmatch(VALID,code):raise unavailable()
         fields['code']=code
+    elif completed:fields['done']='1'
     else:fields['error']='retry'
     query=urlencode(fields)
     auto=app+'://auth/complete#'+query
+    if flow.get('auth_tab') is True:
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(auto,status_code=303,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
     manual=('intent://auth/complete?'+query+'#Intent;scheme='+app+';package='+app+';end') if 'android' in request.headers.get('user-agent','').lower() else auto
     ro=request.headers.get('accept-language','').lower().startswith('ro')
-    title=('Autentificare finalizată' if ro else 'Sign-in complete') if code else ('Autentificare întreruptă' if ro else 'Sign-in interrupted')
+    title=('Autentificare finalizată' if ro else 'Sign-in complete') if code or completed else ('Autentificare întreruptă' if ro else 'Sign-in interrupted')
     description=('Deschide aplicația Pruvs pentru a continua.' if ro else 'Open the installed Pruvs app to continue.')
     label='Deschide Pruvs' if ro else 'Open Pruvs app'
     nonce=secrets.token_urlsafe(18)
     body='<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pruvs</title><body style="background:#0c1628;color:#eef4ff;font:18px system-ui;padding:24px"><h1>'+title+'</h1><p>'+description+'</p><p><a style="color:#9fc6ff" href="'+html.escape(manual,quote=True)+'">'+label+'</a></p><script nonce="'+nonce+'">location.replace('+json.dumps(auto)+')</script></body></html>'
     return HTMLResponse(body,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; script-src 'nonce-"+nonce+"'"})
 
-def finish_direct(db,flow,user,request):
+def _direct_return_code(flow):
+    # Recreate the same opaque one-time code only from a validated provider
+    # callback, using a distinct HMAC domain. The DB retains only its digest.
+    import base64, hashlib, hmac
+    from app.react_app.social_auth import _state_secret
     direct=flow['direct_mobile']
-    code=secrets.token_urlsafe(32)
-    changed=db.query(ReactChallenge).filter_by(id=direct['state'],purpose=DIRECT_STARTED,challenge=flow['provider']+':'+direct['app']).filter(ReactChallenge.expires_at>datetime.utcnow()).update({'purpose':DIRECT_READY,'user_id':user.id,'binding_hash':digest(code),'expires_at':datetime.utcnow()+timedelta(seconds=90)},synchronize_session=False)
+    material=('mobile-direct-return-v2:'+flow['state']+':'+direct['state']+':'+flow['provider']+':'+direct['app']).encode()
+    return base64.urlsafe_b64encode(hmac.new(_state_secret(),material,hashlib.sha256).digest()).decode().rstrip('=')
+
+def duplicate_direct(db,flow,request):
+    # Only the already-verified flow may repeat its original return code;
+    # never exchange provider credentials again.
+    import time
+    direct=flow['direct_mobile']
+    for attempt in range(5):
+        row=db.get(ReactChallenge,direct['state'],populate_existing=True)
+        if not row or row.expires_at<=datetime.utcnow() or row.challenge.split('|',1)[0]!=flow['provider']+':'+direct['app']:
+            return direct_page(flow,request)
+        if row.purpose==DIRECT_DONE:
+            return direct_page(flow,request,completed=True)
+        if row.purpose==DIRECT_READY:
+            code=_direct_return_code(flow)
+            if secrets.compare_digest(row.binding_hash,digest(code)):
+                return direct_page(flow,request,code)
+            return direct_page(flow,request)
+        if row.purpose!=DIRECT_STARTED or attempt==4:
+            break
+        db.rollback()
+        time.sleep(0.25)
+    return direct_page(flow,request)
+
+def finish_direct(db,flow,user,request,*,pending=None):
+    if (user is None) != bool(pending):raise unavailable()
+    direct=flow['direct_mobile']
+    code=_direct_return_code(flow)
+    changed=db.query(ReactChallenge).filter_by(id=direct['state'],purpose=DIRECT_STARTED,challenge=flow['provider']+':'+direct['app']).filter(ReactChallenge.expires_at>datetime.utcnow()).update({'purpose':DIRECT_READY,
+        'challenge':flow['provider']+':'+direct['app']+('|'+pending if pending else ''),
+        'user_id':user.id if user else None,'binding_hash':digest(code),'expires_at':datetime.utcnow()+timedelta(seconds=90)},synchronize_session=False)
     if changed!=1:
         db.rollback()
         return direct_page(flow,request)
@@ -301,12 +342,32 @@ def exchange_direct(body:Exchange,request:Request,response:Response,db=Depends(g
     old=request.cookies.get(COOKIE)
     existing=db.get(ReactSession,digest(old)) if old else None
     if existing and existing.expires_at>now:raise HTTPException(409,'Already signed in. Reload Pruvs.')
-    ticket=db.execute(delete(ReactChallenge).where(ReactChallenge.id==body.state,ReactChallenge.purpose==DIRECT_READY,ReactChallenge.binding_hash==digest(body.code),ReactChallenge.expires_at>now).returning(ReactChallenge.user_id)).first()
+    # Retain a short-lived completed marker, not a reusable credential. Keep
+    # claiming and issuing in the same transaction, with unique state binding.
+    ticket=db.execute(update(ReactChallenge).where(
+        ReactChallenge.id==body.state,ReactChallenge.purpose==DIRECT_READY,
+        ReactChallenge.binding_hash==digest(body.code),ReactChallenge.expires_at>now
+    ).values(purpose=DIRECT_DONE,binding_hash=digest('used:'+body.state),
+             expires_at=now+timedelta(seconds=90)).returning(ReactChallenge.user_id,ReactChallenge.challenge)).first()
     if not ticket:raise unavailable()
+    if ticket.user_id is None:
+        # Only the initiating device receives the pending identity. Registration
+        # and linking still have to complete the ordinary verification steps.
+        from app.react_app.social_auth import SIGNUP_COOKIE,_cookie,_unseal
+        marker,_,sealed=ticket.challenge.partition('|')
+        pending=_unseal(sealed,max_age=90)
+        if pending.get('provider')!=marker.split(':')[0]:raise unavailable()
+        db.execute(update(ReactChallenge).where(ReactChallenge.id==body.state).values(challenge=marker))
+        db.commit()
+        response.delete_cookie(BINDING,path=PATH,secure=secure(),httponly=True,samesite='strict')
+        response.headers['Cache-Control']='no-store'
+        _cookie(response,SIGNUP_COOKIE,sealed,900)
+        return {'enrollment':'link' if pending.get('existing_only') else 'register'}
     user=db.get(User,ticket.user_id)
     if not user or user.status!='active':
         db.rollback()
         raise unavailable()
+    db.execute(update(ReactChallenge).where(ReactChallenge.id==body.state,ReactChallenge.purpose==DIRECT_DONE).values(user_id=None))
     response.delete_cookie(BINDING,path=PATH,secure=secure(),httponly=True,samesite='strict')
     response.headers['Cache-Control']='no-store'
     return issue(db,user,request,response)

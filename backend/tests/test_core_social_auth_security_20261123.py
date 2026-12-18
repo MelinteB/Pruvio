@@ -325,7 +325,8 @@ def test_new_social_identity_with_existing_email_requires_link_verification(tmp_
         assert db.query(SocialAccount).count()==0
 
 @pytest.mark.parametrize("provider",["google","yahoo","facebook","tiktok","linkedin"])
-def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_path,monkeypatch,provider):
+@pytest.mark.parametrize("auth_tab",[False,True])
+def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_path,monkeypatch,provider,auth_tab):
     from app.react_app import mobile_return as mobile
     from app.models.react_session import ReactChallenge
     from starlette.requests import Request
@@ -354,7 +355,7 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         app_response=Response()
         params=mobile.begin_direct(mobile.DirectBegin(provider=provider,app="io.pruvs.core.qa"),req,app_response,db)
         next_url="/mobile-return?state="+params["state"]+"&app=io.pruvs.core.qa"
-        start=social.start(provider,req,mode="login",next=next_url,db=db,mobile_direct=True)
+        start=social.start(provider,req,mode="login",next=next_url,db=db,mobile_direct=True,mobile_auth_tab=auth_tab)
         w=urlparse(web.headers["location"]);a=urlparse(start.headers["location"])
         assert (w.scheme,w.netloc,w.path)==(a.scheme,a.netloc,a.path)
         wq=parse_qs(w.query);aq=parse_qs(a.query)
@@ -369,12 +370,26 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         # Simulate the provider returning in a different browser cookie context.
         # The direct callback must not create a web session or issue a code twice.
         page=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
-        assert page.status_code==200
-        code=re.search(r"code=([A-Za-z0-9_-]{43})",page.body.decode()).group(1)
-        assert "package=io.pruvs.core.qa" in page.body.decode()
+        if auth_tab:
+            assert page.status_code==303
+            destination=urlparse(page.headers["location"])
+            assert (destination.scheme,destination.netloc,destination.path)==("io.pruvs.core.qa","auth","/complete")
+            fields=parse_qs(destination.fragment)
+            assert fields["state"]==[params["state"]]
+            assert set(fields)=={"state","code"}
+            code=fields["code"][0]
+            assert page.headers["cache-control"]=="no-store"
+        else:
+            assert page.status_code==200
+            code=re.search(r"code=([A-Za-z0-9_-]{43})",page.body.decode()).group(1)
+            assert "package=io.pruvs.core.qa" in page.body.decode()
         assert all(not header.startswith(social.COOKIE+"=") for header in page.headers.getlist("set-cookie"))
         duplicate=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
-        assert duplicate.status_code==409
+        assert duplicate.status_code==page.status_code
+        if auth_tab:
+            assert duplicate.headers["location"]==page.headers["location"]
+        else:
+            assert re.search(r"code=([A-Za-z0-9_-]{43})",duplicate.body.decode()).group(1)==code
         exchange.assert_called_once()
         # A normal web callback without its cookie must remain rejected.
         assert social.callback(provider,req,code="fixture-code",state=wq["state"][0],db=db).status_code==400
@@ -383,4 +398,48 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         body=mobile.Exchange(**params,code=code)
         with pytest.raises(HTTPException):mobile.exchange_direct(body,req,Response(),db)
         assert mobile.exchange_direct(body,bound,Response(),db)["user"]["id"]==uid
+        again=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
+        assert exchange.call_count==1
+        if auth_tab:
+            assert parse_qs(urlparse(again.headers["location"]).fragment)=={"state":[params["state"]],"done":["1"]}
+        else:
+            assert "done=1" in again.body.decode() and code not in again.body.decode()
         with pytest.raises(HTTPException):mobile.exchange_direct(body,bound,Response(),db)
+def test_cancel_only_original_unverified_registration(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from app.models.verification_code import VerificationCode
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Draft',email='draft@example.test',phone_number='+40721111111',username='draft',username_key='draft',status='pending_join',is_email_verified=False,is_phone_verified=False)
+        db.add(u);db.commit();uid=u.id
+        res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        def req(value):
+            return Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',value.encode())],'query_string':b''})
+        assert draft.cancel(db,req(''),Response())['released'] is False
+        assert db.get(User,uid).email=='draft@example.test'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is True
+        assert db.get(User,uid).status=='cancelled_registration'
+        assert db.get(User,uid).email is None
+        assert db.get(User,uid).phone_number!='+40721111111'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is False
+
+def test_cancel_never_releases_activated_account(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"active-draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Active',email='active@example.test',phone_number='+40721111112',username='active',username_key='active',status='pending_join')
+        db.add(u);db.commit();res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        u.status='active';u.is_email_verified=True;db.commit()
+        req=Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',(draft.COOKIE+'='+jar[draft.COOKIE].value).encode())],'query_string':b''})
+        assert draft.cancel(db,req,Response())['released'] is False
+        assert u.status=='active' and u.email=='active@example.test'
