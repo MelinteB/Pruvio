@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.25';
+const apkVersion='1.0.26';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -29,11 +29,11 @@ fs.copyFileSync(path.join(here,'native/sign-in.mjs'),path.join(root,'src/native-
 fs.copyFileSync(path.join(here,'native/mobile-navigation.mjs'),path.join(root,'src/mobile-navigation.mjs'));
 
 fs.copyFileSync(path.join(here,'native/foreground-location.mjs'),path.join(root,'src/foreground-location.mjs'));
-for(const name of ['PromotionsPreview.jsx','Rewards.jsx']){
+for(const name of ['PromotionsPreview.jsx','Rewards.jsx','receiptPosition.js']){
   const p=path.join(root,'src',name);
   const s=fs.readFileSync(p,'utf8');
   if(!s.includes('navigator.geolocation'))throw Error('Review location overlay: '+name);
-  fs.writeFileSync(p,"import {registerPlugin as registerGeoPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';\nimport {makeLocation} from './foreground-location.mjs';\nconst mobileLocation=makeLocation(registerGeoPlugin('Geolocation'));\n"+s.replaceAll('navigator.geolocation','mobileLocation'));
+  fs.writeFileSync(p,"import {registerPlugin as registerGeoPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';\nimport {makeLocation} from './foreground-location.mjs';\nconst mobileLocation=makeLocation(registerGeoPlugin('Geolocation'),"+(name==='receiptPosition.js')+");\n"+s.replaceAll('navigator.geolocation','mobileLocation'));
 }
 overlay('Rewards.jsx','Map preview requires a Google Maps Embed API key','Map preview unavailable');
 const adapter=path.join(root,'src/android-native-preview.js');
@@ -162,7 +162,7 @@ for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
 }
 fs.copyFileSync(path.join(here,'native/receipt-resume.test.jsx'),path.join(root,'src/receipt-resume.test.jsx'));
 execFileSync('npm',['test','--','src/receipt-resume.test.jsx',...(environment==='staging'?['src/android-account-recovery.test.jsx']:[])],{cwd:root,stdio:'inherit'});
-execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
+execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env,VITE_PRUVS_LOCATION_TEST_MODE:String(environment==='staging'),VITE_PRUVS_LOYALTY_UI_ENABLED:'true',VITE_PRUVS_CORE_V7141_PROJECTS_ENABLED:'true'}});
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});

@@ -13,3 +13,9 @@ test('permission denial falls back without reading location',async()=>{
  await assert.rejects(new Promise((ok,no)=>makeLocation(plugin).getCurrentPosition(ok,no)),/permission/);
  assert.equal(read,0);
 });
+test('receipt lookup requests precise foreground location and leaves discovery unchanged',async()=>{
+ const geo=makeLocation({checkPermissions:async()=>({coarseLocation:'granted'}),
+ requestPermissions:async opts=>{assert.deepEqual(opts.permissions,['location']);return {location:'granted'}},
+ getCurrentPosition:async opts=>{assert.equal(opts.enableHighAccuracy,true);return {coords:{latitude:44,longitude:26}}}},true);
+ await new Promise((ok,no)=>geo.getCurrentPosition(ok,no));
+});

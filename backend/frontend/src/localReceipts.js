@@ -24,8 +24,8 @@ async function transaction(mode,operation){
   });
 }
 function key(uid,caseId){return `${Number(uid)}:${Number(caseId)}`}
-export function saveLocalReceipt(uid,caseId,file){return transaction('readwrite',store=>store.put({
-  filename:file.name,type:file.type,blob:file,savedAt:Date.now()
+export function saveLocalReceipt(uid,caseId,file,position=null){return transaction('readwrite',store=>store.put({
+  position,filename:file.name,type:file.type,blob:file,savedAt:Date.now()
 },key(uid,caseId)))}
 export function getLocalReceipt(uid,caseId){return transaction('readonly',store=>store.get(key(uid,caseId)))}
 export function deleteLocalReceipt(uid,caseId){return transaction('readwrite',store=>store.delete(key(uid,caseId)))}
