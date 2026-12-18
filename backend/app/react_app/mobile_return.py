@@ -13,6 +13,8 @@ from app.models.user import User
 from app.react_app.auth import COOKIE, current, digest, issue, limit, secure
 
 router=APIRouter(prefix='/api/v1/mobile')
+from app.react_app.device_login import router as device_router
+router.include_router(device_router)
 BINDING='pruvs_mobile_binding'
 PATH='/api/v1/mobile'
 VALID=r'^[A-Za-z0-9_-]{43}$'
