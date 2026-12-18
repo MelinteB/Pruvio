@@ -30,7 +30,7 @@ describe('Clean Core home and featured campaign',()=>{
     }]);
     render(<MemoryRouter><PromotionsPreview/></MemoryRouter>);
     expect(await screen.findByText('Coffee reward')).toBeTruthy();
-    expect(request).toHaveBeenCalledWith('/loyalty/promotions');
+    expect(request).toHaveBeenCalledWith('/loyalty/promotions?surface=home');
     expect(screen.queryByText('Offers from participating businesses')).toBeNull();
     expect(screen.getByRole('link',{name:'Explore rewards'})).toHaveProperty('href');
   });
@@ -40,4 +40,14 @@ describe('Clean Core home and featured campaign',()=>{
     await waitFor(()=>expect(request).toHaveBeenCalled());
     expect(view.container.querySelector('.pruvs-promos')).toBeNull();
   });
+});
+
+it('renders a display-only campaign without offering a join or purchase action',async()=>{
+  request.mockResolvedValue([{id:'widget',program_id:'program',merchant_name:'Bistro',
+    headline:'Display campaign',status:'published',widget_visible:true,
+    is_live:false,receipt_activation_ready:false,stamps_required:3,currency:'RON'}]);
+  render(<MemoryRouter><PromotionsPreview/></MemoryRouter>);
+  expect(await screen.findByText('Display campaign')).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'See loyalty program'})).toBeNull();
+  expect(screen.getByText('This campaign is not currently accepting purchase verification.')).toBeTruthy();
 });
