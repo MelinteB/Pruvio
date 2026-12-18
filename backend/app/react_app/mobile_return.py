@@ -181,6 +181,7 @@ DIRECT_STARTED='mobile-direct-start'
 DIRECT_READY='mobile-direct-ready'
 DIRECT_OAUTH='mobile-direct-oauth'
 DIRECT_DONE='mobile-direct-done'
+DIRECT_FAILED='mobile-direct-failed'
 APP_IDS=('io.pruvs.core','io.pruvs.core.qa')
 
 class DirectBegin(BaseModel):
@@ -196,7 +197,7 @@ def begin_direct(body:DirectBegin,request:Request,response:Response,db=Depends(g
     verifier=secrets.token_urlsafe(32)
     state=proof(binding,verifier)
     now=datetime.utcnow()
-    db.execute(delete(ReactChallenge).where(ReactChallenge.purpose.in_([DIRECT_INIT,DIRECT_STARTED,DIRECT_READY,DIRECT_OAUTH,DIRECT_DONE]),ReactChallenge.expires_at<=now))
+    db.execute(delete(ReactChallenge).where(ReactChallenge.purpose.in_([DIRECT_INIT,DIRECT_STARTED,DIRECT_READY,DIRECT_OAUTH,DIRECT_DONE,DIRECT_FAILED]),ReactChallenge.expires_at<=now))
     db.add(ReactChallenge(id=state,purpose=DIRECT_INIT,binding_hash=state,challenge=body.provider+':'+body.app,expires_at=now+timedelta(minutes=10)))
     db.commit()
     response.set_cookie(BINDING,binding,max_age=600,httponly=True,secure=secure(),samesite='strict',path=PATH)
@@ -273,12 +274,27 @@ def _direct_return_code(flow):
     material=('mobile-direct-return-v2:'+flow['state']+':'+direct['state']+':'+flow['provider']+':'+direct['app']).encode()
     return base64.urlsafe_b64encode(hmac.new(_state_secret(),material,hashlib.sha256).digest()).decode().rstrip('=')
 
+def fail_direct(db, flow, request):
+    """Stop duplicate callbacks from waiting on a known failed exchange."""
+    direct = flow['direct_mobile']
+    db.execute(update(ReactChallenge).where(
+        ReactChallenge.id == direct['state'], ReactChallenge.purpose == DIRECT_STARTED,
+        ReactChallenge.challenge == flow['provider'] + ':' + direct['app']
+    ).values(purpose=DIRECT_FAILED))
+    db.commit()
+    return direct_page(flow, request)
+
+
 def duplicate_direct(db,flow,request):
     # Only the already-verified flow may repeat its original return code;
     # never exchange provider credentials again.
     import time
     direct=flow['direct_mobile']
-    for attempt in range(5):
+    # A browser can request the callback twice while the first request
+    # exchanges its code, verifies the ID token and reads the user profile.
+    # Release the DB transaction between reads. Never repeat the exchange.
+    deadline = time.monotonic() + 8
+    for attempt in range(19):
         row=db.get(ReactChallenge,direct['state'],populate_existing=True)
         if not row or row.expires_at<=datetime.utcnow() or row.challenge.split('|',1)[0]!=flow['provider']+':'+direct['app']:
             return direct_page(flow,request)
@@ -289,10 +305,11 @@ def duplicate_direct(db,flow,request):
             if secrets.compare_digest(row.binding_hash,digest(code)):
                 return direct_page(flow,request,code)
             return direct_page(flow,request)
-        if row.purpose!=DIRECT_STARTED or attempt==4:
+        remaining = deadline - time.monotonic()
+        if row.purpose != DIRECT_STARTED or remaining <= 0 or attempt == 18:
             break
         db.rollback()
-        time.sleep(0.25)
+        time.sleep(min(remaining, 0.25 if attempt < 4 else 0.5))
     return direct_page(flow,request)
 
 def finish_direct(db,flow,user,request,*,pending=None):
