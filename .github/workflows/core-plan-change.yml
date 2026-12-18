@@ -1,0 +1,35 @@
+name: Core plan changes and allowances
+on:
+  pull_request:
+    paths:
+      - 'backend/app/react_app/**'
+      - 'backend/frontend/src/Membership.jsx'
+      - 'backend/frontend/src/core-plan-change.test.jsx'
+      - 'backend/tests/test_core_plan_change.py'
+      - 'backend/tests/test_allowance_cycle.py'
+      - '.github/workflows/core-plan-change.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pip install -r requirements.txt -r business-requirements.txt
+        working-directory: backend
+      - run: npm ci
+        working-directory: backend/business_frontend
+      - name: Check plan transitions, Stripe recovery, quotas and account lifecycle
+        working-directory: backend
+        run: |
+          export BUSINESS_JWT_SECRET="$(openssl rand -hex 32)"
+          export PRUVS_BRIDGE_SECRET="$(openssl rand -hex 32)"
+          python -m pytest -q tests/test_core_plan_change.py tests/test_allowance_cycle.py tests/test_core_live_billing_readiness.py tests/test_checkout_attempt_recovery.py tests/test_stripe_configuration.py tests/test_combined_platform_routes.py
+      - run: npm ci && npm test -- src/core-plan-change.test.jsx src/join_subscription_navigation.test.jsx
+        working-directory: backend/frontend

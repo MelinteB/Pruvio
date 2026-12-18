@@ -413,7 +413,12 @@ def test_core_paid_plan_change_only_from_matching_invoice_and_application():
 
 
 def test_plan_change_portal_config_uses_supported_stripe_parameters():
-    for path in ('business/billing.py','app/react_app/billing.py'):
+    core=(BACKEND/'app/react_app/plan_change.py').read_text(encoding='utf-8')
+    assert 'invoices.create_preview' in core
+    assert "'payment_behavior':'pending_if_incomplete'" in core
+    assert "'proration_behavior':'always_invoice'" in core
+    assert 'subscription_update_confirm' not in core
+    for path in ('business/billing.py',):
         source=(BACKEND/path).read_text(encoding='utf-8')
         start=source.index('def change_plan(')
         end=source.index("raise HTTPException(502,'Stripe could not open the plan change confirmation.')",start)
