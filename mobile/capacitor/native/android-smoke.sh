@@ -7,6 +7,15 @@ capture(){
   adb logcat -d -s AndroidRuntime chromium Capacitor/Console PruvsMobile | tail -n 160 >> pruvs-device-diagnostic.txt || true
 }
 trap capture EXIT
+# Wait for the framework and package manager before starting a cold WebView.
+adb wait-for-device
+for attempt in $(seq 1 30); do
+  if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && adb shell pm path android | grep -q '^package:'; then
+    break
+  fi
+  sleep 2
+done
+adb shell wm dismiss-keyguard
 adb logcat -c
 adb install delivery/pruvs-core-qa.apk
 adb shell am start -W -n io.pruvs.core.qa/io.pruvs.core.MainActivity
@@ -18,17 +27,18 @@ for attempt in $(seq 1 12); do
     if python3 - <<'PY'
 import re, subprocess, xml.etree.ElementTree as ET
 nodes=list(ET.parse('pruvs-ui.xml').iter('node'))
-# Cold API 36 emulators sometimes show a launcher ANR over the resumed app.
+# Cold API 36 emulators sometimes show a launcher or System UI ANR over the resumed app.
 # Never dismiss a Pruvs ANR or an unrelated permission / system dialog.
 def system_node(resource, text):
     return next((n for n in nodes if n.get('package')=='android'
                  and n.get('resource-id')=='android:id/'+resource
                  and n.get('text')==text),None)
-title=system_node('alertTitle',"Quickstep isn't responding")
+blocked=any(system_node('alertTitle',name+" isn't responding") is not None
+            for name in ('Quickstep','System UI'))
 wait=system_node('aerr_wait','Wait')
-if title is not None and wait is not None and wait.get('clickable')=='true' and wait.get('enabled')=='true':
+if blocked and wait is not None and wait.get('clickable')=='true' and wait.get('enabled')=='true':
     x1,y1,x2,y2=map(int,re.findall(r'\d+',wait.get('bounds','')))
-    print('Quickstep launcher blocked the WebView. Choosing Wait and rechecking the UI.')
+    print('Android system dialog blocked the WebView. Choosing Wait and rechecking the UI.')
     subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
     raise SystemExit(2)
 # Do not match the application package name or a generic activity title.
