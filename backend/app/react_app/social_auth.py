@@ -537,7 +537,7 @@ def _oauth_identity(provider, code, client_id, secret, redirect_uri, flow):
 @router.get("/providers")
 def providers(db=Depends(get_db)):
     schema_ready = inspect(db.get_bind()).has_table(SocialAccount.__tablename__) if _social_enabled() else False
-    return {"mobile_return": 2, "mobile_provider_return": 3, "mobile_direct_return": 4, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
+    return {"mobile_return": 2, "mobile_provider_return": 3, "native_enrollment": True, "mobile_direct_return": 4, "providers": [{"id": p, "enabled": _configured(p) and schema_ready,
              "signup": True,
              "note": ("Business or Creator Instagram accounts only; Pruvs email OTP required"
                       if p == "instagram" else
@@ -548,7 +548,7 @@ def providers(db=Depends(get_db)):
 @router.get("/{provider}/start")
 def start(provider: str, request: Request,
           mode: str = Query("login", pattern="^(login|link)$"),
-          next: str = "/", db=Depends(get_db), mobile_direct: bool = False, mobile_auth_tab: bool = False):
+          next: str = "/", db=Depends(get_db), mobile_direct: bool = False, mobile_auth_tab: bool = False, native_enrollment: bool = False):
     _ensure_provider(provider)
     _schema_ready(db)
     limit(db, request, "social-start", 25)
@@ -588,6 +588,9 @@ def start(provider: str, request: Request,
     if mobile_direct:
         if mode!="login":raise HTTPException(400,"Invalid mobile sign-in")
         if mobile_auth_tab:body["auth_tab"]=True
+        if native_enrollment:
+            if not mobile_auth_tab:raise HTTPException(400,"Native authorization required")
+            body["native_enrollment"]=True
         from app.react_app.mobile_return import start_direct
         start_direct(db,provider,next,body)
     logger.info("social_oauth_started provider=%s mode=%s", provider, mode)
@@ -703,6 +706,10 @@ def callback(provider: str, request: Request, code: str = "", state: str = "",
     except HTTPException:
         return _callback_problem(request,provider)
     if not _claim_callback(db,provider,state):
+        if flow.get("direct_mobile"):
+            response=mobile.duplicate_direct(db,flow,request)
+            _clear(response,cookie)
+            return response
         return _callback_problem(request,provider,duplicate=True)
     def finish(response):
         _clear(response,cookie)
@@ -774,7 +781,7 @@ def _finish_verified_identity(provider, identity, flow, request, db):
         issue(db,user,request,response)
         _clear(response,STATE_COOKIE)
         return response
-    if flow.get("direct_mobile"):
+    if flow.get("direct_mobile") and not flow.get("native_enrollment"):
         from app.react_app.mobile_return import enroll_direct
         enroll_direct(db,flow)
     collision = bool(identity.get("verified") and identity.get("email") and
@@ -787,6 +794,10 @@ def _finish_verified_identity(provider, identity, flow, request, db):
                "email":identity["email"] if identity["verified"] else "",
                "verified":bool(identity["verified"]),"next":_internal_next(flow.get("next")),
                "oauth_flow_state":flow.get("state")}
+    if flow.get("direct_mobile") and flow.get("native_enrollment"):
+        from app.react_app.mobile_return import finish_direct
+        pending["next"] = "/"
+        return finish_direct(db,flow,None,request,pending=_seal(pending))
     destination = "/login?social=link&next=" if collision else "/register?social=pending&next="
     response = RedirectResponse(destination + quote(_internal_next(flow.get("next")),safe=""),status_code=303)
     # A verified, previously unlinked provider identity must enter onboarding,

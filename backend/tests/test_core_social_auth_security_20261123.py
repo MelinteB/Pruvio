@@ -385,7 +385,11 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
             assert "package=io.pruvs.core.qa" in page.body.decode()
         assert all(not header.startswith(social.COOKIE+"=") for header in page.headers.getlist("set-cookie"))
         duplicate=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
-        assert duplicate.status_code==409
+        assert duplicate.status_code==page.status_code
+        if auth_tab:
+            assert duplicate.headers["location"]==page.headers["location"]
+        else:
+            assert re.search(r"code=([A-Za-z0-9_-]{43})",duplicate.body.decode()).group(1)==code
         exchange.assert_called_once()
         # A normal web callback without its cookie must remain rejected.
         assert social.callback(provider,req,code="fixture-code",state=wq["state"][0],db=db).status_code==400
@@ -394,4 +398,48 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         body=mobile.Exchange(**params,code=code)
         with pytest.raises(HTTPException):mobile.exchange_direct(body,req,Response(),db)
         assert mobile.exchange_direct(body,bound,Response(),db)["user"]["id"]==uid
+        again=social.callback(provider,req,code="fixture-code",state=aq["state"][0],db=db)
+        assert exchange.call_count==1
+        if auth_tab:
+            assert parse_qs(urlparse(again.headers["location"]).fragment)=={"state":[params["state"]],"done":["1"]}
+        else:
+            assert "done=1" in again.body.decode() and code not in again.body.decode()
         with pytest.raises(HTTPException):mobile.exchange_direct(body,bound,Response(),db)
+def test_cancel_only_original_unverified_registration(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from app.models.verification_code import VerificationCode
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Draft',email='draft@example.test',phone_number='+40721111111',username='draft',username_key='draft',status='pending_join',is_email_verified=False,is_phone_verified=False)
+        db.add(u);db.commit();uid=u.id
+        res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        def req(value):
+            return Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',value.encode())],'query_string':b''})
+        assert draft.cancel(db,req(''),Response())['released'] is False
+        assert db.get(User,uid).email=='draft@example.test'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is True
+        assert db.get(User,uid).status=='cancelled_registration'
+        assert db.get(User,uid).email is None
+        assert db.get(User,uid).phone_number!='+40721111111'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is False
+
+def test_cancel_never_releases_activated_account(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"active-draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Active',email='active@example.test',phone_number='+40721111112',username='active',username_key='active',status='pending_join')
+        db.add(u);db.commit();res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        u.status='active';u.is_email_verified=True;db.commit()
+        req=Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',(draft.COOKIE+'='+jar[draft.COOKIE].value).encode())],'query_string':b''})
+        assert draft.cancel(db,req,Response())['released'] is False
+        assert u.status=='active' and u.email=='active@example.test'
