@@ -915,3 +915,66 @@ def test_upload_review_protocol_and_usage(monkeypatch):
     assert finishes==[('reservation',False)]*2
 
 from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates
+
+
+def test_home_widget_location_bypass_is_display_only(monkeypatch, scenario):
+    from datetime import timedelta
+    from business import pilot_v05, pilot_readiness_v069 as readiness
+    from business.models import Promotion, Store, utcnow
+    db, staff, program, *_ = scenario
+    store = db.get(Store, program.store_id)
+    store.active = False
+    now = utcnow()
+    promo = Promotion(merchant_id=program.merchant_id, program_id=program.id,
+                      headline='Coffee campaign', message='Three visits',
+                      status='published', published_at=now-timedelta(hours=1),
+                      expires_at=now+timedelta(days=1))
+    db.add(promo)
+    db.commit()
+    monkeypatch.delenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED', raising=False)
+    monkeypatch.setattr(readiness, 'acquisition_gate_enabled', lambda: True)
+    report = dict(program_scoped=True, merchant_pilot_schema_ready=True,
+                  receipt_review_ready=False,
+                  blocked_by=['merchant_allowlisted','program_approval_required'])
+    monkeypatch.setattr(readiness, 'merchant_receipt_report', lambda *args: report)
+    # Strict receipt eligibility must remain false, even while the widget is public.
+    assert not readiness.merchant_acquisition_ready(db, program.merchant_id, program.id)
+    assert pilot_v05.public_promotions(limit=12, db=db) == []
+    result = pilot_v05.public_promotions(limit=12, db=db, surface='home')
+    assert [row['id'] for row in result] == [promo.id]
+    assert result[0]['widget_visible'] is True
+    assert result[0]['is_live'] is False
+    assert result[0]['receipt_activation_ready'] is False
+    # Active location without scoped approval is also display-only.
+    store.active = True
+    db.commit()
+    assert pilot_v05.public_promotions(limit=12, db=db) == []
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home')[0]['widget_visible']
+    # Unrelated readiness blockers, legacy merchant allowlists and expired/paused
+    # campaigns must not be bypassed.
+    report['blocked_by'].append('campaign_media_migrated')
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    report['blocked_by'].pop()
+    report['program_scoped'] = False
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    report['program_scoped'] = True
+    for status, expiry in [('paused',now+timedelta(days=1)),('published',now-timedelta(days=1))]:
+        promo.status, promo.expires_at = status, expiry
+        db.commit()
+        assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    promo.status, promo.expires_at = 'published', now+timedelta(days=1)
+    db.commit()
+    monkeypatch.setenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED','true')
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+
+
+def test_core_home_widget_surface_forwarded_only_when_requested(monkeypatch):
+    from fastapi import Response
+    from app.react_app import loyalty_api
+    calls=[]
+    monkeypatch.setattr(loyalty_api, 'call_business',
+                      lambda path, **kwargs: calls.append((path, kwargs)) or [])
+    loyalty_api.promotions(Response(), limit=12, identity=None)
+    loyalty_api.promotions(Response(), limit=12, identity=None, surface='home')
+    assert calls == [('/v1/promotions', {'params': {'limit': 12}}),
+                     ('/v1/promotions', {'params': {'limit': 12, 'surface': 'home'}})]

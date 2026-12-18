@@ -19,10 +19,10 @@ export default function PromotionsPreview(){
     lastRefresh.current=Date.now();
     const version=++requestVersion.current;
     try{
-      const data=await request('/loyalty/promotions');
+      const data=await request('/loyalty/promotions?surface=home');
       if(!Array.isArray(data))throw new Error('Invalid promotion response');
       if(version!==requestVersion.current)return;
-      setItems(livePromotions(data));setState('ready');
+      setItems(livePromotions(data,{homeWidgets:true}));setState('ready');
     }catch{
       // Service failure is not proof that merchants have no published campaigns.
       if(version===requestVersion.current){setItems([]);setState('unavailable');}
@@ -55,7 +55,7 @@ export default function PromotionsPreview(){
   useEffect(()=>{
     const next=Math.min(...items.map(p=>Date.parse(p.expires_at)).filter(Number.isFinite));
     if(!Number.isFinite(next))return;
-    const timeout=setTimeout(()=>setItems(current=>livePromotions(current)),Math.min(2147483647,Math.max(0,next-Date.now()+10)));
+    const timeout=setTimeout(()=>setItems(current=>livePromotions(current,{homeWidgets:true})),Math.min(2147483647,Math.max(0,next-Date.now()+10)));
     return ()=>clearTimeout(timeout);
   },[items]);
   function locate(){
@@ -161,7 +161,9 @@ export function Feature({campaign:p,onRead,onReady}){
     </div>
     <div className="feature-copy">
       <div className="feature-actions">
-        <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span>{t('View offer')}</span><ArrowUpRight size={17}/></Link>
+        {p.is_live===false||p.receipt_activation_ready===false?
+          <span className="muted" role="status">{t('This campaign is not currently accepting purchase verification.')}</span>:
+          <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span>{t('View offer')}</span><ArrowUpRight size={17}/></Link>}
         <details onToggle={e=>onRead(e.currentTarget.open)}>
           <summary aria-label={t('Details & directions')}><span>{t('Details')}</span><ChevronDown size={16}/></summary>
           <div className="feature-details">

@@ -12,13 +12,14 @@ export function campaignDwell(campaign){
   return Math.max(ROTATION_DELAY, assets.reduce((ms,a)=>ms+(a.media_type.startsWith('video/')?15000:5000),0)+3000);
 }
 
-export function livePromotions(promotions) {
+export function livePromotions(promotions, {homeWidgets=false}={}) {
   const byId = new Map();
   const now = Date.now();
   for (const promotion of promotions) {
     if (!promotion || typeof promotion!=='object' || !promotion.id || !promotion.program_id || byId.has(promotion.id)) continue;
     if (promotion.status && promotion.status !== 'published') continue;
-    if (promotion.is_live === false || promotion.receipt_activation_ready === false) continue;
+    const displayOnly = homeWidgets && promotion.widget_visible === true;
+    if (!displayOnly && (promotion.is_live === false || promotion.receipt_activation_ready === false)) continue;
     if (promotion.expires_at && !(Date.parse(promotion.expires_at) > now)) continue;
     byId.set(promotion.id, promotion);
   }

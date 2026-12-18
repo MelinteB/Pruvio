@@ -491,8 +491,14 @@ def delete_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_acto
 
 
 @router.get('/v1/promotions')
-def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db)):
+def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db),
+                      surface:Literal['default','home']='default'):
     campaign_schema_ready(db)
+    # Temporary display-only exception. Re-enable strict Home gating with
+    # PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED=true; no migration is needed.
+    home_bypass = (surface == 'home' and
+        os.getenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED', 'false').strip().lower() == 'false')
+    location_filters = () if home_bypass else (Store.active.is_(True),)
     # Filter *before* limiting. A backlog of paused/expired rows must not
     # crowd live campaigns out of the customer's feed.
     now=utcnow()
@@ -505,17 +511,27 @@ def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db))
                Program.status=='published',
                Program.merchant_id==Merchant.id,
                Merchant.status=='active',
-               Store.merchant_id==Merchant.id,Store.active.is_(True))
+               Store.merchant_id==Merchant.id,*location_filters)
         .order_by(Promotion.published_at.desc(),Promotion.id.desc())
     ).all()
-    from .pilot_readiness_v069 import merchant_acquisition_ready
+    from .pilot_readiness_v069 import merchant_acquisition_ready, widget_location_bypass_allowed
     result=[]; eligibility={}
     for p in rows:
-        if p.id not in eligibility:
-            # Receipt approval is scoped to the loyalty program (and its
-            # current location), not to the campaign's independent ID.
-            eligibility[p.id]=merchant_acquisition_ready(db,p.merchant_id,p.program_id)
-        if eligibility[p.id]:
+        key=(p.merchant_id,p.program_id)
+        if key not in eligibility:
+            ready=merchant_acquisition_ready(db,p.merchant_id,p.program_id)
+            display=home_bypass and (ready or widget_location_bypass_allowed(db,p.merchant_id,p.program_id))
+            eligibility[key]=(ready,display)
+        ready,display=eligibility[key]
+        if home_bypass and display:
+            # Keep genuine receipt and live flags, even for display-only widgets.
+            program=db.get(Program,p.program_id)
+            store=db.get(Store,program.store_id)
+            receipt_ready=bool(ready and store and store.active)
+            creative=promo_json(p,db,now=now,acquisition_ready=receipt_ready)
+            creative['widget_visible']=True
+            result.append(creative)
+        elif ready:
             result.append(promo_json(p,db,now=now,acquisition_ready=True))
         if len(result)>=limit:break
     return result
