@@ -76,6 +76,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PruvsAuthTabPlugin.class);
+        registerPlugin(PruvsBiometricPlugin.class);
         super.onCreate(savedInstanceState);
         Bridge bridge = getBridge();
         if (bridge == null) return;

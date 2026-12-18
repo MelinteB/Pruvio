@@ -61,16 +61,17 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
     const {state,verifier}=direct?await send('/mobile/begin-direct',{provider,app:id}):await send('/mobile/begin-provider');
     if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
     const url=browserUrl(provider,state,id,origin,direct,nativeTab);
-    let callbackSeen=false,returnCode=null,callbackFailed=false;
+    let callbackSeen=false,returnCode=null,callbackFailed=false,alreadyReturned=false;
     const onReturn=raw=>{
       if(direct){
         const code=callbackCode(raw,id,state);
-        if(code){returnCode=code;callbackSeen=true;notify();return;}
+        if(code){returnCode=code;callbackFailed=false;callbackSeen=true;notify();return;}
         const base=id+'://auth/complete';
         if(typeof raw==='string'&&raw.length<160&&(raw.startsWith(base+'?')||raw.startsWith(base+'#'))){
           const fields=new URLSearchParams(raw.slice(base.length+1));
-          if([...fields.keys()].length===2&&fields.get('state')===state&&fields.get('error')==='retry'){
-            callbackFailed=true;notify();return;
+          if([...fields.keys()].length===2&&fields.get('state')===state){
+            if(fields.get('done')==='1'){alreadyReturned=true;callbackSeen=true;notify();return;}
+            if(fields.get('error')==='retry'&&!returnCode&&!alreadyReturned){callbackFailed=true;notify();return;}
           }
         }
       }
@@ -89,20 +90,29 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
       if(signal?.aborted)return null;
       // Some browsers deliver the verified app URL through onNewIntent before
       // Android closes the tab with RESULT_CANCELED.
-      if(result?.cancelled&&!returnCode&&!callbackFailed)return null;
+      if(result?.cancelled&&!returnCode&&!callbackFailed&&!alreadyReturned)return null;
       onReturn(result?.url);
-      if(!callbackSeen&&!callbackFailed)throw Error(failed);
+      if(!callbackSeen&&!callbackFailed&&!alreadyReturned)throw Error(failed);
     }else if(external){
       const launched=await External.openUrl({url});
       if(launched?.completed!==true)throw Error(ro?'Nu s-a putut deschide browserul pentru Facebook.':'Could not open the browser for Facebook sign-in.');
     }else await Browser.open({url});
-    if(!returnCode&&!callbackFailed&&typeof App.getLaunchUrl==='function'){
+    if(!returnCode&&!callbackFailed&&!alreadyReturned&&typeof App.getLaunchUrl==='function'){
       const launch=await App.getLaunchUrl().catch(()=>null);
       onReturn(launch?.url);
     }
     let lastAttempt=0,exchangeStarted=false;
     while(Date.now()<deadline&&!signal?.aborted){
-      if(callbackFailed)throw Error(failed);
+      if(callbackFailed&&!returnCode&&!alreadyReturned)throw Error(failed);
+      if(alreadyReturned&&!returnCode){
+        // A replay completion is not an authorization code. Only an existing
+        // locally authenticated session may be restored; never issue a session.
+        const current=await request('/me').catch(()=>null);
+        if(signal?.aborted)return null;
+        if(!current?.user?.id||!current.csrf)throw Error(failed);
+        completed=true;
+        return current;
+      }
       // A real callback can accelerate the next check, but noisy lifecycle events
       // cannot create a request storm. Keep the provider window open while pending.
       const delay=returnCode&&!exchangeStarted?0:callbackSeen?Math.max(0,1500-(Date.now()-lastAttempt)):Math.max(0,pollMs-(Date.now()-lastAttempt));
@@ -117,7 +127,7 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
         }else if(direct){
           const status=await send('/mobile/direct-status',{state,verifier});
           if(signal?.aborted)return null;
-          if(returnCode||callbackFailed)continue;
+          if(returnCode||callbackFailed||alreadyReturned)continue;
           if(!status?.enrollment)continue; // never redeem a linked identity by polling
           result=await send('/mobile/resume',{state,verifier});
         }else result=await send('/mobile/resume',{state,verifier});

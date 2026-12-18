@@ -152,3 +152,22 @@ test('cancellation during direct status cannot resume enrollment',async()=>{
  };
  assert.equal(await signIn({App,Browser,send,signal:controller.signal,provider:'google',direct:true}),null);
 });
+
+test('duplicate completed callback closes the tab without minting another session',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>({url:id+'://auth/complete?state='+state+'&done=1'})};
+ const send=async path=>{assert.equal(path,'/mobile/begin-direct');return {state,verifier}};
+ assert.deepEqual(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+ await assert.rejects(signIn({App,NativeAuth,send,request:async()=>null,provider:'google',direct:true}),/did not finish/);
+});
+test('successful callback is not overwritten by duplicate retry status',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'},handlers={};
+ const App={getInfo:async()=>({id}),addListener:async(k,f)=>{handlers[k]=f;return {remove(){}}}};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>{
+   handlers.appUrlOpen({url:id+'://auth/complete?state='+state+'&code='+code});
+   return {url:id+'://auth/complete?state='+state+'&error=retry'};
+ }};
+ const send=async(path,payload)=>{if(path==='/mobile/begin-direct')return {state,verifier};assert.equal(path,'/mobile/exchange-direct');assert.equal(payload.code,code);return session};
+ assert.deepEqual(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+});

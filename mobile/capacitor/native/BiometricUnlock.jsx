@@ -4,14 +4,33 @@ import {BiometricAuth,AndroidBiometryStrength} from '../../../mobile/capacitor/n
 import {useApp,Panel} from './common';
 import {request} from './api';
 import {verifyBiometric} from './biometric-unlock.mjs';
-const App=registerPlugin('App'),key=id=>'pruvs-biometric-lock:'+id;
+const App=registerPlugin('App'),AndroidBiometrics=registerPlugin('PruvsBiometrics'),key=id=>'pruvs-biometric-lock:'+id;
 const preference=id=>!!id&&localStorage.getItem(key(id))==='1';
 export function clearBiometricPreference(id){if(id)localStorage.removeItem(key(id));}
-const verify=(id,reason)=>verifyBiometric({native:Capacitor.isNativePlatform(),biometric:BiometricAuth,request,userId:id,strength:AndroidBiometryStrength.strong,reason});
+const nativeBiometric=Capacitor.getPlatform()==='android'?{checkBiometry:()=>AndroidBiometrics.check(),authenticate:options=>AndroidBiometrics.authenticate(options)}:BiometricAuth;
+const verify=(id,reason)=>verifyBiometric({native:Capacitor.isNativePlatform(),biometric:nativeBiometric,request,userId:id,strength:AndroidBiometryStrength.strong,reason});
+const availabilityMessage=(code,ro)=>{
+ switch(String(code)){
+ case '11':return ro?'Înregistrează o amprentă în setările telefonului, apoi revino în Pruvs.':'Enroll a fingerprint in Android settings, then return to Pruvs.';
+ case '12':return ro?'Telefonul nu oferă biometrie puternică aplicațiilor.':'This device does not offer strong biometrics to apps.';
+ case '1':return ro?'Senzorul biometric este momentan indisponibil. Reîncearcă.':'The biometric sensor is temporarily unavailable. Try again.';
+ case '15':return ro?'Este necesară actualizarea de securitate a telefonului.':'A device security update is required.';
+ case 'activity_unavailable':case 'prompt_unavailable':return ro?'Fereastra biometrică nu a putut fi deschisă. Reîncearcă.':'The native biometric prompt could not be opened. Try again.';
+ default:return ro?'Verificarea biometrică nu a reușit.':'Biometric verification did not complete. Check that a fingerprint is enrolled.';
+ }
+};
 const eventName='pruvs:biometric-preference';
 export function BiometricSettings(){
  const {user,language}=useApp(),id=user?.id,ro=language==='ro';
- const [enabled,setEnabled]=useState(()=>preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [enabled,setEnabled]=useState(()=>preference(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[availability,setAvailability]=useState(null);
+ useEffect(()=>{
+  if(!Capacitor.isNativePlatform()||!id)return;
+  let active=true,handle;
+  const check=()=>nativeBiometric.checkBiometry().then(v=>{if(active)setAvailability(v)}).catch(()=>{if(active)setAvailability({strongBiometryIsAvailable:false,code:'prompt_unavailable'})});
+  void check();
+  App.addListener('appStateChange',event=>{if(event.isActive)void check()}).then(h=>{if(active)handle=h;else h.remove()}).catch(()=>{});
+  return()=>{active=false;handle?.remove();};
+ },[id]);
  if(!Capacitor.isNativePlatform()||!id)return null;
  async function change(){
   setBusy(true);setError('');
@@ -19,9 +38,9 @@ export function BiometricSettings(){
    await verify(id,ro?'Confirmă identitatea':'Confirm your identity');
    if(enabled)clearBiometricPreference(id);else localStorage.setItem(key(id),'1');
    setEnabled(!enabled);window.dispatchEvent(new Event(eventName));
-  }catch{setError(ro?'Verificarea biometrică nu a reușit.':'Biometric verification did not complete.');}finally{setBusy(false);}
+  }catch(e){setError(availabilityMessage(e?.code,ro));}finally{setBusy(false);}
  }
- return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Deblochează sesiunea activă cu amprenta sau Face ID, fără cheie de acces.':'Unlock your existing session with your device fingerprint or Face ID. No passkey or browser is needed.'}</p>{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
+ return <Panel title={ro?'Deblocare biometrică':'Biometric unlock'}><p>{ro?'Deblochează sesiunea activă cu amprenta sau Face ID, fără cheie de acces.':'Unlock your existing session with your device fingerprint or Face ID. No passkey or browser is needed.'}</p>{availability?.strongBiometryIsAvailable===false&&<p role="status">{availabilityMessage(availability.code,ro)}</p>}{error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={change}>{enabled?(ro?'Dezactivează':'Disable'):(ro?'Activează':'Enable')}</button></Panel>;
 }
 export function BiometricGate({children}){
  const {user,language,logout}=useApp(),id=user?.id,ro=language==='ro';
