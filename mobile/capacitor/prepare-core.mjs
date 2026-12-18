@@ -11,6 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
+const apkVersion='1.0.18';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -75,7 +76,7 @@ overlay('api.js',"return response.status===204?null:response.json();",`if(respon
  return data;`);
 // Account linking needs its own authenticated web session. Do not send a
 // native session or link flow to the external browser.
-overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<Mark kind={challenge?`);
+overlay('Auth.jsx','<section className="panel auth-card"><Mark kind={challenge?',`<section className="panel auth-card">${environment==='staging'?"<small>{language==='ro'?'Mediu de test · Folosește un cont de test':'Staging · Use a test account'}</small>":""}<small>Pruvs · Android ${apkVersion}</small><Mark kind={challenge?`);
 overlay('Account.jsx','providers={socialProviders.data?.providers || []}','providers={[]}');
 overlay('Account.jsx','<ProfileHeader user={user}/>','<ProfileHeader user={user}/><Link className="secondary" to="/account#account-security">{document.documentElement.lang==="ro"?"Deblocare biometrică":"Biometric unlock"}</Link>');
 
@@ -144,7 +145,7 @@ execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit',env:{...process.env
 const out=path.join(here,'www');
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(path.join(root,'dist'),out,{recursive:true});
-fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:'1.0.17'},null,2));
+fs.writeFileSync(path.join(out,'mobile-environment.json'),JSON.stringify({environment,origin,version:apkVersion},null,2));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'build-manifest.json'),'utf8'));
 if(!manifest.version)throw new Error('Missing Core release');
 console.log('Packaged Pruvs Core '+manifest.version+' from shared source.');

@@ -56,6 +56,7 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
   try{
     if(signal?.aborted)return null;
     const {id}=await App.getInfo();
+    if(signal?.aborted)return null;
     // send defaults to an empty JSON object; no email is required.
     const {state,verifier}=direct?await send('/mobile/begin-direct',{provider,app:id}):await send('/mobile/begin-provider');
     if(!statePattern.test(state||'')||!secretPattern.test(verifier||''))throw Error(failed);
@@ -85,32 +86,38 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
     if(nativeTab){
       // A supported Auth Tab returns its callback directly to this app.
       const result=await NativeAuth.open({url});
-      if(signal?.aborted||result?.cancelled)return null;
+      if(signal?.aborted)return null;
+      // Some browsers deliver the verified app URL through onNewIntent before
+      // Android closes the tab with RESULT_CANCELED.
+      if(result?.cancelled&&!returnCode&&!callbackFailed)return null;
       onReturn(result?.url);
       if(!callbackSeen&&!callbackFailed)throw Error(failed);
     }else if(external){
       const launched=await External.openUrl({url});
       if(launched?.completed!==true)throw Error(ro?'Nu s-a putut deschide browserul pentru Facebook.':'Could not open the browser for Facebook sign-in.');
     }else await Browser.open({url});
-    if(typeof App.getLaunchUrl==='function'){
+    if(!returnCode&&!callbackFailed&&typeof App.getLaunchUrl==='function'){
       const launch=await App.getLaunchUrl().catch(()=>null);
       onReturn(launch?.url);
     }
-    let lastAttempt=0;
+    let lastAttempt=0,exchangeStarted=false;
     while(Date.now()<deadline&&!signal?.aborted){
       if(callbackFailed)throw Error(failed);
       // A real callback can accelerate the next check, but noisy lifecycle events
       // cannot create a request storm. Keep the provider window open while pending.
-      const delay=callbackSeen?Math.max(0,1500-(Date.now()-lastAttempt)):Math.max(0,pollMs-(Date.now()-lastAttempt));
+      const delay=returnCode&&!exchangeStarted?0:callbackSeen?Math.max(0,1500-(Date.now()-lastAttempt)):Math.max(0,pollMs-(Date.now()-lastAttempt));
       if(delay>0){await wait(Math.min(delay,Math.max(0,deadline-Date.now())));continue;}
       callbackSeen=false;
       lastAttempt=Date.now();
       let result;
       try{
         if(direct&&returnCode){
+          exchangeStarted=true;
           result=await send('/mobile/exchange-direct',{state,verifier,code:returnCode});
         }else if(direct){
           const status=await send('/mobile/direct-status',{state,verifier});
+          if(signal?.aborted)return null;
+          if(returnCode||callbackFailed)continue;
           if(!status?.enrollment)continue; // never redeem a linked identity by polling
           result=await send('/mobile/resume',{state,verifier});
         }else result=await send('/mobile/resume',{state,verifier});
@@ -119,6 +126,7 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
         if(e.status&&e.status!==408&&e.status!==429&&e.status<500)throw e;
         continue;
       }
+      if(signal?.aborted)return null;
       if(result?.pending)continue;
       if(!result?.user?.id||!result.csrf)throw Error(failed);
       // The one-time ticket was consumed; verify the new app cookie independently.
@@ -126,9 +134,11 @@ export async function signIn({App,Browser,External,NativeAuth,request,send,provi
       for(let attempt=0;attempt<3;attempt++){
         try{session=await request('/me');if(session?.user?.id===result.user.id&&session.csrf===result.csrf)break;}
         catch{}
+        if(signal?.aborted)return null;
         if(attempt<2)await wait(1000);
       }
       if(!session?.user?.id||session.user.id!==result.user.id||!session.csrf||session.csrf!==result.csrf)throw Error(failed);
+      if(signal?.aborted)return null;
       completed=true;
       return session;
     }

@@ -121,3 +121,34 @@ test('native authentication tab delivers callback directly without a browser han
  NativeAuth.open=async()=>({url:'https://pruvs.io/login'});
  await assert.rejects(signIn({App,Browser,NativeAuth,send,request:async()=>{throw Error('invalid')},provider:'google',language:'en',direct:true}),/did not finish/);
 });
+
+test('Android verifies the matching app intent even when the Auth Tab reports dismissal',async()=>{
+ const id='io.pruvs.core.qa',session={user:{id:5},csrf:'verified'};
+ const handlers={};
+ const App={getInfo:async()=>({id}),addListener:async(k,f)=>{handlers[k]=f;return {remove(){delete handlers[k]}}}};
+ const NativeAuth={available:async()=>({supported:true}),open:async()=>{
+   handlers.appUrlOpen({url:id+'://auth/complete?state='+state+'&code='+code});
+   return {cancelled:true};
+ }};
+ const send=async(path,data)=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/exchange-direct');
+   assert.deepEqual(data,{state,verifier,code});
+   return session;
+ };
+ assert.equal(await signIn({App,NativeAuth,send,request:async()=>session,provider:'google',direct:true}),session);
+ assert.deepEqual(handlers,{});
+});
+
+test('cancellation during direct status cannot resume enrollment',async()=>{
+ const id='io.pruvs.core.qa',controller=new AbortController();
+ const App={getInfo:async()=>({id}),addListener:async()=>({remove(){}})};
+ const Browser={open:async()=>{},close:async()=>{},addListener:App.addListener};
+ const send=async path=>{
+   if(path==='/mobile/begin-direct')return {state,verifier};
+   assert.equal(path,'/mobile/direct-status');
+   controller.abort();
+   return {enrollment:true};
+ };
+ assert.equal(await signIn({App,Browser,send,signal:controller.signal,provider:'google',direct:true}),null);
+});

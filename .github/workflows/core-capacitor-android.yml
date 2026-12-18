@@ -53,12 +53,17 @@ jobs:
         working-directory: mobile/capacitor/android
         run: |
           set -o pipefail
+          options=()
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:bundleRelease 2>&1 | tee /tmp/pruvs-gradle.log; then
+            if ./gradlew "${options[@]}" --no-daemon --max-workers=2 :app:assembleDebug :app:bundleRelease 2>&1 | tee /tmp/pruvs-gradle.log; then
               break
             fi
             if [ "$attempt" = 3 ] || ! grep -Eq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset' /tmp/pruvs-gradle.log; then
               exit 1
+            fi
+            if grep -Eq 'repo.maven.apache.org.*(429|Too Many Requests)' /tmp/pruvs-gradle.log; then
+              echo "Retrying Maven Central downloads via Google's Central mirror"
+              options=(--init-script "$PWD/../central-retry.gradle")
             fi
             sleep "$((attempt * 30))"
           done
@@ -72,7 +77,7 @@ jobs:
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$build_tools/apksigner" verify --verbose pruvs-core-qa.apk
           "$build_tools/aapt" dump badging pruvs-core-qa.apk > qa-package.txt
-          grep -F "package: name='io.pruvs.core.qa' versionCode='18' versionName='1.0.17'" qa-package.txt
+          grep -F "package: name='io.pruvs.core.qa' versionCode='19' versionName='1.0.18'" qa-package.txt
           unzip -Z1 pruvs-core-qa.apk | grep -Fx 'assets/public/index.html'
           unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/index.html'
           unzip -Z1 pruvs-core-unsigned.aab | grep -Fx 'base/assets/public/build-manifest.json'
@@ -82,12 +87,12 @@ jobs:
           cp ../README.md ANDROID-PREVIEW-README.md
           cp ../package-lock.json capacitor-package-lock.json
           unzip -p pruvs-core-qa.apk assets/public/mobile-environment.json > MOBILE-ENVIRONMENT.json
-          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.17"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
+          python3 -c 'import json,os; d=json.load(open("MOBILE-ENVIRONMENT.json")); assert d["version"]=="1.0.18"; assert d["environment"]==os.environ["PRUVS_MOBILE_ENV"]; assert d["origin"]==("https://pruvs.io" if d["environment"]=="production" else "https://pruvs-core-staging.onrender.com")'
           if [ "$PRUVS_MOBILE_ENV" = staging ]; then rm pruvs-core-unsigned.aab; sha256sum pruvs-core-qa.apk > SHA256SUMS; fi
           git rev-parse HEAD > SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: pruvs-core-android-1.0.17-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.18-${{ matrix.environment }}
           if-no-files-found: error
           path: mobile/capacitor/artifacts/
   device:
@@ -104,7 +109,7 @@ jobs:
         run: cp mobile/capacitor/native/android-smoke.sh delivery-smoke.sh
       - uses: actions/download-artifact@v4
         with:
-          name: pruvs-core-android-1.0.17-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.18-${{ matrix.environment }}
           path: delivery
       - name: Enable emulator acceleration
         run: |
@@ -123,7 +128,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruvs-core-android-1.0.17-emulator-${{ matrix.environment }}
+          name: pruvs-core-android-1.0.18-emulator-${{ matrix.environment }}
           path: |
             pruvs-ui.xml
             pruvs-android-preview.png
