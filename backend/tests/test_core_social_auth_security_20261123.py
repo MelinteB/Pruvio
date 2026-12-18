@@ -405,3 +405,41 @@ def test_direct_mobile_provider_matches_web_and_returns_to_original_device(tmp_p
         else:
             assert "done=1" in again.body.decode() and code not in again.body.decode()
         with pytest.raises(HTTPException):mobile.exchange_direct(body,bound,Response(),db)
+def test_cancel_only_original_unverified_registration(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from app.models.verification_code import VerificationCode
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Draft',email='draft@example.test',phone_number='+40721111111',username='draft',username_key='draft',status='pending_join',is_email_verified=False,is_phone_verified=False)
+        db.add(u);db.commit();uid=u.id
+        res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        def req(value):
+            return Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',value.encode())],'query_string':b''})
+        assert draft.cancel(db,req(''),Response())['released'] is False
+        assert db.get(User,uid).email=='draft@example.test'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is True
+        assert db.get(User,uid).status=='cancelled_registration'
+        assert db.get(User,uid).email is None
+        assert db.get(User,uid).phone_number!='+40721111111'
+        assert draft.cancel(db,req(draft.COOKIE+'='+jar[draft.COOKIE].value),Response())['released'] is False
+
+def test_cancel_never_releases_activated_account(tmp_path):
+    from fastapi import Response
+    from starlette.requests import Request
+    from app.react_app import registration_draft as draft
+    from http.cookies import SimpleCookie
+    engine=create_engine("sqlite:///"+str(tmp_path/"active-draft.sqlite"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        u=User(name='Active',email='active@example.test',phone_number='+40721111112',username='active',username_key='active',status='pending_join')
+        db.add(u);db.commit();res=Response();draft.bind(db,u,res)
+        jar=SimpleCookie();jar.load(res.headers['set-cookie'])
+        u.status='active';u.is_email_verified=True;db.commit()
+        req=Request({'type':'http','method':'POST','path':'/','headers':[(b'cookie',(draft.COOKIE+'='+jar[draft.COOKIE].value).encode())],'query_string':b''})
+        assert draft.cancel(db,req,Response())['released'] is False
+        assert u.status=='active' and u.email=='active@example.test'

@@ -278,7 +278,7 @@ def duplicate_direct(db,flow,request):
     direct=flow['direct_mobile']
     for attempt in range(5):
         row=db.get(ReactChallenge,direct['state'],populate_existing=True)
-        if not row or row.expires_at<=datetime.utcnow() or row.challenge!=flow['provider']+':'+direct['app']:
+        if not row or row.expires_at<=datetime.utcnow() or row.challenge.split('|',1)[0]!=flow['provider']+':'+direct['app']:
             return direct_page(flow,request)
         if row.purpose==DIRECT_DONE:
             return direct_page(flow,request,completed=True)
@@ -293,10 +293,13 @@ def duplicate_direct(db,flow,request):
         time.sleep(0.25)
     return direct_page(flow,request)
 
-def finish_direct(db,flow,user,request):
+def finish_direct(db,flow,user,request,*,pending=None):
+    if (user is None) != bool(pending):raise unavailable()
     direct=flow['direct_mobile']
     code=_direct_return_code(flow)
-    changed=db.query(ReactChallenge).filter_by(id=direct['state'],purpose=DIRECT_STARTED,challenge=flow['provider']+':'+direct['app']).filter(ReactChallenge.expires_at>datetime.utcnow()).update({'purpose':DIRECT_READY,'user_id':user.id,'binding_hash':digest(code),'expires_at':datetime.utcnow()+timedelta(seconds=90)},synchronize_session=False)
+    changed=db.query(ReactChallenge).filter_by(id=direct['state'],purpose=DIRECT_STARTED,challenge=flow['provider']+':'+direct['app']).filter(ReactChallenge.expires_at>datetime.utcnow()).update({'purpose':DIRECT_READY,
+        'challenge':flow['provider']+':'+direct['app']+('|'+pending if pending else ''),
+        'user_id':user.id if user else None,'binding_hash':digest(code),'expires_at':datetime.utcnow()+timedelta(seconds=90)},synchronize_session=False)
     if changed!=1:
         db.rollback()
         return direct_page(flow,request)
@@ -343,8 +346,21 @@ def exchange_direct(body:Exchange,request:Request,response:Response,db=Depends(g
         ReactChallenge.id==body.state,ReactChallenge.purpose==DIRECT_READY,
         ReactChallenge.binding_hash==digest(body.code),ReactChallenge.expires_at>now
     ).values(purpose=DIRECT_DONE,binding_hash=digest('used:'+body.state),
-             expires_at=now+timedelta(seconds=90)).returning(ReactChallenge.user_id)).first()
+             expires_at=now+timedelta(seconds=90)).returning(ReactChallenge.user_id,ReactChallenge.challenge)).first()
     if not ticket:raise unavailable()
+    if ticket.user_id is None:
+        # Only the initiating device receives the pending identity. Registration
+        # and linking still have to complete the ordinary verification steps.
+        from app.react_app.social_auth import SIGNUP_COOKIE,_cookie,_unseal
+        marker,_,sealed=ticket.challenge.partition('|')
+        pending=_unseal(sealed,max_age=90)
+        if pending.get('provider')!=marker.split(':')[0]:raise unavailable()
+        db.execute(update(ReactChallenge).where(ReactChallenge.id==body.state).values(challenge=marker))
+        db.commit()
+        response.delete_cookie(BINDING,path=PATH,secure=secure(),httponly=True,samesite='strict')
+        response.headers['Cache-Control']='no-store'
+        _cookie(response,SIGNUP_COOKIE,sealed,900)
+        return {'enrollment':'link' if pending.get('existing_only') else 'register'}
     user=db.get(User,ticket.user_id)
     if not user or user.status!='active':
         db.rollback()

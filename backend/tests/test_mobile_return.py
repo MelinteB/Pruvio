@@ -183,3 +183,33 @@ def test_direct_enrollment_preserves_explicit_approval(auth,monkeypatch):
     assert app.post(PREFIX+'resume',json=params).status_code==202
     assert browser.post(PREFIX+'approve',json={'state':params['state']}).status_code==200
     assert app.post(PREFIX+'resume',json=params).status_code==200
+
+@pytest.mark.parametrize('address,route',[('fixture@example.test','link'),('fresh@example.test','register')])
+def test_native_onboarding_only_in_bound_app(auth,monkeypatch,address,route):
+    from app.react_app import social_auth as social
+    from starlette.requests import Request
+    from urllib.parse import parse_qs,urlsplit
+    monkeypatch.setattr(social,'_ensure_provider',lambda p:None)
+    monkeypatch.setenv('PRUVS_SOCIAL_AUTH_STATE_SECRET','test-key-'*5)
+    app,browser,engine=auth
+    social.SocialAccount.__table__.create(engine,checkfirst=True)
+    params=app.post(PREFIX+'begin-direct',json={'provider':'google','app':'io.pruvs.core.qa'}).json()
+    dest='/mobile-return?state='+params['state']+'&app=io.pruvs.core.qa'
+    flow={'iat':int(__import__('time').time()),'state':'a'*43,'provider':'google','mode':'login','next':dest,
+          'native_enrollment':True,'auth_tab':True}
+    req=Request({'type':'http','method':'GET','path':'/','headers':[],'query_string':b''})
+    with Session(engine) as db:
+        mobile.start_direct(db,'google',dest,flow)
+        page=social._finish_verified_identity('google',dict(subject='abc',name='Test',email=address,verified=True),flow,req,db)
+        assert page.status_code==303 and 'set-cookie' not in page.headers
+        dest=page.headers['location']
+        assert dest.startswith('io.pruvs.core.qa://auth/complete#') and address not in dest
+        assert mobile.duplicate_direct(db,flow,req).headers['location']==dest
+        code=parse_qs(urlsplit(dest).fragment)['code'][0]
+    payload={**params,'code':code}
+    assert browser.post(PREFIX+'exchange-direct',json=payload).status_code==400
+    result=app.post(PREFIX+'exchange-direct',json=payload)
+    assert result.json()=={'enrollment':route}
+    assert social._unseal(app.cookies[social.SIGNUP_COOKIE],max_age=900)['email']==address
+    assert 'pruvs_session' not in app.cookies
+    assert app.post(PREFIX+'exchange-direct',json=payload).status_code==400
