@@ -1,3 +1,4 @@
+import ReceiptPhoto from './ReceiptPhoto';
 import React, {useEffect, useRef, useState} from 'react';
 import {getLanguage} from './i18n';
 import {money} from './api';
@@ -22,12 +23,13 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   const [editing,setEditing]=useState(target>=0?target:null);
   const jump=i=>{
     setEditing(i);
-    const row=list.current?.children[i];
-    if(row)row.scrollIntoView?.({block:'center'});
+    requestAnimationFrame(()=>{
+      const view=list.current,row=view?.children[i];
+      if(row)view.scrollTop=row.getBoundingClientRect().top-view.getBoundingClientRect().top+view.scrollTop;
+    });
   };
-  function add(price=""){
-    const next=rows.length;
-    setRows([...rows,draftRow({unit_price:price})]);
+  function add(price="",next=rows.length){
+    setRows([...rows.slice(0,next),draftRow({unit_price:price}),...rows.slice(next)]);
     setEditing(next);
     requestAnimationFrame(()=>{jump(next);list.current?.children[next]?.querySelector('input')?.focus()});
   }
@@ -52,12 +54,27 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
           + {label('Add missing item for ','Adaugă produs lipsă de ')}{fmt(diff)}
         </button>}
     </div>
-    {showPhoto&&<div style={{maxHeight:'38dvh',overflow:'auto'}}>{pdf?<iframe title={label('Original','Bon')} src={preview} style={{width:'100%'}}/>:<img alt={label('Receipt photo','Fotografia bonului')} src={preview} style={{display:'block',width:'100%'}}/>}</div>}
+    <div hidden={!showPhoto}>
+      {pdf?(showPhoto&&<iframe title={label('Original','Bon')} src={preview} style={{width:'100%',height:'30dvh'}}/>):
+        <ReceiptPhoto preview={preview} label={label}/>}
+    </div>
+    {editing!=null&&<div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',gap:5,alignItems:'center',marginBlock:6}}>
+      {[-1,0,1].map(offset=>{
+        const i=editing+offset,near=rows[i];
+        if(!offset)return <strong key={offset}>{editing+1} / {rows.length}</strong>;
+        return <button key={offset} type="button" disabled={!near||busy} onClick={()=>jump(i)}
+          style={{padding:5,minWidth:0,whiteSpace:'normal'}}>
+          {offset<0?label('‹ Previous','‹ Anterior'):label('Next ›','Următor ›')}
+          {near&&<small style={{display:'block',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{near.name}</small>}
+          {near&&<small style={{display:'block'}}>{amount(near)?fmt(amount(near)):'—'}</small>}
+        </button>
+      })}
+    </div>}
     <div ref={list} style={{maxHeight:'42dvh',overflowY:'auto',paddingRight:4}}>
     {rows.map((row,i)=><div key={i} style={{padding:10,borderBottom:'1px solid #8797ae55',background:i===target?'rgba(234,160,40,.15)':undefined}}>
       <button type="button" aria-expanded={editing===i}
         style={{width:'100%',display:'flex',justifyContent:'space-between',gap:8,textAlign:'left',whiteSpace:'normal'}}
-        onClick={()=>setEditing(editing===i?null:i)}>
+        onClick={()=>editing===i?setEditing(null):jump(i)}>
         <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i+1}. {row.name.trim()||label('New item','Produs nou')}
           <small style={{display:'block'}}>{row.quantity} × {row.unit_price||'—'}</small>
         </span>
@@ -80,6 +97,8 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
         <strong>{amount(row)?fmt(amount(row)):'—'}</strong>
         {row.detected!=null&&amount(row)!==Math.round(row.detected*100)&&<small>{label('Scanned','Scanat')} {money(row.detected,draft.currency)}</small>}
         {!amount(row)&&<small role="alert">{label('Use positive values, e.g. 12 or 12.5','Introdu valori pozitive, de ex. 12 sau 12,5')}</small>}
+        <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i)}>{label('+ Before','+ Înainte')}</button>
+        <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i+1)}>{label('+ After','+ După')}</button>
         <button disabled={busy} onClick={()=>{setEditing(null);setRows(rows.filter((_,j)=>i!==j))}}>{label('Remove','Elimină')}</button>
       </div>
       </>}
