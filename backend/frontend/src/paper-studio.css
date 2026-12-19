@@ -1,0 +1,102 @@
+/* Paper Studio, scoped to Core screen views. */
+@font-face{font-family:PaperDisplay;src:url('./paper/BarlowCondensed_700Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+.paper-logo,.cutout{display:none}
+@media screen{
+.app.core-experience.paper-core{
+ --stock:#f8e9d7;--sheet:#fff5e7;--print:#181311;--rose:#ff96b6;--stamp:#c52a16;--on-stamp:#fff6e6;
+ --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='135' height='135'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.16' d='M0 0h135v135H0z'/%3E%3C/svg%3E");
+ --display:PaperDisplay,Impact,'Arial Narrow',sans-serif;
+ --ink:var(--print);--paper:var(--stock);--surface:var(--sheet);--action:#a01a0c;--soft:#ffdfdf;
+ --dim:#645149;--line:#cbb6a5;--glass:var(--stock);--control:16px;--curve:10px;
+ --shadow:0 3px 1px #431d1114,0 6px 12px #431d110a;--depth:var(--shadow);
+ --edge:polygon(0 3%,6% 1%,12% 2%,21% 0,26% 2%,37% 1%,41% 3%,48% 0,59% 2%,66% 0,75% 1%,80% 3%,92% 1%,100% 2%,99.6% 30%,100% 65%,99.5% 98%,91% 100%,83% 98%,76% 99%,70% 97%,66% 100%,57% 98%,53% 100%,47% 98%,37% 99%,30% 97%,22% 100%,12% 98%,5% 100%,0 98%,.5% 65%,0 46%,.4% 14%);
+ background:var(--stock) var(--grain);color:var(--print)
+}
+html[data-appearance=dark] .app.paper-core.core-experience{
+ --stock:#201a18;--sheet:#302623;--print:#fff1de;--rose:#70334b;--stamp:#ff9caf;--on-stamp:#1e1311;
+ --night-panel:var(--sheet);--night-field:#3b2e2a;--night-text:var(--print);--night-link:#ffb0bd;--night-secondary:#e4cec3;--night-edge:#6d524b;
+ --action:#ffb0bd;--dim:#e4cec3;--soft:#4d2a33;--line:#6d524b
+}
+.paper-core .cutout{display:inline-block;flex:none;width:64px;aspect-ratio:1;background:url('./paper/paper.webp') 0 0/300% 300% no-repeat;pointer-events:none;filter:drop-shadow(0 4px 2px #35130e28)}
+.paper-core .cutout.friends{background-position:50% 0}.paper-core .cutout.key{background-position:100% 0}
+.paper-core .cutout.burger{background-position:0 50%}.paper-core .cutout.ticket{background-position:50% 50%}.paper-core .cutout.coffee{background-position:100% 50%}
+.paper-core .cutout.peaks{background-position:0 100%}.paper-core .cutout.case{background-position:50% 100%}.paper-core .cutout.mail{background-position:100% 100%}
+.paper-core .brand picture{display:none}
+.paper-core .topbar .brand .paper-logo{display:inline-block;color:var(--print);font:700 clamp(32px,6vw,46px)/1 var(--display);letter-spacing:-.05em}
+.app.paper-core :is(.topbar,.core-v7161-nav){background:var(--stock) var(--grain)!important;color:var(--print);box-shadow:none}
+.app.paper-core .core-v7161-nav :is(a,button){color:var(--print)}
+.app.paper-core .core-v7161-nav :is(a.active,button.active){background:var(--rose);color:var(--print)}
+.app.paper-core .core-v7161-nav .core-v7161-scan-tab{background:var(--stamp);color:var(--on-stamp)}
+.app.paper-core #main-content{background:transparent}
+.paper-core #main-content :is(.motion-heading h1,.auth-card h1,.receipt-heading h1,.core-bill-page-title h1,.membership-heading h2,.bill-chat-heading h2){
+ color:var(--print);font:700 clamp(2.1rem,7vw,3.8rem)/1.04 var(--display);letter-spacing:-.035em;overflow-wrap:anywhere}
+.paper-core #main-content .core-bill-page-title h1{font-size:clamp(1.55rem,4vw,2.2rem)}
+.paper-core #main-content .page-title .eyebrow{display:none}
+.paper-core #main-content .motion-heading{display:flex;align-items:center;gap:12px}
+.paper-core #main-content .motion-heading .cutout{order:2;width:clamp(62px,17vw,116px)}
+.paper-core #main-content :is(.primary,.welcome-copy .welcome-scan,.pruvs-v7150-scan-head .primary,.pruvs-reward-card .primary):not(:disabled){
+ background:var(--stamp) var(--grain);color:var(--on-stamp);font:700 1.28rem/1.1 var(--display);min-height:46px;padding:10px 18px;border:0;border-radius:26px;box-shadow:0 3px 1px #38130b21;white-space:normal;text-align:center}
+.paper-core #main-content :is(.primary,.secondary):active{transform:translateY(2px)}
+.paper-core #main-content :is(.panel,.auth-card,.library-list,.psub-section,.receipt-focus,.pj-library-card,.pruvs-reward-card,.bm-merchant,.v22-account-category-toggle,.home-activity-row){
+ background:var(--sheet) var(--grain);color:var(--print);border:0;border-radius:9px;box-shadow:var(--shadow)}
+.paper-core #main-content :is(.panel h2,.library-amount,.bm-merchant h2 strong,.mobile-share-amount,.v22-account-category-toggle strong,.psub-price,.pruvs-reward-value,.pruvs-thermal-grand-total){font:700 1.55rem/1.1 var(--display);color:var(--print)}
+.paper-core #main-content :is(.core-public-hero,.auth-layout){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:20px;max-width:980px;margin:auto;background:none;box-shadow:none;border:0;padding:16px 0}
+.paper-core #main-content .core-public-copy h1,.paper-core #main-content .core-public-copy h1 span{font:700 clamp(3rem,7vw,5rem)/.98 var(--display);color:var(--print);letter-spacing:-.04em}
+.paper-core #main-content .core-public-copy :is(p,.core-trust-note){color:var(--dim)}
+.paper-core #main-content :is(.paper-welcome,.paper-auth){display:grid;place-items:center}
+.paper-core #main-content :is(.paper-welcome,.paper-auth) .cutout{width:min(90%,350px)}
+.paper-core #main-content .auth-card>.motion-mark{display:none}
+.paper-core #main-content .home-dashboard-v2 .intro-shell{--home-bg:var(--stock);--offer-ink:var(--print);--offer-accent:var(--action);--offer-secondary:var(--dim);background:transparent}
+.paper-core #main-content .home-dashboard-v2 .intro-shell .welcome-copy{gap:12px;justify-items:center;align-content:center;padding:16px 10px}
+.paper-core #main-content .home-dashboard-v2 .intro-shell .welcome-copy .greeting{display:block;text-align:center}
+.paper-core #main-content .home-dashboard-v2 .welcome-copy .greeting h1{font:700 clamp(1.75rem,4vw,2.75rem)/1.1 var(--display);color:var(--print);letter-spacing:-.03em}
+.paper-core #main-content .home-dashboard-v2 .welcome-copy .greeting h1 span{display:inline}
+.paper-core #main-content .paper-camera{display:grid;place-items:center;width:min(100%,360px,39svh);padding:0;background:none;border:0;box-shadow:none}
+.paper-core #main-content .paper-camera .camera{width:100%}
+.paper-core #main-content .home-dashboard-v2 .intro-shell .welcome-copy .welcome-scan{display:flex;justify-content:center;align-items:center;gap:12px;width:min(100%,400px);font:700 2rem/1.1 var(--display);background:var(--stamp) var(--grain);color:var(--on-stamp);border-radius:34px;padding:12px}
+.paper-core #main-content .home-dashboard-v2 .welcome-shortcuts a{color:var(--print);background:var(--rose) var(--grain);font:700 1.12rem/1.1 var(--display);border:0;min-height:44px}
+.paper-core #main-content .paper-capture{position:relative;width:min(180px,40vw);margin:auto}
+.paper-core #main-content .paper-capture .camera{width:100%}
+.paper-core #main-content .scanning:after{content:'';position:absolute;inset:50% 0 auto;height:3px;background:white;box-shadow:0 0 8px #f32}
+.paper-core #main-content .receipt-heading>strong{font:700 clamp(1.7rem,6vw,3.6rem)/1 var(--display);color:var(--print)}
+.paper-core #main-content :is(.pruvs-thermal-receipt,.receipt-pane,.pruvs-floating-bill-overview .core-bill-hero,.pruvs-v7150-scan-head){background:var(--sheet) var(--grain);color:var(--print);border:0}
+.paper-core #main-content :is(.library-link,.pruvs-thermal-items td,.report-row,.v22-account-category-toggle){border-bottom:1px dashed var(--dim)}
+.paper-core #main-content :is(.mobile-share-card,.bill-chat-bubble,.psub-hero,.pruvs-package-program,.mobile-completed-details,.inbox-list>.panel:nth-child(even)){background:var(--rose) var(--grain);color:var(--print);border:0;border-radius:8px;box-shadow:var(--shadow)}
+.paper-core #main-content .bill-chat-log{background:var(--rose) var(--grain);padding:12px}
+.paper-core #main-content .bill-chat-bubble{background:var(--sheet) var(--grain)}
+.paper-core #main-content .bill-chat-bubble.own{background:var(--stamp) var(--grain);color:var(--on-stamp)}
+.paper-core #main-content .bill-chat-bubble :is(strong,p,small),.paper-core #main-content .psub-hero :is(strong,h2,small,span){color:inherit}
+.paper-core #main-content :is(.mobile-share-avatar,.pj-avatar){border:3px solid var(--sheet);box-shadow:2px 3px 0 #18131135}
+.paper-core #main-content :is(.library-tabs,.core-bill-tabs,.psub-tabs,.wallet-category-tabs) :is([aria-pressed=true],[aria-current=page],.active){background:var(--stamp) var(--grain);color:var(--on-stamp)}
+.paper-core #main-content :is(.pruvs-reward-value,.psub-hero-plan strong,.core-bill-amounts strong){font-family:var(--display);font-weight:700}
+.paper-core #main-content :is(.pruvs-reward-value,.psub-hero-plan strong){font-size:clamp(2rem,7vw,3.5rem)}
+.paper-core #main-content :is(.pruvs-reward-value,.mobile-share-amount,.library-amount,.psub-hero-plan strong){position:relative;isolation:isolate}
+.paper-core #main-content :is(.pruvs-reward-value,.psub-hero-plan strong)::before{content:'';position:absolute;inset:-2px -6px;background:var(--rose) var(--grain);clip-path:var(--edge);z-index:-1}
+@media(max-width:760px){
+ .paper-core #main-content :is(.core-public-hero,.auth-layout){grid-template-columns:minmax(0,1fr);gap:8px;text-align:center}
+ .paper-core #main-content .auth-card{text-align:left}
+ .paper-core #main-content .paper-welcome{grid-row:1}
+ .paper-core #main-content .paper-welcome .cutout{width:min(65vw,29svh)}
+ .paper-core #main-content .paper-auth .cutout{width:min(40vw,17svh)}
+ .paper-core #main-content .core-public-copy h1{font-size:2.55rem}
+ .paper-core #main-content .core-public-cta{justify-content:center}
+ .paper-core #main-content .core-bill-page-header>.cutout{width:40px}
+}
+}
+
+@media screen and (prefers-reduced-motion:no-preference){
+ @keyframes paper-stick{0%{opacity:0;transform:translateY(-13px) rotate(-5deg) scale(1.09)}65%{opacity:1;transform:translateY(2px) rotate(1deg) scale(.98)}100%{opacity:1;transform:none}}
+ @keyframes paper-slide{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+ @keyframes paper-scan{from{transform:translateY(-55px)}to{transform:translateY(55px)}}
+ @keyframes paper-stamp{0%{opacity:0;transform:scale(1.45) rotate(-10deg)}70%{transform:scale(.94) rotate(2deg)}100%{opacity:1;transform:none}}
+ @keyframes paper-tear{from{clip-path:polygon(0 0,0 0,0 50%,0 100%,0 100%)}to{clip-path:polygon(0 0,100% 0,105% 50%,100% 100%,0 100%)}}
+ @keyframes camera-rock{0%,72%,100%{rotate:0deg}80%{rotate:-3deg}90%{rotate:2deg}}
+ .paper-core #main-content .cutout{animation:paper-stick .52s ease-out both}
+ .paper-core #main-content .paper-camera .cutout{animation:paper-stick .55s ease-out both,camera-rock 3s 1s 2}
+ .paper-core #main-content .scanning:after{animation:paper-scan 1s ease-in-out infinite alternate}
+ .paper-core #main-content :is(.mobile-share-card,.bm-merchant,.library-link,.pj-library-card,.inbox-list>.panel,.report-row,.bill-chat-bubble,.pruvs-reward-card){animation:paper-slide .34s cubic-bezier(.17,.8,.25,1) backwards}
+ .paper-core #main-content :is(.mobile-share-card,.bm-merchant,.pj-library-card,.inbox-list>.panel,.report-row):nth-child(2){animation-delay:.07s}
+ .paper-core #main-content :is(.mobile-share-card,.bm-merchant,.pj-library-card,.inbox-list>.panel,.report-row):nth-child(3){animation-delay:.14s}
+ .paper-core #main-content :is(.mobile-share-status,.mobile-completed-details summary>svg,.mobile-timeline-step.is-done .mobile-timeline-icon,.mobile-share-avatar,.pruvs-reward-value,.psub-hero-plan strong){animation:paper-stamp .4s ease-out backwards}
+ .paper-core #main-content :is(.pruvs-thermal-items tr,.bill-chat-bubble.own,.pruvs-thermal-grand-total){animation:paper-tear .46s ease-out backwards}
+}
