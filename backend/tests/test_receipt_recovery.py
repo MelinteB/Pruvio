@@ -120,3 +120,74 @@ class Recovery(unittest.TestCase):
         p.lines.pop(0)
         p.lines.pop(1)
         self.assertFalse(recover())
+
+
+def restaurant():
+    lines=[]
+    def add(text,x,y,w):
+        lines.append(SimpleNamespace(content=text,polygon=[x,y-8,x+w,y-8,x+w,y+8,x,y+8]))
+    add('Denumire',230,415,86)
+    add('Cant. x Pret',515,418,118)
+    for i,(name,price) in enumerate(zip(
+            ['Burrata','Fanta 0.25','Limonda de casa','Mediteraneana','Cotto e funghi'],
+            ['1,0 x 52,0 B','1,0 x 15,0 A','2,0 x 25,0 A','1,0 x 40,0 B','1,0 x 58,0 B'])):
+        add(name,230-3*i,456+42*i,155)
+        add(price,578,479+42*i,115)
+    add('Total 215.00 RON',205,700,438)
+    add('TVA A 21.00% 11.28 RON',205,750,450)
+    add('10% (21.50 RON) 236.50 RON',260,895,360)
+    return SimpleNamespace(lines=lines)
+
+
+class ReceiptLayouts(unittest.TestCase):
+    def test_name_then_quantity_and_unit_price(self):
+        rows=printed_rows([restaurant()],215,'RON')
+        self.assertEqual([(i['name'],i['quantity'],i['unit_price'],i['total_price']) for i in rows],
+            [('Burrata',1,52,52),('Fanta 0.25',1,15,15),('Limonda de casa',2,25,50),
+             ('Mediteraneana',1,40,40),('Cotto e funghi',1,58,58)])
+        wrong=[dict(i) for i in rows]
+        wrong[0]['name']+=' '+wrong.pop(1)['name']
+        wrong[0].update(unit_price=67,total_price=67)
+        self.assertEqual(verified_replacement([restaurant()],215,'RON',wrong,{}),rows)
+
+    def test_no_shifting_after_missing_row(self):
+        for i in (2,3,6,9,12):
+            p=restaurant()
+            p.lines.pop(i)
+            self.assertFalse(printed_rows([p],215,'RON'))
+        self.assertFalse(printed_rows([restaurant()],236.50,'RON'))
+
+    def test_lidl_real_names_and_repeats(self):
+        p=page()
+        for idx,name in {4:'Servetele umede diverse',5:'Servetele umede diverse',
+                         13:'Paste umplute premium',14:'Paste umplute premium',
+                         28:'Mix salata Prestigio',29:'Aqua Carpatica',
+                         30:'Garantie 1 buc',31:'Sacosa maiou',32:'Ecotaxa/Cost DEEE'}.items():
+            p.lines[idx*3+1].content=name
+        rows=printed_rows([p],318.46,'RON')
+        self.assertEqual(len(rows),33)
+        self.assertEqual(rows[13],rows[14])
+        self.assertEqual([(i['name'],i['total_price']) for i in rows[28:]],
+            [('Mix salata Prestigio',6.99),('Aqua Carpatica',28.50),
+             ('Garantie 1 buc',3),('Sacosa maiou',1.01),('Ecotaxa/Cost DEEE',.18)])
+
+    def test_merged_ocr_lines_with_independent_words(self):
+        for p,total,count in [(restaurant(),215,5),(page(),318.46,33)]:
+            p.words=[]
+            for line in p.lines:
+                x,y,right,_,_,bottom,*_=line.polygon
+                tokens=line.content.split()
+                for idx,token in enumerate(tokens):
+                    start=x+(right-x)*idx/len(tokens)
+                    end=x+(right-x)*(idx+1)/len(tokens)
+                    p.words.append(SimpleNamespace(content=token,polygon=[
+                        start,y,end,y,end,bottom,start,bottom]))
+            p.lines[2].content+=' '+p.lines[3].content+' '+p.lines[4].content
+            del p.lines[3:5]
+            self.assertEqual(len(printed_rows([p],total,'RON')),count)
+            self.assertFalse(printed_rows([p],total+1,'RON'))
+
+    def test_bad_digit_is_not_corrected_by_guessing(self):
+        p=restaurant()
+        p.lines[3].content='1,0 x 62,0 B'
+        self.assertFalse(printed_rows([p],215,'RON'))
