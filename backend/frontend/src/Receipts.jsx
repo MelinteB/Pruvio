@@ -1,4 +1,3 @@
-import BillViews from './BillViews';
 import ReceiptReview from './ReceiptReview';
 import './customer-code-v12.css';
 import {useReceiptPosition,savedPosition,point} from './receiptPosition';
@@ -202,9 +201,8 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   const visible=data?.group_order?data.group_order.map(id=>byId.get(id)).filter(Boolean):
     [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   return <>
-    <Title title={t('Bills')} action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan')}</Link>}/>
-    <BillViews/>
-    <Segments label="Receipt origin" options={[['all','All'],['mine','My scans'],['received','Shared with me']]} value={origin}
+    <Title title={t('Receipt history')} action={<Link className="primary" to="/upload"><ScanLine size={18}/>{t('Scan')}</Link>}/>
+    <p className="muted">{t("Your chronological record of scans and shared receipts. Manage live splits in Bills.")}</p><Segments label="Receipt origin" options={[['all','All'],['mine','My scans'],['received','Shared with me']]} value={origin}
       select={value=>{setOrigin(value);setOffset(0)}}/>
     <div className="library-tools">
       <input type="search" maxLength={180} placeholder={t('Search merchants')} aria-label={t('Search merchants')} value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -380,7 +378,7 @@ export function Upload() {
   if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
     preview={preview} pdf={file?.type==='application/pdf'} error={error}
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
-  return <><Title title={t("Capture a receipt")}/><Panel>
+  return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
@@ -391,8 +389,6 @@ export function Upload() {
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
      <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
-  }
    {file?.type.startsWith('image/')&&<div className="receipt-position">
      <small>{ro?'Opțional pentru recompense. Locația se salvează pe acest dispozitiv cu bonul.':'Optional for rewards. Store location with this receipt on this device.'}</small>
      <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?scanPosition.reset():scanPosition.refresh()}>
@@ -408,7 +404,8 @@ export function Upload() {
        <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>scanPosition.refresh()}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
      </>}
    </div>}
-   <div className="pruvs-v7150-scan-meta">
+   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+  }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
      <Link to="/projects">{t("Manage")}</Link></section></details>}

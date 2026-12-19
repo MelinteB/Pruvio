@@ -1,4 +1,3 @@
-import BillViews from './BillViews';
 import React,{useEffect,useRef,useState} from 'react';
 import {Link,useLocation} from 'react-router-dom';
 import {Archive,ChevronDown,Users,Store,ScanLine,MoreHorizontal,SlidersHorizontal,UserRound,X,CheckCheck,Clock3,CircleDashed} from 'lucide-react';
@@ -141,11 +140,10 @@ function Workspace({visit}){
   function expand(next){setState(s=>({...s,expanded:next}))}
   const groups=data?.groups||[];
   return <section className="bill-manager">
-    <Title title={t('Bills')} action={<Link className="primary" to="/upload"><ScanLine size={17}/>{t('Scan')}</Link>}/>
-    <BillViews/>
+    <Title title={t('Bill workspace')} action={<Link className="primary" to="/upload"><ScanLine size={17}/>{t('Scan')}</Link>}/>
     <Filters state={state} change={change}/>
     <div className="bm-links">
-      
+      <Link to="/history"><Archive size={16}/>{t('Receipt history')}</Link>
       {groups.length>1&&!loading&&<button onClick={()=>expand(groups.every(g=>expanded[g.key]!=null)?{}:Object.fromEntries(groups.map(g=>[g.key,expanded[g.key]??0])))}>
         {t(groups.every(g=>expanded[g.key]!=null)?'Collapse all':'Expand page')}
       </button>}
