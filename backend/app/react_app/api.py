@@ -368,7 +368,7 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
 
 @router.get('/bill-management')
 def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all',
-                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20, layout:str="flat", group_key:str=""):
+                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20, layout:str="flat", group_key:str="", include_unsplit:bool=False):
     """Operational bills only. Authorize and page before calculating allocations."""
     from sqlalchemy import and_, func
     from app.models.history_visibility import HistoryVisibility
@@ -394,7 +394,8 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
     search=merchant.strip().casefold()[:180]
     if layout == 'groups':
         from app.react_app.bill_library import merchants
-        return merchants(db, query, uid, ' '.join(search.split()), offset, group_key, page_size)
+        return merchants(db, query, uid, ' '.join(search.split()), offset, group_key, page_size,
+                         pending=include_unsplit and status=='open' and view=='active' and origin!='received')
     if search:
         case_ids=[row[0] for row in query.with_entities(S.case_id).distinct().all()]
         matches=[]
@@ -454,11 +455,16 @@ def home_activity(identity=Depends(current), db=Depends(get_db), compact:bool=Fa
 def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str='',compact:bool=False):
     from app.models.history_visibility import HistoryVisibility
     from app.react_app.receipt_labels import receipt_labels
-    if view not in ('active','archived','removed'):raise ValueError('Unknown history view.')
+    if view not in ('active','archived','removed','all'):raise ValueError('Unknown history view.')
     if split_status not in (None,'open','settled'):raise ValueError('Unknown split status.')
     uid=identity[0].id
     states={(r.kind,r.source_id):r for r in db.query(HistoryVisibility).filter_by(user_id=uid).all()}
-    def include(kind,source_id):return (states.get((kind,source_id)).state if (kind,source_id) in states else 'active')==view
+    def visibility(kind,source_id):
+        row=states.get((kind,source_id))
+        return row.state if row else 'active'
+    def include(kind,source_id):
+        state=visibility(kind,source_id)
+        return state in ('active','archived') if view=='all' else state==view
     case_query=db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc())
     selected=[c for c in case_query.all() if include('receipt',c.id)] if not split_status else []
     if compact:
@@ -519,6 +525,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
     if compact:
         cards=previews(db,cases)
     receipt_rows=[{**(cards[c.id] if compact else receipts.get_receipt_view(db,c.id,user_id=uid,ensure_translations=False)),
+                   'history_state':visibility('receipt',c.id),
                    'history_note':states.get(('receipt',c.id)).note if ('receipt',c.id) in states else '',
                    'scan_date':c.created_at.isoformat() if c.created_at else None,
                    'group_id':group_by_case.get(c.id)} for c in cases]
@@ -531,6 +538,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
                 'source_owned':case_by_id[b['case_id']].user_id==uid,
                 'group_id':group_by_case.get(b['case_id']) if case_by_id[b['case_id']].user_id==uid else None,
                 'scan_date':case_by_id[b['case_id']].created_at.isoformat() if case_by_id[b['case_id']].created_at else None,
+                'history_state':visibility('bill',b['session_id']),
                 'history_note':states.get(('bill',b['session_id'])).note if ('bill',b['session_id']) in states else ''}
                for b in page_bills if b['case_id'] in page_ids]
     return {'receipts':receipt_rows,'receipt_count':len(selected),'bills':bill_rows,
