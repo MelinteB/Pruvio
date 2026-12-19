@@ -16,7 +16,91 @@ def cents(value):
     return int((number(value) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def printed_rows(pages, total, currency):
+def _plain_rows(lines, cutoff, total, currency, items):
+    """Only trust simple name/amount receipts when both columns agree on geometry."""
+    if not items or any(number(i['quantity']) != 1 for i in items):
+        return []
+    body = []
+    for line in lines:
+        content = line[3]
+        if re.match(r'^(?:SUB\s*TOTAL|TOTAL|TVA)\b', content, re.I):
+            break
+        if QTY.fullmatch(content):
+            return []
+        body.append(line)
+    else:
+        return []
+    rows, used = [], set()
+    for idx, (y, x, end, content, h) in enumerate(body):
+        match = PRICE.search(content)
+        if not match or end < cutoff:
+            continue
+        name = content[:match.start()].strip()
+        same = [(j, t) for j, (cy, _, right, t, ch) in enumerate(body)
+                if j != idx and right < x and abs(y-cy) <= .55*min(h,ch)
+                and any(c.isalpha() for c in t)]
+        if name:
+            if same or x >= cutoff:
+                return []
+            source = idx
+        elif len(same) == 1:
+            source, name = same[0]
+        else:
+            return []
+        if (source in used or not any(c.isalpha() for c in name)
+                or re.search(r'[+-]$|\d[.,]\d{2}\s|\b(?:discount|reducere|cash|card|subtotal|tax|tva|total)\b', name, re.I)
+                or re.search(r'\d\s*[x×*]\s*$', name, re.I)):
+            return []
+        used.add(source)
+        price = number(match[1])
+        if price <= 0:
+            return []
+        rows.append(dict(name=name[:255], quantity=1., unit_price=float(price),
+                         total_price=float(price), currency=currency))
+    if len(rows) < 2 or sum(cents(r['total_price']) for r in rows) != cents(total):
+        return []
+    if not _supported_names(rows, items):
+        return []
+    return rows
+
+
+def _key(name):
+    return ''.join(c for c in name.casefold() if c.isalnum())
+
+
+def _supported_names(rows, items):
+    # Only exact descriptions or the concatenation of adjacent descriptions
+    # count. "Cola" alone must never validate "Cola Zero".
+    names = {_key(i['name']) for i in items}
+    printed = [_key(r['name']) for r in rows]
+    if not all(printed):
+        return False
+    return all(name in names or (idx and printed[idx-1]+name in names)
+               or (idx+1 < len(printed) and name+printed[idx+1] in names)
+               for idx, name in enumerate(printed))
+
+
+def verified_replacement(pages, total, currency, items, structure):
+    """Compare names and quantities as well as money, even when the sum matches."""
+    if any(structure.get(k) for k in ('basket_adjustments', 'applied_adjustments',
+                                      'applied_basket_adjustments', 'unresolved_adjustments')):
+        return []
+    if any(i.get('applied_adjustments') or i.get('basket_adjustment_total')
+           or i.get('line_adjustment_total') for i in items):
+        return []
+    rows = printed_rows(pages, total, currency, items)
+    if not rows or not consistent(items, total):
+        return rows
+    def pairs(lines):
+        return sorted((_key(i['name']), number(i['quantity']), cents(i['total_price'])) for i in lines)
+    if pairs(items) == pairs(rows) or len(rows) < len(items):
+        return []
+    # Require evidence for each printed product before replacing an otherwise
+    # balanced result. A concatenated description can support two distinct rows.
+    return rows if _supported_names(rows, items) else []
+
+
+def printed_rows(pages, total, currency, items=None):
     """Match quantity, description and right-hand amount by their vertical positions."""
     if len(pages) != 1 or not total:
         return []
@@ -60,6 +144,8 @@ def printed_rows(pages, total, currency):
                 content = prefix
             if content and any(c.isalpha() for c in content):
                 names.append((content, y, height))
+    if not groups:
+        return _plain_rows(lines, cutoff, total, currency, items)
     rows = []
     for qty, unit, names, prices in groups:
         if (len(names) != 1 or len(prices) != 1 or qty <= 0 or unit <= 0

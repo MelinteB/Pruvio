@@ -953,7 +953,7 @@ def process_document_with_azure_receipt_direct(
             ReceiptItem.document_id == document.id
         ).delete(synchronize_session=False)
 
-        from app.services.receipt_recovery import cents, consistent, printed_rows
+        from app.services.receipt_recovery import cents, consistent, verified_replacement
 
         def resolve(candidate, raw_text):
             structure = build_receipt_structure(
@@ -983,31 +983,37 @@ def process_document_with_azure_receipt_direct(
         structure, net_items = resolve(result, raw_ocr_text)
         recovery = 'structured'
         target = result.receipt_total
-        if not consistent(net_items, target):
-            # The original detected total remains authoritative for both passes.
-            for attempt in range(2):
+        # Always compare the printed columns before accepting a balanced scan.
+        # A second provider call is only needed if the first pass fails.
+        for attempt in range(2):
+            try:
+                if attempt:
+                    candidate = provider.process_document(document=document, request=external_request, retry=True)
+                    if cents(candidate.receipt_total) != cents(target) or candidate.currency != result.currency:
+                        break
+                    layout, items = resolve(candidate, provider.last_raw_content)
+                else:
+                    candidate, layout, items = result, structure, net_items
                 try:
+                    rows = verified_replacement(getattr(provider, 'last_pages', []), target,
+                                                result.currency or 'RON', items, layout)
+                except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
+                    logger.warning('Printed row check unavailable (%s)', type(exc).__name__)
+                    rows = []
+                if rows or consistent(items, target):
                     if attempt:
-                        second = provider.process_document(document=document, request=external_request, retry=True)
-                        if (cents(second.receipt_total) != cents(target)
-                                or second.currency != result.currency):
-                            break
-                        second_structure, second_items = resolve(second, provider.last_raw_content)
-                        if consistent(second_items, target):
-                            structure, net_items = second_structure, second_items
-                            result_dict = model_to_dict(second)
-                            raw_ocr_text = provider.last_raw_content
-                            recovery = 'retry'
-                            break
-                    rows = printed_rows(getattr(provider, 'last_pages', []), target, result.currency or 'RON')
+                        result_dict = model_to_dict(candidate)
+                        raw_ocr_text = provider.last_raw_content
                     if rows:
                         net_items = rows
                         structure = build_receipt_structure([], result.currency or 'RON')
-                        raw_ocr_text = provider.last_raw_content
                         recovery = 'printed_retry' if attempt else 'printed'
-                        break
-                except Exception as exc:
-                    logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
+                    elif attempt:
+                        structure, net_items = layout, items
+                        recovery = 'retry'
+                    break
+            except Exception as exc:
+                logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
         logger.info('Receipt verification method=%s rows=%d balanced=%s',
                     recovery, len(net_items), consistent(net_items, target))
 

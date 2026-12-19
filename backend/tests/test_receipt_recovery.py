@@ -1,7 +1,7 @@
 """Transcribed amounts only. No photo or personal fiscal identifiers."""
 from types import SimpleNamespace
 import unittest
-from app.services.receipt_recovery import printed_rows, reviewed_rows, consistent, cents
+from app.services.receipt_recovery import printed_rows, reviewed_rows, consistent, cents, verified_replacement
 
 AMOUNTS = [101,18,2699,699,799,799,799,599,1099,1299,399,1999,799,1299,1299,1999,
            1349,899,849,999,999,999,499,499,1124,1499,709,749,699,2850,300,101,18]
@@ -85,3 +85,38 @@ class Recovery(unittest.TestCase):
         for i in range(1,8,2):
             poly[i] += 10
         self.assertFalse(printed_rows([p],318.46,'RON'))
+
+    def test_balanced_swapped_prices(self):
+        p = page()
+        correct = printed_rows([p],318.46,'RON')
+        wrong = [dict(i) for i in correct]
+        wrong[29]['name'],wrong[30]['name'] = wrong[30]['name'],wrong[29]['name']
+        self.assertTrue(consistent(wrong,318.46))
+        self.assertEqual(verified_replacement([p],318.46,'RON',wrong,{}),correct)
+        self.assertFalse(verified_replacement([p],318.46,'RON',correct,{}))
+        self.assertFalse(verified_replacement([p],318.46,'RON',wrong,{'applied_adjustments':[1]}))
+
+    def test_merged_descriptions(self):
+        p = page()
+        correct = printed_rows([p],318.46,'RON')
+        wrong = [dict(i) for i in correct]
+        wrong[29]['name'] += '\n'+wrong.pop(30)['name']
+        wrong[29].update(quantity=1, unit_price=31.50, total_price=31.50)
+        self.assertTrue(consistent(wrong,318.46))
+        self.assertEqual(verified_replacement([p],318.46,'RON',wrong,{}),correct)
+
+    def test_simple_columns(self):
+        def line(s,x,y,w):
+            return SimpleNamespace(content=s,polygon=[x,y,x+w,y,x+w,y+8,x,y+8])
+        p=SimpleNamespace(lines=[line('Paine',0,10,75),line('4,50 A',160,11,40),
+                                 line('Lapte',0,22,80),line('8,90 B',160,21,40),
+                                 line('TOTAL 13,40',0,40,200)])
+        items=[dict(name='Paine Lapte',quantity=1,unit_price=13.40,total_price=13.40)]
+        def recover():
+            return verified_replacement([p],13.40,'RON',items,{})
+        self.assertEqual([(i['name'],i['total_price']) for i in recover()],[('Paine',4.5),('Lapte',8.9)])
+        p.lines.insert(0,line('Ambiguous',0,10,75))
+        self.assertFalse(recover())
+        p.lines.pop(0)
+        p.lines.pop(1)
+        self.assertFalse(recover())
