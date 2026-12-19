@@ -1000,3 +1000,49 @@ def test_public_widget_diagnostic_identifies_stage_of_exclusion(monkeypatch, sce
     summary=pilot_v05.promotion_visibility_summary(db,now,[])
     assert summary['published']==1 and summary['current']==0
     assert summary['readiness_blockers']=={}
+
+def test_open_and_unsplit_workspace_and_complete_history(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.react_app import api, bill_library, receipt_labels
+    from app.models.history_visibility import HistoryVisibility
+    engine = create_engine('sqlite://')
+    for model in (api.Case, api.SplitBillSession, api.SplitBillParticipant, HistoryVisibility,
+                  api.ReceiptItem, api.ReceiptGroupMembership):
+        model.__table__.create(engine)
+    def labels(db, ids):
+        return {i: 'Cafe' for i in ids}
+    monkeypatch.setattr(receipt_labels, 'receipt_labels', labels)
+    monkeypatch.setattr(bill_library, 'receipt_labels', labels)
+    monkeypatch.setattr(bill_library, 'previews', lambda db, cases: {c.id:dict(case_id=c.id) for c in cases})
+    monkeypatch.setattr(bill_library, 'rows', lambda db, sessions, uid, names:
+                        [dict(session_id=s.id,case_id=s.case_id,status=s.status) for s in sessions])
+    with Session(engine) as db:
+        for i in range(1,9):
+            db.add(api.Case(id=i,user_id=2 if i in (6,7) else 1,created_at=datetime(2026,1,i)))
+            db.add(api.ReceiptItem(id=i,case_id=i,document_id=i,name='Tea',total_price=10,currency='RON'))
+        for i,status in [(2,'open'),(3,'closed'),(4,'settled'),(6,'open'),(8,'open')]:
+            db.add(api.SplitBillSession(id=i,case_id=i,owner_user_id=2 if i==6 else 1,
+                       token=f'b{i}',status=status,created_at=datetime(2026,1,i)))
+            db.add(api.SplitBillParticipant(id=i,session_id=i,user_id=1,display_name='Test',
+                       participant_token=f'p{i}',status='joined'))
+        for kind,i,state in [('receipt',5,'archived'),('bill',8,'archived'),('receipt',4,'removed')]:
+            db.add(HistoryVisibility(user_id=1,kind=kind,source_id=i,state=state))
+        db.commit()
+        auth=dict(db=db,identity=(SimpleNamespace(id=1),))
+        def queue(**kw):
+            return api.bill_management(status='open',include_unsplit=True,layout='groups',**auth,**kw)
+        group=queue(offset=0)['groups'][0]
+        assert group['count']==3 and float(group['totals']['RON'])==30
+        assert queue(offset=0,origin='received')['groups'][0]['count']==1
+        assert queue(offset=0,merchant='other')['count']==0
+        assert [b['case_id'] for b in queue(offset=0,group_key=group['key'])['bills']]==[6,2,1]
+        assert queue(offset=2,page_size=2,group_key=group['key'])['bills'][0]['status']=='unsplit'
+        all_rows=api.history(offset=0,view='all',compact=True,**auth)
+        assert all_rows['group_order']==[8,6,5,4,3,2,1]
+        assert {r['case_id'] for r in all_rows['receipts']}=={1,2,3,5,8}
+        assert {b['session_id'] for b in all_rows['bills']}=={2,3,4,6,8}
+        assert next(r for r in all_rows['receipts'] if r['case_id']==5)['history_state']=='archived'
+        assert api.history(offset=0,view='removed',compact=True,**auth)['group_order']==[4]

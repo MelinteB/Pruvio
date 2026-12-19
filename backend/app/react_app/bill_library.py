@@ -2,7 +2,8 @@
 from collections import defaultdict
 from decimal import Decimal
 from hashlib import sha256
-from sqlalchemy import func
+from sqlalchemy import and_, func, null
+from app.models.history_visibility import HistoryVisibility
 from app.models.external_ocr_request import ExternalOCRRequest
 from app.models.document import Document
 from app.services.standalone_app_service import _parse_ocr_metadata
@@ -89,11 +90,27 @@ def rows(db, sessions, uid, labels):
     return result
 
 
-def merchants(db, query, uid, search, offset, key, size):
+def merchants(db, query, uid, search, offset, key, size, pending=False):
     session = bills.SplitBillSession
     # Only lightweight keys cross the full dataset. Page boundaries never split a merchant.
-    index = query.with_entities(session.id, session.case_id, session.currency, session.created_at).order_by(
-        session.created_at.desc().nullslast(), session.id.desc()).all()
+    index_query = query.with_entities(session.id.label('id'), session.case_id.label('case_id'),
+                                     session.currency.label('currency'), session.created_at.label('created_at'))
+    if pending:
+        # A hidden or settled split still counts as a split. Only owned scans
+        # with actual items can enter the queue without a session.
+        case, item, visibility = bills.Case, bills.ReceiptItem, HistoryVisibility
+        unsplit = (db.query(null().label('id'), case.id.label('case_id'),
+                            func.min(item.currency).label('currency'), case.created_at.label('created_at'))
+                   .select_from(case).join(item, item.case_id == case.id)
+                   .outerjoin(visibility, and_(visibility.user_id == uid, visibility.kind == 'receipt',
+                                               visibility.source_id == case.id))
+                   .filter(case.user_id == uid, func.coalesce(visibility.state, 'active') == 'active',
+                           ~db.query(session.id).filter(session.case_id == case.id).exists())
+                   .group_by(case.id, case.created_at))
+        index_query = index_query.union_all(unsplit)
+    index_table = index_query.subquery()
+    index = db.query(index_table).order_by(index_table.c.created_at.desc().nullslast(),
+                    index_table.c.case_id.desc(), index_table.c.id.desc()).all()
     labels = {}
     for batch in batches(row.case_id for row in index):
         labels.update(receipt_labels(db, batch))
@@ -108,12 +125,22 @@ def merchants(db, query, uid, search, offset, key, size):
             groups.setdefault(group, []).append(row)
     if key:
         records = groups.get(key, [])
-        ids = [r.id for r in records[offset:offset+size]]
+        window = records[offset:offset+size]
+        ids = [r.id for r in window if r.id is not None]
         page = query.add_columns(bills.Case.user_id).filter(session.id.in_(ids)).order_by(session.created_at.desc().nullslast(), session.id.desc()).all()
         notes = {s.id: (note or '', owner == uid) for s, note, owner in page}
         result = rows(db, [s for s, _, _ in page], uid, labels)
-        return dict(bills=[dict(r, history_note=notes[r['session_id']][0], source_owned=notes[r['session_id']][1]) for r in result],
-                    count=len(records), page_size=size)
+        by_id = {r['session_id']: dict(r, history_note=notes[r['session_id']][0],
+                                      source_owned=notes[r['session_id']][1]) for r in result}
+        amounts, _ = prices(db, [r.case_id for r in window if r.id is None])
+        entries = []
+        for r in window:
+            if r.id is None:
+                entries.append(dict(case_id=r.case_id, created_at=r.created_at, status='unsplit',
+                                    currency=r.currency, bill_total=amounts[r.case_id], source_owned=True))
+            elif r.id in by_id:
+                entries.append(by_id[r.id])
+        return dict(bills=entries, count=len(records), page_size=size)
     selected = list(groups.items())[offset:offset+size]
     values, _ = prices(db, [r.case_id for _, records in selected for r in records])
     result = []
