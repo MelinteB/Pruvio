@@ -1,5 +1,6 @@
 """Verify independent printed lines. Never fill a gap with an inferred charge."""
 import re
+from statistics import median
 from decimal import Decimal, ROUND_HALF_UP
 
 # Some providers combine the quantity header and the product on one line.
@@ -19,20 +20,29 @@ def printed_rows(pages, total, currency):
     """Match quantity, description and right-hand amount by their vertical positions."""
     if len(pages) != 1 or not total:
         return []
-    lines = []
-    for line in pages[0].lines or []:
-        poly = line.polygon
-        if poly and len(poly) >= 8:
-            lines.append((sum(poly[1::2])/len(poly[1::2]), min(poly[::2]),
-                          max(poly[::2]), ' '.join(line.content.split())))
-    lines.sort()
-    if not lines:
+    # Deskew line centres before sorting. On a tilted photo the price
+    # column can otherwise cross the preceding or following quantity header.
+    polygons = [(line.polygon, ' '.join(line.content.split()))
+                for line in pages[0].lines or []
+                if line.polygon and len(line.polygon) == 8]
+    if not polygons:
         return []
+    slopes = [(p[3]-p[1])/(p[2]-p[0]) for p, _ in polygons
+              if p[2]-p[0] > 3*abs(p[7]-p[1])]
+    slope = median(slopes) if len(slopes) >= 3 else 0
+    if abs(slope) > .35:
+        return []
+    lines = []
+    for p, content in polygons:
+        ys = [y-slope*x for x, y in zip(p[::2], p[1::2])]
+        height = abs((ys[2]+ys[3]-ys[0]-ys[1])/2)
+        lines.append((sum(ys)/4, min(p[::2]), max(p[::2]), content, height))
+    lines.sort()
     left = min(row[1] for row in lines)
     right = max(row[2] for row in lines)
     cutoff = left + .68*(right-left)
     groups = []
-    for y, x, end, content in lines:
+    for y, x, end, content, height in lines:
         if re.match(r'^(?:SUB\s*TOTAL|TOTAL|TVA)\b', content, re.I):
             break
         match = QTY.fullmatch(content)
@@ -46,17 +56,21 @@ def printed_rows(pages, total, currency):
                 prefix = content[:price.start()].strip()
                 if prefix.endswith(('-', '+')):
                     return []
-                prices.append(number(price[1]))
+                prices.append((number(price[1]), y, height))
                 content = prefix
             if content and any(c.isalpha() for c in content):
-                names.append(content)
+                names.append((content, y, height))
     rows = []
     for qty, unit, names, prices in groups:
         if (len(names) != 1 or len(prices) != 1 or qty <= 0 or unit <= 0
-                or cents(qty * unit) != cents(prices[0])):
+                or cents(qty * unit) != cents(prices[0][0])):
             return []
-        rows.append(dict(name=names[0][:255], quantity=float(qty), unit_price=float(unit),
-                         total_price=float(prices[0]), currency=currency))
+        name, name_y, name_height = names[0]
+        price, price_y, price_height = prices[0]
+        if abs(name_y-price_y) > .75*min(name_height, price_height):
+            return []
+        rows.append(dict(name=name[:255], quantity=float(qty), unit_price=float(unit),
+                         total_price=float(price), currency=currency))
     return rows if sum(cents(r['total_price']) for r in rows) == cents(total) else []
 
 
