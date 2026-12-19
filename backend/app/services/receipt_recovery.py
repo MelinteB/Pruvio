@@ -2,7 +2,8 @@
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
-QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS)?\s*[x×*]\s*(\d{1,7}[.,]\d{2})$", re.I)
+# Some providers combine the quantity header and the product on one line.
+QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS)?\s*[x×*]\s*(\d{1,7}[.,]\d{2})(?:\s+(.+))?$", re.I)
 PRICE = re.compile(r"(?<![\d.,+-])(\d{1,7}[.,]\d{2})\s*([A-F])?$", re.I)
 
 
@@ -23,7 +24,7 @@ def printed_rows(pages, total, currency):
         poly = line.polygon
         if poly and len(poly) >= 8:
             lines.append((sum(poly[1::2])/len(poly[1::2]), min(poly[::2]),
-                          max(poly[::2]), line.content.strip()))
+                          max(poly[::2]), ' '.join(line.content.split())))
     lines.sort()
     if not lines:
         return []
@@ -37,7 +38,8 @@ def printed_rows(pages, total, currency):
         match = QTY.fullmatch(content)
         if match:
             groups.append([number(match[1]), number(match[2]), [], []])
-        elif groups and content and content.upper() not in tuple("ABCDEF"):
+            content = match[3] or ''
+        if groups and content and content.upper() not in tuple("ABCDEF"):
             qty, unit, names, prices = groups[-1]
             price = PRICE.search(content)
             if price and end >= cutoff:
@@ -67,6 +69,17 @@ def consistent(items, total):
                         for i in items))
 
 
+def review_number(value):
+    text = str(value).strip()
+    if re.fullmatch(r'[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+(?:[.,][0-9]*)?', text):
+        text = ''.join(text.split())
+    if re.fullmatch(r'[0-9]+[.,]', text):
+        return text[:-1]
+    if text.startswith(('.', ',')):
+        return '0' + text
+    return text
+
+
 def reviewed_rows(rows, total, currency):
     if not isinstance(rows, list) or not 1 <= len(rows) <= 300:
         raise ValueError('Check the number of items.')
@@ -75,8 +88,10 @@ def reviewed_rows(rows, total, currency):
         if not isinstance(row, dict):
             raise ValueError('Invalid item.')
         name = row.get('name')
-        qty = str(row.get('quantity'))
-        unit = str(row.get('unit_price'))
+        qty = review_number(row.get('quantity'))
+        unit = review_number(row.get('unit_price'))
+        if isinstance(name, str):
+            name = ' '.join(name.split())
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 255
                 or not name.strip().isprintable()
                 or not re.fullmatch(r'[0-9]{1,5}([.,][0-9]{1,3})?', qty)
