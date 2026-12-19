@@ -49,3 +49,21 @@ class Recovery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reviewed_rows([dict(item,unit_price=value)],28.5,'RON')
         self.assertEqual(reviewed_rows([dict(item,quantity='0.125',unit_price='1')],.13,'RON')[0]['total_price'],.13)
+
+    def test_combined_lines(self):
+        p = page()
+        p.lines[87].content = '6 BUC × 4,75   Apa   minerala  28,50 A'
+        p.lines[87].polygon[2:6:2] = [240,240]
+        del p.lines[88:90]
+        self.assertEqual(printed_rows([p],318.46,'RON')[29]['name'], 'Apa minerala')
+        for bad in ('6 x 4,75 Apa 28,49', '6 x 4,75 Apa - 28,50', '6 x 4,75 28,50'):
+            p.lines[87].content = bad
+            self.assertFalse(printed_rows([p],318.46,'RON'))
+
+    def test_easy_entry(self):
+        for price, expected in [('12',12),(' 12, ',12),('12.',12),(',5',.5),('1 250,5',1250.5)]:
+            row = dict(name='  Apa   plata ',quantity=' 1 ',unit_price=price)
+            self.assertEqual(reviewed_rows([row],expected,'RON')[0]['name'],'Apa plata')
+        for bad in ('1 2','12..','12.000','1.2.','12,3,'):
+            with self.assertRaises(ValueError):
+                reviewed_rows([dict(row,unit_price=bad)],12,'RON')
