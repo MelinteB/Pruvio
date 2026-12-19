@@ -85,9 +85,11 @@ export default function PromotionsPreview(){
       renderCampaign={p=><Feature campaign={p} onRead={setReading} onReady={()=>setFirstMediaReady(true)}/>}/>
     <nav className="discovery-nav" aria-label={t('Browse campaigns')}>
       <button type="button" aria-label={t('Browse campaigns')} aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse')}</button>
+      {browsing&&<>
       <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
       <Link to="/rewards" state={{openMap:true}}><Map size={18}/>{t('Map')}</Link>
       <Link to="/rewards?tab=wallet"><Wallet size={18}/>{t('Wallet')}</Link>
+      </>}
       <Link to="/rewards"><Compass size={18}/>{t("Explore rewards")}</Link>
     </nav>
     {browsing&&<div className="campaign-browser">

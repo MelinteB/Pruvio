@@ -30,28 +30,23 @@ export function BrandPhrase({ route = '/' }) {
 }
 
 export function HomeWelcome({ user, children, activity, activeBill, firstVisit }) {
-  function showActivity(){
-    const target=document.getElementById('home-activity');
-    if(!target)return;
-    target.focus({preventScroll:true});
-    target.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
-  }
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||t('there');
   return <div className="home-overview-layout"><section className="welcome-stage home-dashboard-v2" aria-label={t('Pruvs Home')}>
     <div className="intro-shell">
       <div className="welcome-copy">
         <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1><GlassRibbon/></div>
-        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t('Scan a receipt')}<ArrowRight size={19}/></Link>
-        <div className="welcome-shortcuts">
-          <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
-          <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
+        <div className="home-actions">
+          {activeBill&&<Link className="home-primary" to={'/bill/'+encodeURIComponent(activeBill.token)}>
+            <Users size={20}/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/>
+          </Link>}
+          <Link className={activeBill?'home-secondary':'home-primary'} to="/upload"><ScanLine size={20}/>{t('Scan a receipt')}</Link>
+          <Link className="home-secondary" to="/join"><Users size={19}/>{t('Join a shared bill')}</Link>
         </div>
-        {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
+        {activity}
       </div>
       {children&&<div className="welcome-campaign-slot">{children}</div>}
     </div>
   </section>
-  {activity}
   </div>;
 }
 
