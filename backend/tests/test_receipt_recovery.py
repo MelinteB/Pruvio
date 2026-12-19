@@ -67,3 +67,21 @@ class Recovery(unittest.TestCase):
         for bad in ('1 2','12..','12.000','1.2.','12,3,'):
             with self.assertRaises(ValueError):
                 reviewed_rows([dict(row,unit_price=bad)],12,'RON')
+
+    def test_tilted_columns_do_not_cross_headers(self):
+        for slope in (-.11, .11):
+            p = page()
+            for line in p.lines:
+                poly = line.polygon
+                for i in range(1,8,2):
+                    poly[i] += slope*poly[i-1]
+            rows = printed_rows([p],318.46,'RON')
+            self.assertEqual([cents(r['total_price']) for r in rows], AMOUNTS)
+            self.assertEqual([r['name'] for r in rows[29:31]], ['Apa','Garantie 1 buc'])
+
+    def test_price_outside_name_band_requires_review(self):
+        p = page()
+        poly = p.lines[2].polygon
+        for i in range(1,8,2):
+            poly[i] += 10
+        self.assertFalse(printed_rows([p],318.46,'RON'))
