@@ -123,7 +123,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
     try{await request('/receipt-groups/'+group.id,{method:'DELETE'});setSelectedGroup('all');await refreshGroups();await reload()}
     catch(e){setActionError(e.message)}
   }
-  const historyView=tab==='archived'?(showRemoved?'removed':'archived'):'active';
+  const historyView=tab==='archived'?(showRemoved?'removed':'archived'):'all';
   const isSplitTab=tab==='open'||tab==='settled';
   const {data,reload,error,loading}=useLoad(
     ()=>request(home?'/home-activity?compact=true':'/history?compact=true&offset='+offset+'&view='+historyView+(origin!=='all'?'&origin='+origin:'')+(merchant.trim()?'&merchant='+encodeURIComponent(merchant.trim()):'')+(isSplitTab?'&split_status='+tab:'')+(CORE_V7140&&selectedGroup!=='all'?'&group_id='+encodeURIComponent(selectedGroup):'')),[offset,historyView,tab,selectedGroup,origin,merchant]
@@ -163,13 +163,13 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
     try{await request('/receipts/'+id,{method:'DELETE'});await deleteLocalReceipt(user.id,id).catch(()=>{});await reload()}
     catch(e){setActionError(e.message)}
   }
-  function controls(kind,id,note){
+  function controls(kind,id,note,state){
     if(home)return null;
     return <div className="row no-print history-actions pruvs-v7150-history-controls">
-      <button onClick={()=>{const answer=prompt(t('History note (optional)'),note||'');if(answer!==null)organize(kind,id,historyView,answer)}}><PencilLine size={14}/> {t("Note")}</button>
-      {historyView!=='active'&&<button onClick={()=>organize(kind,id,'active',note||'')}>{t('Restore')}</button>}
-      {historyView!=='archived'&&<button onClick={()=>organize(kind,id,'archived',note||'')}><Archive size={14}/> {t("Archive")}</button>}
-      {historyView!=='removed'&&<button className="danger" onClick={()=>{
+      <button onClick={()=>{const answer=prompt(t('History note (optional)'),note||'');if(answer!==null)organize(kind,id,state,answer)}}><PencilLine size={14}/> {t("Note")}</button>
+      {state!=='active'&&<button onClick={()=>organize(kind,id,'active',note||'')}>{t('Restore')}</button>}
+      {state!=='archived'&&<button onClick={()=>organize(kind,id,'archived',note||'')}><Archive size={14}/> {t("Archive")}</button>}
+      {state!=='removed'&&<button className="danger" onClick={()=>{
         if(confirm(t('Move this item to Removed? It remains available to other participants and in completed expense reports.')))
           organize(kind,id,'removed',note||'');
       }}><Trash2 size={14}/> {t("Remove")}</button>}
@@ -223,11 +223,12 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
         {visible.map(entry=>{
           const owned=!!entry.receipt||entry.bills.some(b=>b.source_owned);
           return <ReceiptRow key={entry.id} entry={entry} formatDate={historyDate} preferBill={isSplitTab}>
+                  {entry.receipt?.history_state==='archived'&&<Badge>{t('Archived')}</Badge>}
                   <div className="pruvs-v7150-record-actions" aria-label={t("Receipt actions")}>
                     {owned&&<Link className="secondary" to={'/receipt/'+entry.id}><ExternalLink size={14}/> {t("View")}</Link>}
                     {owned&&import.meta.env.VITE_PRUVS_LOYALTY_UI_ENABLED==='true'&&<Link className="secondary" to={'/rewards?tab=receipts&case='+entry.id}><Coins size={14}/> {t("Earn")}</Link>}
                     {CORE_PROJECTS_ENABLED&&owned&&!home&&<Link className="secondary" to="/projects"><FolderKanban size={14}/> {t("Project")}</Link>}
-                    {entry.receipt&&controls('receipt',entry.id,entry.receipt.history_note)}
+                    {entry.receipt&&controls('receipt',entry.id,entry.receipt.history_note,entry.receipt.history_state||'active')}
                     {entry.receipt&&!home&&<button type="button" className="danger pruvs-v7150-delete" title={t("Permanently delete receipt")} onClick={()=>eraseReceipt(entry.id)}><Trash2 size={14}/> {t("Delete")}</button>}
                   </div>
                   {entry.receipt?.history_note&&<p className="muted">{entry.receipt.history_note}</p>}
@@ -238,8 +239,9 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
                       <Badge>{t(b.status==='settled'?'Closed':b.status)}</Badge><ArrowUpRight size={17}/>
                     </Link>
                     
+                    {b.history_state==='archived'&&<Badge>{t('Archived')}</Badge>}
                     {b.history_note&&<p className="muted">{b.history_note}</p>}
-                    <Link className="secondary" to="/bills">{t('Manage bills')}</Link>
+                    {controls('bill',b.session_id,b.history_note,b.history_state||'active')}
                   </div>):<p className="muted">{t("No splits for this receipt in this view.")}</p>}
           </ReceiptRow>
         })}
