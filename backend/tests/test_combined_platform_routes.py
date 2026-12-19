@@ -931,7 +931,7 @@ def test_home_widget_location_bypass_is_display_only(monkeypatch, scenario):
                       expires_at=now+timedelta(days=1))
     db.add(promo)
     db.commit()
-    monkeypatch.delenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED', raising=False)
+    monkeypatch.setenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED','false')
     monkeypatch.setattr(readiness, 'acquisition_gate_enabled', lambda: True)
     report = dict(program_scoped=True, merchant_pilot_schema_ready=True,
                   receipt_review_ready=False,
@@ -978,3 +978,25 @@ def test_core_home_widget_surface_forwarded_only_when_requested(monkeypatch):
     loyalty_api.promotions(Response(), limit=12, identity=None, surface='home')
     assert calls == [('/v1/promotions', {'params': {'limit': 12}}),
                      ('/v1/promotions', {'params': {'limit': 12, 'surface': 'home'}})]
+
+
+def test_public_widget_diagnostic_identifies_stage_of_exclusion(monkeypatch, scenario):
+    from datetime import timedelta
+    from business import pilot_v05, pilot_readiness_v069 as readiness
+    from business.models import Promotion, Store, utcnow
+    db, staff, program, *_ = scenario
+    now=utcnow()
+    p=Promotion(merchant_id=program.merchant_id,program_id=program.id,
+        headline='Live',message='Offer',status='published',published_at=now,
+        expires_at=now+timedelta(days=1))
+    db.add(p);db.commit()
+    monkeypatch.setattr(readiness,'acquisition_gate_enabled',lambda:True)
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda *args:
+                        {'blocked_by':['customer_claim_codes']})
+    summary=pilot_v05.promotion_visibility_summary(db,now,[p])
+    assert summary['total']==summary['current']==summary['location_active']==1
+    assert summary['readiness_blockers']=={'customer_claim_codes':1}
+    p.expires_at=now-timedelta(seconds=1);db.commit()
+    summary=pilot_v05.promotion_visibility_summary(db,now,[])
+    assert summary['published']==1 and summary['current']==0
+    assert summary['readiness_blockers']=={}

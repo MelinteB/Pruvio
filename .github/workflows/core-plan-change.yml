@@ -7,6 +7,10 @@ on:
       - 'backend/frontend/src/core-plan-change.test.jsx'
       - 'backend/tests/test_core_plan_change.py'
       - 'backend/tests/test_allowance_cycle.py'
+      - 'backend/business/pilot_v05.py'
+      - 'backend/business/pilot_v06.py'
+      - 'backend/tests/test_combined_platform_routes.py'
+      - 'backend/tests/test_receipt_coordinates.py'
       - '.github/workflows/core-plan-change.yml'
 permissions:
   contents: read
@@ -30,6 +34,6 @@ jobs:
         run: |
           export BUSINESS_JWT_SECRET="$(openssl rand -hex 32)"
           export PRUVS_BRIDGE_SECRET="$(openssl rand -hex 32)"
-          python -m pytest -q tests/test_core_plan_change.py tests/test_allowance_cycle.py tests/test_core_live_billing_readiness.py tests/test_checkout_attempt_recovery.py tests/test_stripe_configuration.py tests/test_combined_platform_routes.py
+          python -m pytest -q tests/test_core_plan_change.py tests/test_allowance_cycle.py tests/test_core_live_billing_readiness.py tests/test_checkout_attempt_recovery.py tests/test_stripe_configuration.py tests/test_combined_platform_routes.py tests/test_receipt_coordinates.py
       - run: npm ci && npm test -- src/core-plan-change.test.jsx src/join_subscription_navigation.test.jsx
         working-directory: backend/frontend

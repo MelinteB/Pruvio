@@ -5,6 +5,9 @@ No SIBS/POS connectivity; purchase codes are issued manually by merchant staff A
 Only explicit published promotions are publicly discoverable. No OCR-only automatic credits.
 """
 import hashlib
+import logging
+import time
+from collections import Counter
 import os
 import re
 import secrets
@@ -13,7 +16,7 @@ from datetime import timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import get_settings
@@ -490,6 +493,45 @@ def delete_archived_promotion(promotion_id:str,staff:Staff=Depends(merchant_acto
     return {'deleted':True,'id':promotion_id,'customer_history_retained':True}
 
 
+_empty_home_logged_at = float('-inf')
+
+
+def promotion_visibility_summary(db, now, rows):
+    """Private, read-only aggregate diagnostics; do not disclose merchant records."""
+    current = and_(*promotion_time_filters(now))
+    program_ok = and_(current, Program.status=='published')
+    merchant_ok = and_(program_ok, Merchant.status=='active',
+                       Program.merchant_id==Merchant.id)
+    location_ok = and_(merchant_ok, Store.active.is_(True),
+                        Store.merchant_id==Merchant.id)
+    counts=db.execute(select(
+        func.count(Promotion.id),
+        func.count(Promotion.id).filter(Promotion.status=='published'),
+        func.count(Promotion.id).filter(current),
+        func.count(Promotion.id).filter(program_ok),
+        func.count(Promotion.id).filter(merchant_ok),
+        func.count(Promotion.id).filter(location_ok)
+    ).select_from(Promotion)
+     .outerjoin(Program,Promotion.program_id==Program.id)
+     .outerjoin(Merchant,Promotion.merchant_id==Merchant.id)
+     .outerjoin(Store,Program.store_id==Store.id)).one()
+    result=dict(zip(('total','published','current','program_published',
+                     'merchant_active','location_active'),counts))
+    from .pilot_readiness_v069 import acquisition_gate_enabled, merchant_receipt_report
+    reasons=Counter()
+    seen=set()
+    if acquisition_gate_enabled():
+        for p in rows:
+            key=(p.merchant_id,p.program_id)
+            if key in seen:continue
+            seen.add(key)
+            report=merchant_receipt_report(db,*key)
+            reasons.update(report.get('blocked_by',[]))
+            if len(seen)>=100:break
+    result.update(readiness_blockers=dict(reasons), inspected_programs=len(seen))
+    return result
+
+
 @router.get('/v1/promotions')
 def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db),
                       surface:Literal['default','home']='default'):
@@ -497,7 +539,7 @@ def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db),
     # Temporary display-only exception. Re-enable strict Home gating with
     # PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED=true; no migration is needed.
     home_bypass = (surface == 'home' and
-        os.getenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED', 'false').strip().lower() == 'false')
+        os.getenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED', 'true').strip().lower() == 'false')
     location_filters = () if home_bypass else (Store.active.is_(True),)
     # Filter *before* limiting. A backlog of paused/expired rows must not
     # crowd live campaigns out of the customer's feed.
@@ -534,6 +576,16 @@ def public_promotions(limit:int=Query(12,ge=1,le=30),db:Session=Depends(get_db),
         elif ready:
             result.append(promo_json(p,db,now=now,acquisition_ready=True))
         if len(result)>=limit:break
+    if surface=='home' and not result:
+        global _empty_home_logged_at
+        tick=time.monotonic()
+        if tick-_empty_home_logged_at>=60:
+            _empty_home_logged_at=tick
+            try:
+                logging.getLogger(__name__).warning('Home campaign feed empty: %s',
+                    promotion_visibility_summary(db,now,rows))
+            except Exception:
+                logging.getLogger(__name__).warning('Home campaign visibility diagnostic unavailable')
     return result
 
 class IssuePurchaseIn(BaseModel):

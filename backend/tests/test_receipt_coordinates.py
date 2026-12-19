@@ -67,7 +67,14 @@ class ReceiptCoordinates(unittest.TestCase):
                 submit(here,dict(here,longitude=value))
 
     def test_policy_is_optional(self):
-        self.assertEqual(receipt_policy(store),{'required':True,'radius_m':500,'store':here})
+        self.assertEqual(receipt_policy(store),{'required':True,'radius_m':500,'allow_manual':False,'store':here})
         del os.environ['PRUVS_RECEIPT_LOCATION_CHECK_ENABLED']
         self.assertEqual(receipt_policy(store),{'required':False})
         require_receipt_location({},store)
+
+    def test_business_rejects_missing_original_gps_even_with_signed_coordinates(self):
+        with self.assertRaises(HTTPException):
+            require_receipt_location({'location':here},store)
+        os.environ['PRUVS_LOCATION_TEST_MODE']='true'
+        require_receipt_location({'location':here},store)
+        self.assertTrue(receipt_policy(store)['allow_manual'])
