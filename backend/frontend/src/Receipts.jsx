@@ -1,3 +1,4 @@
+import ReceiptReview from './ReceiptReview';
 import {useReceiptPosition} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
@@ -251,6 +252,7 @@ function Library({home=false,billsOnly=false,children=null,visit}) {
   </>;
 }
 export function Upload() {
+  const [review,setReview]=useState(null);
   const nav = useNavigate();
   const location=useLocation();
   const fromProject=new URLSearchParams(location.search).get('project_id');
@@ -351,7 +353,7 @@ export function Upload() {
       setError(e.message||'Could not edit this image. Try the original file.');
     }
   }
-  async function upload() {
+  async function upload(correction=null) {
     if (!file || busy || detecting) return;
     setBusy(true);
     setError('');
@@ -361,7 +363,8 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits});
+      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+        if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
         try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
         catch(storageError){
           savedLocally=false;
@@ -378,12 +381,16 @@ export function Upload() {
         nav('/projects/'+projectId);
       } else nav('/receipt/' + r.case_id, {state:{...(r.duplicate?{duplicate:true,restored_original:r.restored_original}:{}),savedLocally,justScanned:!r.duplicate}});
     } catch (e) {
+      if(e.code==='receipt_review'&&e.detail?.review){setReview(e.detail.review);return;}
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
       setBusy(false);
     }
   }
+  if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
+    preview={preview} pdf={file?.type==='application/pdf'} error={error}
+    cancel={()=>{setReview(null);setError('')}}/></Panel>;
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <ScanArt busy={busy}/>
@@ -413,7 +420,7 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={upload}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {
