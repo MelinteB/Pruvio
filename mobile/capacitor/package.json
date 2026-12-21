@@ -1,7 +1,7 @@
 {
   "name": "pruvs-core-capacitor",
   "private": true,
-  "version": "1.0.31",
+  "version": "1.0.32",
   "type": "module",
   "scripts": {
     "prepareCore": "node prepare-core.mjs"
