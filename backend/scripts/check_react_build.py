@@ -44,7 +44,7 @@ if os.getenv('RENDER_SERVICE_ID') == 'srv-daconah5efls73f64410' and os.getenv('P
             net=expected[:28]+[expected[28]+expected[29]]+expected[30:]
             reference=net if len(totals)==len(net) else expected
             wrong=[i+1 for i,(x,y) in enumerate(zip(totals,reference)) if x!=y]
-            return dict(lines=len(items),values=totals,sum_cents=sum(totals),computed_cents=sum(computed),
+            return dict(lines=len(items),sum_cents=sum(totals),computed_cents=sum(computed),
                         exact=totals in (net,expected),mismatches=wrong,negative=sum(x<0 for x in totals),
                         bad_extensions=[i+1 for i,(x,y) in enumerate(zip(totals,computed)) if x!=y])
         report={}
@@ -72,7 +72,8 @@ if os.getenv('RENDER_SERVICE_ID') == 'srv-daconah5efls73f64410' and os.getenv('P
                     report['detail']=bool(vis._long_details(args[0]))
                     report['model']=os.getenv('OPENAI_RECEIPT_VERIFY_MODEL') or 'auto'
                     if reading:
-                        report['currency_match']=reading.currency==result.get('currency')
+                        report['currencies']=[str(x)[:7] for x in (reading.currency,result.get('currency'))]
+                        report['repeat']=[i for i in range(1,len(reading.items)-1) if vis._name(reading.items[i-1].name)==vis._name(reading.items[i].name)==vis._name(reading.items[i+1].name)]
                         report['total_match']=cents(reading.total)==report['target']
                         report['vision_complete']=reading.complete
                         report['vision_count']=len(reading.items)

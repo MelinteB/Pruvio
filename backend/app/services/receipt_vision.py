@@ -67,7 +67,11 @@ def _long_details(data):
             'physical rightmost product price exactly once, including identical repeats. '
             'For BUC x with 1.000, use quantity 1 and copy the rightmost amount as both '
             'price and total. For KG keep the printed weight and check its multiplication. '
-            'Read each description just below its quantity when that layout is present.'))]
+            'Read each description just below its quantity when that layout is present. '
+            'Double check identical consecutive products by comparing the x unit price and '
+            'right total for each row. Romanian Lei in Romania is RON. If a product name '
+            'is faded, transcribe visible letters. Mark complete when all monetary rows '
+            'and the payable total are readable even if the payment footer is cropped.'))]
         for a,b in [(0, h*55//100),(h*45//100,h)]:
             region = img.crop((0,a,w,b))
             scale = min(3,1050/w,1650/(b-a))
@@ -124,7 +128,7 @@ def _signature(row):
             cents(row['total_price']))
 
 
-def reconcile(result, reading):
+def reconcile(result, reading, *, provisional=False):
     """Only return a complete, reviewable proposal. Never change the Azure proof."""
     if not reading or not 1 <= len(reading.items) <= 300:
         return None
@@ -137,7 +141,7 @@ def reconcile(result, reading):
     # Reconcile a bad extension only with a matching printed line, not with
     # a gap in the grand total. Require unambiguous product/amount agreement.
     evidence = result.get('_receipt_columns') or []
-    if not reading.complete and not evidence:
+    if not reading.complete and not evidence and not provisional:
         return None
     entries = []
     for line in reading.items:
@@ -167,7 +171,7 @@ def reconcile(result, reading):
         if any(cents(r['total_price'])!=e['printed'] for r,e in zip(rows,evidence)):
             return None
         return _mark(result,rows)
-    if not reading.complete:
+    if not reading.complete and not provisional:
         if len(entries)!=len(evidence) or not all(
                 _name(line.name)==_name(row['name']) and
                 (-1 if line.discount else 1)*_money(line.total)==row['printed']
@@ -178,6 +182,59 @@ def reconcile(result, reading):
         if abs(cents(row['total_price'])) != _money(line.total):
             return None
     return _mark(result,rows)
+
+
+def long_review(result, reading):
+    """Offer a draft only with strong ordered overlap and exact arithmetic.
+    An isolated outlier inside a repeated product run requires a matching
+    printed run from Azure. Never derive a replacement from the difference.
+    """
+    from difflib import SequenceMatcher
+    if not reading or not 12 <= len(reading.items) <= 300:
+        return None
+    target = cents(result['receipt_total'])
+    if _money(reading.total) != target:
+        return None
+    currency = str(result.get('currency') or '—').strip().upper()
+    seen = reading.currency.strip().upper()
+    if currency not in ('—','UNKNOWN','XXX') and seen != currency:
+        return None
+    azure = [cents(r['total_price']) for r in result.get('items') or []]
+    lines = list(reading.items)
+    values = [(-1 if l.discount else 1)*_money(l.total) for l in lines]
+    matches = SequenceMatcher(None, azure, values, autojunk=False).get_matching_blocks()
+    if sum(m.size for m in matches) < .65 * max(len(azure), len(values)):
+        return None
+    changed = None
+    if sum(values) != target:
+        candidates = []
+        for i in range(1,len(lines)-1):
+            a,b,c = lines[i-1:i+2]
+            price = values[i-1]
+            if price <= 0 or price != values[i+1] or values[i] == price:
+                continue
+            if any(l.discount or number(l.quantity)!=1 or _name(l.name)!=_name(a.name)
+                   for l in (a,b,c)):
+                continue
+            if not any(azure[j:j+3]==[price]*3 for j in range(len(azure)-2)):
+                continue
+            candidates.append(i)
+        if len(candidates)!=1:
+            return None
+        changed = candidates[0]
+        price = lines[changed-1].total
+        lines[changed] = lines[changed].model_copy(update=dict(unit_price=price,total=price))
+    # Still a provisional draft. Reapply every quantity, total and discount check.
+    candidate = reading.model_copy(update=dict(items=lines))
+    rows = reconcile(result,candidate,provisional=True)
+    if not rows or sum(cents(r['total_price']) for r in rows)!=target:
+        return None
+    if changed is not None:
+        rows[changed]['verify'] = True
+    if not reading.complete:
+        for row in rows:
+            row['verify'] = True
+    return rows
 
 
 def supported_corrections(result,reading):
@@ -271,6 +328,11 @@ def second_read(data, result):
             rows = reconcile(result,reading)
         except (ValueError,TypeError,KeyError,ArithmeticError):
             rows = None
+        if not rows:
+            try:
+                rows = long_review(result,reading)
+            except (ValueError,TypeError,KeyError,ArithmeticError):
+                rows = None
         if not rows:
             rows = supported_corrections(result, reading)
             if rows:

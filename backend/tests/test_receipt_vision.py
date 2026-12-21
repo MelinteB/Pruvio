@@ -69,3 +69,26 @@ class VisionTest(unittest.TestCase):
         self.assertNotIn('Mozzarella',str(args))
         self.assertEqual(args['input'][0]['content'][0]['type'],'input_image')
         self.assertEqual(sdk.OpenAI.call_args.kwargs['max_retries'],0)
+
+    def test_long_photo_details_preserve_orientation_and_overlap(self):
+        import base64, io
+        from PIL import Image
+        image = Image.new("L", (400, 1200), 255)
+        image.paste(0, (0, 575, 400, 625))
+        stream = io.BytesIO()
+        image.save(stream, "PNG")
+        hint, top, bottom = v._long_details(stream.getvalue())
+        self.assertEqual(hint["type"], "input_text")
+        for part, position in [(top, 10/11), (bottom, 1/11)]:
+            data = base64.b64decode(part["image_url"].split(",")[1])
+            with Image.open(io.BytesIO(data)) as crop:
+                self.assertLessEqual(crop.height, 1650)
+                self.assertLess(crop.getpixel((60, round(position*crop.height))), 15)
+
+    def test_no_extra_views_for_short_photo_or_damaged_file(self):
+        import io
+        from PIL import Image
+        stream = io.BytesIO()
+        Image.new("L", (900, 1100)).save(stream, "PNG")
+        self.assertEqual(v._long_details(stream.getvalue()), [])
+        self.assertEqual(v._long_details(b"broken"), [])
