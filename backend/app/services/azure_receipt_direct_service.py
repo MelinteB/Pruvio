@@ -953,7 +953,7 @@ def process_document_with_azure_receipt_direct(
             ReceiptItem.document_id == document.id
         ).delete(synchronize_session=False)
 
-        from app.services.receipt_recovery import cents, consistent, verified_replacement, has_discount
+        from app.services.receipt_recovery import cents, consistent, verified_replacement, has_discount, conflicting_rows
 
         def resolve(candidate, raw_text):
             structure = build_receipt_structure(
@@ -984,6 +984,7 @@ def process_document_with_azure_receipt_direct(
         discount_detected = has_discount(structure)
         recovery = 'structured'
         target = result.receipt_total
+        conflict = False
         # Always compare the printed columns before accepting a balanced scan.
         # A second provider call is only needed if the first pass fails.
         for attempt in range(2):
@@ -1001,7 +1002,16 @@ def process_document_with_azure_receipt_direct(
                 except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
                     logger.warning('Printed row check unavailable (%s)', type(exc).__name__)
                     rows = []
+                if not rows and consistent(items, target):
+                    if conflicting_rows(getattr(provider, 'last_pages', []), items, layout):
+                        conflict = True
+                        continue
+                    # A second balanced sum alone cannot disprove conflicting
+                    # printed details. Require a verified layout or manual review.
+                    if conflict and attempt:
+                        continue
                 if rows or consistent(items, target):
+                    conflict = False
                     discount_detected = has_discount(layout)
                     if attempt:
                         result_dict = model_to_dict(candidate)
@@ -1068,7 +1078,7 @@ def process_document_with_azure_receipt_direct(
             2,
         )
 
-        is_valid = consistent(net_items, receipt_total)
+        is_valid = not conflict and consistent(net_items, receipt_total)
 
         validation_status = _validation_status(
             items_total=items_total,
@@ -1078,7 +1088,10 @@ def process_document_with_azure_receipt_direct(
 
         warnings = []
 
-        if not is_valid:
+        if conflict:
+            validation_status = 'check_printed_items'
+            warnings.append('Check merged descriptions, repeated items and printed unit prices.')
+        elif not is_valid:
             warnings.append(
                 "Receipt total does not match the sum of resolved items. "
                 "Pruvs did not invent a missing discount or charge."

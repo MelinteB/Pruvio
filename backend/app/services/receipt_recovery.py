@@ -1,10 +1,11 @@
 """Verify independent printed lines. Never fill a gap with an inferred charge."""
 import re
 from statistics import median
+from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 
 # Some providers combine the quantity header and the product on one line.
-QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS)?\s*[x×*]\s*(\d{1,7}[.,]\d{2})(?:\s+(.+))?$", re.I)
+QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS|EA|LB|G)?\s*[x×*@]\s*(\d{1,7}[.,]\d{2})(?:\s+(.+))?$", re.I)
 PRICE = re.compile(r"(?<![\d.,+-])(\d{1,7}[.,]\d{2})\s*([A-F])?$", re.I)
 
 
@@ -122,13 +123,13 @@ def _key(name):
 def _supported_names(rows, items):
     # Only exact descriptions or the concatenation of adjacent descriptions
     # count. "Cola" alone must never validate "Cola Zero".
-    names = {_key(i['name']) for i in items}
+    names = [_key(i['name']) for i in items]
     printed = [_key(r['name']) for r in rows]
     if not all(printed):
         return False
-    return all(name in names or (idx and printed[idx-1]+name in names)
-               or (idx+1 < len(printed) and name+printed[idx+1] in names)
-               for idx, name in enumerate(printed))
+    # A provider may collapse several consecutive names into one field.
+    return (''.join(printed) == ''.join(names) or
+            Counter(printed) == Counter(names))
 
 
 def verified_replacement(pages, total, currency, items, structure):
@@ -201,16 +202,112 @@ def printed_rows(pages, total, currency, items=None):
     rows = _from_lines(lines, total, currency, items)
     if rows:
         return rows
-    # Fall back only for a recognised quantity table. Never join free-form
-    # words into plausible products from an unstructured footer.
+    # Simple word rows need independent structured names and a printed footer.
     words = getattr(pages[0], 'words', None) or []
     if not words or len(words) > 5000:
         return []
     rebuilt = _word_lines(words, slope)
-    if not rebuilt or not any(QTY.fullmatch(t) or re.search(r'\bDenumire\b',t,re.I)
-                              for _,_,_,t,_ in rebuilt):
+    if not rebuilt or not (items or any(QTY.fullmatch(t) or re.search(r'\bDenumire\b',t,re.I)
+                              for _,_,_,t,_ in rebuilt)):
         return []
     return _from_lines(rebuilt, total, currency, items)
+
+
+INLINE = re.compile(
+    r"^(.+?)\s+(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS|EA|LB|G)?"
+    r"\s*[x×*@]\s*(\d{1,7}[.,]\d{2})$", re.I)
+FOOTER = re.compile(r'^(?:SUB\s*TOTAL|TOTAL|TVA|GRAND TOTAL|AMOUNT DUE|SUMME|TOTALE)\b', re.I)
+NON_PRODUCT = re.compile(
+    r'\b(?:discount|reducere|coupon|voucher|cash|card|subtotal|tax|vat|tva|total|change|rest)\b'
+    r'|[+-]$|\d[.,]\d{2}\s+[A-F]?\s*\S|\d\s*[x×*@]\s*$', re.I)
+
+
+def _mixed_rows(lines, cutoff, total, currency, items):
+    """Read each horizontal band once. Try both printing orders for quantity details.
+    Only accept a unique explanation of all rows, with independent name evidence.
+    """
+    if not items or len(lines) > 2000:
+        return []
+    bands = []
+    for line in lines:
+        y, x, end, text, h = line
+        if not text.strip(' ._-'):
+            continue
+        if not bands or y-bands[-1][0][0] > .5*min(h, bands[-1][0][4]):
+            bands.append([])
+        bands[-1].append(line)
+
+    records = []
+    for band in bands:
+        ordered = sorted(band, key=lambda a:a[1])
+        text = ' '.join(a[3] for a in ordered)
+        if FOOTER.match(text):
+            break
+        if any(a[2] > b[1]+.2*min(a[4],b[4]) for a,b in zip(ordered,ordered[1:])):
+            return []
+        y, _, _, _, h = ordered[0]
+        qty = QTY.fullmatch(text)
+        if qty and not qty[3]:
+            records.append(('detail',y,h,(number(qty[1]),number(qty[2]))))
+            continue
+        match = PRICE.search(text)
+        if not match or ordered[-1][2] < cutoff:
+            if records:
+                return []
+            continue
+        name = text[:match.start()].strip()
+        amount = number(match[1])
+        detail = None
+        before, after = QTY.fullmatch(name), INLINE.fullmatch(name)
+        if before and before[3]:
+            detail = number(before[1]),number(before[2])
+            name = before[3]
+        elif after:
+            detail = number(after[2]),number(after[3])
+            name = after[1]
+        if (amount <= 0 or not any(c.isalpha() for c in name) or NON_PRODUCT.search(name)
+                or ordered[0][1] >= cutoff):
+            return []
+        records.append(('item',y,h,(name,amount,detail)))
+    else:
+        return []
+
+    def read(direction):
+        by_item = {}
+        for idx,(kind,y,h,values) in enumerate(records):
+            if kind != 'detail':
+                continue
+            j = idx+direction
+            if not 0 <= j < len(records):
+                return []
+            other,cy,ch,_ = records[j]
+            if other != 'item' or abs(y-cy)>2.6*max(h,ch):
+                return []
+            by_item[j] = values
+        rows = []
+        for idx,(kind,_,_,values) in enumerate(records):
+            if kind != 'item':
+                continue
+            name,price,inline = values
+            if inline and idx in by_item:
+                return []
+            qty,unit = inline or by_item.get(idx,(number(1),price))
+            if qty<=0 or unit<=0 or cents(qty*unit)!=cents(price):
+                return []
+            rows.append(dict(name=name[:255],quantity=float(qty),unit_price=float(unit),
+                             total_price=float(price),currency=currency))
+        # Bare line totals are insufficient evidence to erase real quantities.
+        if (not by_item and not any(v[2] for kind,_,_,v in records if kind=='item')
+                and any(number(i['quantity']) != 1 for i in items)):
+            return []
+        if len(rows)<2 or not consistent(rows,total) or not _supported_names(rows,items):
+            return []
+        return rows
+
+    preceding, following = read(1), read(-1)
+    if preceding and following and preceding != following:
+        return []
+    return preceding or following
 
 
 def _from_lines(lines, total, currency, items):
@@ -220,6 +317,10 @@ def _from_lines(lines, total, currency, items):
     menu = _menu_rows(lines, cutoff, total, currency)
     if menu is not None:
         return menu
+    if items:
+        mixed = _mixed_rows(lines, cutoff, total, currency, items)
+        if mixed:
+            return mixed
     groups = []
     for y, x, end, content, height in lines:
         if re.match(r'^(?:SUB\s*TOTAL|TOTAL|TVA)\b', content, re.I):
@@ -238,6 +339,8 @@ def _from_lines(lines, total, currency, items):
                 prices.append((number(price[1]), y, height))
                 content = prefix
             if content and any(c.isalpha() for c in content):
+                if re.search(r'\d[.,]\d{2}\s+[A-F]?\s*\S',content,re.I):
+                    return []
                 names.append((content, y, height))
     if not groups:
         return _plain_rows(lines, cutoff, total, currency, items)
@@ -316,3 +419,26 @@ def reviewed_rows(rows, total, currency):
     if not consistent(items, total):
         raise ValueError('Items must match the receipt total.')
     return items
+
+
+def conflicting_rows(pages, items, structure):
+    """Catch balanced but merged rows without inventing products or prices."""
+    if not pages or len(pages)!=1 or not items or any(structure.get(k) for k in (
+            'basket_adjustments','applied_adjustments','unresolved_adjustments')):
+        return False
+    if any(re.search(r'\d[.,]\d{2}\s+[A-F]\s+[^\d\s]',i['name']) for i in items):
+        return True
+    # Compare independently printed quantity extensions as a multiset.
+    # Require several explicit details, so isolated packaging text is ignored.
+    details = []
+    for line in getattr(pages[0],'lines',None) or []:
+        text = ' '.join((line.content or '').split())
+        if FOOTER.match(text):
+            break
+        match = QTY.fullmatch(text)
+        if match and not match[3]:
+            details.append(cents(number(match[1])*number(match[2])))
+    if len(details)<3:
+        return False
+    actual = Counter(cents(i['total_price']) for i in items)
+    return bool(Counter(details)-actual)
