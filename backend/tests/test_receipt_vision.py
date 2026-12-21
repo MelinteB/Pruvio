@@ -1,0 +1,71 @@
+import os
+import unittest
+from unittest.mock import patch, MagicMock
+
+from app.services import receipt_vision as v
+
+
+def item(name, total, qty='1', unit=None, discount=False):
+    return v.Line(name=name,quantity=qty,unit_price=unit or total,total=total,discount=discount)
+
+
+class VisionTest(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {'OPENAI_API_KEY':'fake','OPENAI_RECEIPT_VERIFY_ENABLED':'true'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.receipt = dict(provider='azure_receipt',is_valid=False,currency='RON',receipt_total=28.97,
+            items=[dict(name='Mozzarella', quantity=1, unit_price=4.99,total_price=18.99),
+                   dict(name='Budinca',quantity=1,unit_price=4.99,total_price=4.99)])
+        self.reading = v.Reading(currency='RON',total='28.97',complete=True,items=[
+            item('Mozzarella','18.99'),item('Budinca','4.99'),item('Budinca','4.99')])
+
+    def test_selective(self):
+        with patch.object(v,'_read') as call:
+            for changes in [dict(is_valid=True),dict(provider='openai_receipt'),dict(receipt_total=0)]:
+                self.assertIsNone(v.second_read(b'file',{**self.receipt,**changes}))
+            with patch.dict(os.environ,{'OPENAI_API_KEY':''}):
+                self.assertIsNone(v.second_read(b'file',self.receipt))
+            with patch.dict(os.environ,{'OPENAI_RECEIPT_VERIFY_ENABLED':'false'}):
+                self.assertIsNone(v.second_read(b'file',self.receipt))
+            call.assert_not_called()
+
+    def test_repeated_items_and_shifted_price(self):
+        with patch.object(v,'_read',return_value=self.reading) as call:
+            rows=v.second_read(b'file',self.receipt)
+            call.assert_called_once_with(b'file','fake')
+        self.assertEqual([r['verify'] for r in rows],[True,False,True])
+        self.assertEqual(self.receipt['items'][0]['unit_price'],4.99)
+
+    def test_disagree_or_incomplete(self):
+        for changes in [dict(complete=False),dict(currency='EUR'),dict(total='28.96'),
+                        dict(items=[]),dict(items=[item('A','28.96')]),
+                        dict(items=[item('A','28.97',unit='28.96')]),
+                        dict(items=[item('A','28.97',qty='0')]),
+                        dict(items=[item('A','28.97',unit='NaN')])]:
+            with patch.object(v,'_read',return_value=self.reading.model_copy(update=changes)):
+                self.assertIsNone(v.second_read(b'file',self.receipt))
+
+    def test_timeout_keeps_azure(self):
+        with patch.object(v,'_read',side_effect=TimeoutError) as call:
+            self.assertIsNone(v.second_read(b'file',self.receipt))
+            self.assertEqual(call.call_count,1)
+
+    def test_weight_deposit_and_voucher(self):
+        self.reading.items=[item('Rice','30.00','1,500','20.00'),item('SGR','0.50'),
+                            item('Voucher','1.53',discount=True)]
+        rows=v.reconcile(self.receipt,self.reading)
+        self.assertEqual([r['total_price'] for r in rows],[30,.5,-1.53])
+
+    def test_api_receives_no_azure_data(self):
+        sdk=MagicMock()
+        parse=sdk.OpenAI.return_value.__enter__.return_value.responses.parse
+        parse.return_value.status='completed'
+        parse.return_value.output_parsed=self.reading
+        with patch.dict('sys.modules',{'openai':sdk}):
+            self.assertTrue(v.second_read(b'\xff\xd8\xffimage',self.receipt))
+        args=parse.call_args.kwargs
+        self.assertFalse(args['store'])
+        self.assertNotIn('Mozzarella',str(args))
+        self.assertEqual(args['input'][0]['content'][0]['type'],'input_image')
+        self.assertEqual(sdk.OpenAI.call_args.kwargs['max_retries'],0)

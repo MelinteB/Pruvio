@@ -23,3 +23,9 @@ try:
 except (OSError, KeyError, ValueError, TypeError) as e:
     print(f"BUILD CHECK FAILED: {e}", file=sys.stderr)
     sys.exit(1)
+
+# Deployment preflight only. No user uploads or keys in output.
+import os
+if os.getenv('RENDER_SERVICE_ID') == 'srv-daconah5efls73f64410':
+    import subprocess
+    subprocess.run([sys.executable, 'scripts/check_receipt_vision.py'], check=True)
