@@ -211,3 +211,73 @@ class DiscountReview(unittest.TestCase):
             for kind in ('line_discount', 'basket_discount', 'basket_reconciliation', 'surcharge', 'unknown_adjustment'):
                 self.assertEqual(has_discount({key: [dict(type=kind, amount=-2)]}),
                                  kind in ('line_discount', 'basket_discount'))
+
+
+class AcrossLayouts(unittest.TestCase):
+    def make_page(self, texts):
+        lines=[]
+        for i,text in enumerate(texts):
+            y=i*14
+            lines.append(SimpleNamespace(content=text,polygon=[0,y,220,y,220,y+10,0,y+10]))
+        return SimpleNamespace(lines=lines)
+
+    def merged(self, names, amount):
+        return [dict(name=names,quantity=1,unit_price=amount,total_price=amount)]
+
+    def test_weight_and_repeats(self):
+        p=self.make_page(['Bread 7.49 B','0,182 KG x 94,90','Fish 17,27 B',
+                          'Plant 14,99 B','Plant 14,99 B','Plant 14,99 B',
+                          'SUBTOTAL 69.73','CARD 69.73'])
+        items=self.merged('Bread Fish Plant Plant Plant',69.73)
+        rows=verified_replacement([p],69.73,'RON',items,{})
+        self.assertEqual([r['name'] for r in rows],['Bread','Fish','Plant','Plant','Plant'])
+        self.assertEqual((rows[1]['quantity'],rows[1]['unit_price'],rows[1]['total_price']),(.182,94.9,17.27))
+        p.lines[2].content='Fish 17.28 B'
+        self.assertFalse(verified_replacement([p],69.73,'RON',items,{}))
+
+    def test_following_quantity(self):
+        p=self.make_page(['Soup 12.00','2 EA @ 6.00','Tea 3.00','TOTAL 15.00'])
+        rows=verified_replacement([p],15,'USD',self.merged('Soup Tea',15),{})
+        self.assertEqual([(i['quantity'],i['unit_price']) for i in rows],[(2,6),(1,3)])
+
+    def test_inline_and_plain(self):
+        p=self.make_page(['Water 2 × 1,25 2,50','Rice 5,00','TOTAL 7,50'])
+        rows=verified_replacement([p],7.5,'EUR',self.merged('Water Rice',7.5),{})
+        self.assertEqual([r['total_price'] for r in rows],[2.5,5])
+        self.assertFalse(verified_replacement([p],7.5,'EUR',self.merged('Water Sugar',7.5),{}))
+
+    def test_merged_plain_lines_from_words(self):
+        p=self.make_page(['Milk Eggs 4.00 3.00','Total 7.00'])
+        p.words=self.make_page(['Milk 4.00','Eggs 3.00','Total 7.00']).lines
+        items=self.merged('Milk Eggs',7)
+        self.assertEqual([r['name'] for r in verified_replacement([p],7,'USD',items,{})],['Milk','Eggs'])
+
+    def test_conflict_requires_review(self):
+        from app.services.receipt_recovery import conflicting_rows
+        p=self.make_page(['1x2.00','Juice 2.00','1x2.00','Juice 2.00','2x3.00','Tea 6.00','Total 10.00'])
+        self.assertTrue(conflicting_rows([p],self.merged('Juice Juice Tea',10),{}))
+        self.assertFalse(conflicting_rows([p],printed_rows([p],10,'USD'),{}))
+        self.assertFalse(conflicting_rows([p],self.merged('Juice Juice Tea',10),{'basket_adjustments':[1]}))
+
+    def test_visible_segment_with_first_header_outside_frame(self):
+        # The target here is just the sum of the eight transcribed lines.
+        names=['Spec. cu ardei umpluti','Meniu Pui High Protein','Paine cu maia integrala',
+               'File de macrou afumat','Chef Select Guacamole']+['Craciunita']*3
+        amounts=[999,1999,749,1727,849,1499,1499,1499]
+        lines=[]
+        for i,(name,price) in enumerate(zip(names,amounts)):
+            if i:
+                lines.append('0,182 KG x 94,90' if i==3 else f'1,000 BUC x {price/100:.2f}')
+            lines.append(f'{name} {price/100:.2f} B')
+        p=self.make_page(lines+['SUBTOTAL'])
+        total=sum(amounts)/100
+        items=self.merged(' '.join(names),total)
+        rows=verified_replacement([p],total,'RON',items,{})
+        self.assertEqual([r['name'] for r in rows],names)
+        self.assertEqual([cents(r['total_price']) for r in rows],amounts)
+        self.assertFalse(verified_replacement([p],521.17,'RON',items,{}))
+
+    def test_keep_existing_quantity_without_evidence(self):
+        p=self.make_page(['Bread 3.00','Water 4.00','Total 7.00'])
+        items=self.merged('Bread',3)+[dict(name='Water',quantity=2,unit_price=2,total_price=4)]
+        self.assertFalse(verified_replacement([p],7,'USD',items,{}))
