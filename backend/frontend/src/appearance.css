@@ -34,7 +34,7 @@
  [data-appearance=dark] .core-experience :focus-visible{outline-color:var(--focus)!important}
  [data-appearance=dark] .core-experience .topbar .brand picture{display:none}
  [data-appearance=dark] .core-experience .topbar .brand::before{content:"";width:1.04em;height:1.1em;background:url('/static/pruvs-mark-compact.webp') center/contain no-repeat;display:block}
- [data-appearance=dark] .core-experience .topbar .brand::after{content:"Pruvs"}
+ [data-appearance=dark] .core-experience:not(.paper-core) .topbar .brand::after{content:"Pruvs"}
  [data-appearance=dark] .core-experience .topbar .brand{display:flex;align-items:center;gap:3px;font-size:clamp(1.05rem,5.6vw,1.96rem);letter-spacing:-.055em;font-weight:750;color:var(--ink)}
  [data-appearance=dark] .core-experience :is(.sidebar,.mobile-nav,.topbar){color:var(--ink)}
  [data-appearance=dark] .core-experience .sidebar{background:#0e1a31;border-right:1px solid var(--line)}

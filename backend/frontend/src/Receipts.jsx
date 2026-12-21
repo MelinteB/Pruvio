@@ -382,7 +382,7 @@ export function Upload() {
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
   return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
-     <ScanArt busy={busy}/>
+     <div className={busy?"paper-capture scanning":"paper-capture"} aria-hidden="true"><span className="cutout camera"/></div>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
      <label className="primary pruvs-v7150-camera"><Camera size={17}/> {t("Take photo")}<input type="file" accept="image/*" capture="environment" disabled={busy} aria-label={t("Take a receipt photo")} onChange={e=>choose(e.target.files[0])}/></label>
    </div>
@@ -484,7 +484,7 @@ export function Receipt() {
   const download=r.storage_mode==='local'?<button className="secondary" disabled={!localAvailable} onClick={()=>downloadLocalReceipt(user.id,id).catch(e=>setError(e.message))}>{t('Download saved copy')}</button>:r.original_available&&<a className="secondary" href={'/api/v1/receipts/' + id + '/original'} target="_blank" rel="noreferrer">{t("Download saved copy")}</a>;
   return <div className="receipt-focus">
     <header className="receipt-heading">
-      <Mark kind="receipt"/>
+      <span className="cutout camera" aria-hidden="true"/>
       <div><h1>{r.merchant_name==='Receipt'?t('Receipt'):r.merchant_name}</h1>
       <small>{t('My scan')}{r.scan_date&&' · '+historyDate(r.scan_date)}{r.has_split&&' · '+t('Shared')}</small></div>
       <strong>{money(r.receipt_total,r.currency)}</strong>
