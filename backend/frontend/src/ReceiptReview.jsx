@@ -12,12 +12,12 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   const [showPhoto,setPhoto]=useState(false);
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView?.({block:'center'})},[]);
   const diff=Math.round(draft.total*100)-rows.reduce((sum,row)=>sum+amount(row),0);
-  const valid=rows.length>0&&diff===0&&rows.every(row=>row.name.trim()&&amount(row)!==0);
+  const mismatch=r=>!r.edited&&r.detected!=null&&amount(r)!==Math.round(r.detected*100);
+  const valid=rows.length>0&&diff===0&&rows.every(row=>row.name.trim()&&amount(row)!==0&&!mismatch(row));
   const fmt=c=>money(c/100,draft.currency);
   const change=(i,key,value)=>setRows(old=>old.map((r,j)=>i===j?{...r,[key]:value,edited:r.edited||(key!=='name'&&decimal(value)!==decimal(r[key]))}:r));
   const incomplete=rows.findIndex(r=>!r.name.trim()||!amount(r));
-  const suspect=incomplete>=0?incomplete:rows.findIndex(r=>
-    !r.edited&&r.detected!=null&&amount(r)!==Math.round(r.detected*100));
+  const suspect=incomplete>=0?incomplete:rows.findIndex(mismatch);
   const repeated=diff&&incomplete<0?rows.findIndex(r=>amount(r)===Math.abs(diff)):-1;
   const target=suspect>=0?suspect:repeated;
   const [editing,setEditing]=useState(target>=0?target:null);
@@ -53,10 +53,6 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
       <button onClick={()=>setPhoto(!showPhoto)} aria-expanded={showPhoto}>{showPhoto?label('Hide original','Ascunde bonul'):label('View original','Vezi bonul')}</button>
       <button disabled={busy||rows.length>=300} onClick={()=>add()}>+ {label('Add item','Adaugă produs')}</button>
       <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',rows.length,true)}>+ {label('Add discount','Adaugă reducere')}</button>
-      {diff>0&&diff<1e9&&rows.length<300&&incomplete<0&&
-        <button type="button" disabled={busy} onClick={()=>add(String(diff/100))}>
-          + {label('Add missing item for ','Adaugă produs lipsă de ')}{fmt(diff)}
-        </button>}
     </div>
     <div hidden={!showPhoto}>
       {pdf?(showPhoto&&<iframe title={label('Original','Bon')} src={preview} style={{width:'100%',height:'30dvh'}}/>):
@@ -75,12 +71,12 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
       })}
     </div>}
     <div ref={list} style={{maxHeight:'42dvh',overflowY:'auto',paddingRight:4}}>
-    {rows.map((row,i)=><div key={i} style={{padding:10,borderBottom:'1px solid #8797ae55',background:i===target?'rgba(234,160,40,.15)':undefined}}>
+    {rows.map((row,i)=><div key={i} style={{padding:10,borderBottom:'1px solid #8797ae55',background:i===target||mismatch(row)?'rgba(234,160,40,.15)':undefined}}>
       <button type="button" aria-expanded={editing===i}
         style={{width:'100%',display:'flex',justifyContent:'space-between',gap:8,textAlign:'left',whiteSpace:'normal'}}
         onClick={()=>editing===i?setEditing(null):jump(i)}>
         <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i+1}. {row.name.trim()||label('New item','Produs nou')}
-          <small style={{display:'block'}}>{row.kind==='discount'?label('Receipt discount','Reducere pe bon'):<>{row.quantity} × {row.unit_price||'—'}</>}</small>
+          <small style={{display:'block'}}>{row.kind==='discount'?label('Receipt discount','Reducere pe bon'):<>{row.quantity} × {row.unit_price||'—'}{mismatch(row)&&<> · {label('Scanned','Scanat')} {money(row.detected,draft.currency)}</>}</>}</small>
         </span>
         <span style={{flexShrink:0,textAlign:'right'}}>{amount(row)?fmt(amount(row)):'—'}
           <small style={{display:'block'}}>{editing===i?label('Close','Închide'):label('Edit','Modifică')}</small>
@@ -100,6 +96,15 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
       <div className="row wrap" style={{justifyContent:'space-between'}}>
         <strong>{amount(row)?fmt(amount(row)):'—'}</strong>
         {row.detected!=null&&amount(row)!==Math.round(row.detected*100)&&<small>{label('Scanned','Scanat')} {money(row.detected,draft.currency)}</small>}
+        {mismatch(row)&&amount(row)>0&&<>
+          {Number(decimal(row.quantity))===1&&row.detected>0&&row.detected<1e7&&
+            <button type="button" disabled={busy} onClick={()=>change(i,'unit_price',Number(row.detected).toFixed(2))}>
+              {label('Use scanned amount','Folosește valoarea scanată')} · {money(row.detected,draft.currency)}
+            </button>}
+          <button type="button" disabled={busy} onClick={()=>change(i,'edited',true)}>
+            {label('Confirm','Confirmă')} · {fmt(amount(row))}
+          </button>
+        </>}
         {!amount(row)&&<small role="alert">{label('Use positive values, e.g. 12 or 12.5','Introdu valori pozitive, de ex. 12 sau 12,5')}</small>}
         <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i)}>{label('+ Before','+ Înainte')}</button>
         <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i+1)}>{label('+ After','+ După')}</button>

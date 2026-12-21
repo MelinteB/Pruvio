@@ -96,7 +96,9 @@ export async function cropReceipt(file){
     const ratio=Math.min(1,4096/Math.max(sw,sh),Math.sqrt(10000000/(sw*sh)));
     canvas.width=Math.round(sw*ratio);canvas.height=Math.round(sh*ratio);
     ctx.drawImage(image,x,y,sw,sh,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+    const encode=q=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));
+    let blob=await encode(.93);
+    if(blob?.size>3*1024*1024 || blob?.size>file.size)blob=await encode(.87);
     if(!blob?.size||blob.size>10*1024*1024)return file;
     return new File([blob],file.name.replace(/\.[^.]+$/,'')+'-auto.jpg',{type:'image/jpeg'});
   }catch{return file;}
