@@ -1,3 +1,4 @@
+import {cropReceipt} from './receiptAutoCrop.mjs';
 import ReceiptCamera from './ReceiptCamera';
 import ReceiptReview from './ReceiptReview';
 import './customer-code-v12.css';
@@ -274,6 +275,10 @@ export function Upload() {
       h: 100
     });
   const scanPosition=useReceiptPosition();
+  const revision=useRef(0);
+  const [detecting,setDetecting]=useState(false);
+  const [autoFile,setAutoFile]=useState(null);
+  useEffect(()=>()=>{revision.current++},[]);
   const fix=scanPosition.state;
   const invalidPosition=!!fix.gps&&!point(fix);
   const ro=getLanguage()==='ro';
@@ -285,11 +290,22 @@ export function Upload() {
     request('/bill-projects').then(result=>setProjectOptions((result.projects||[]).filter(p=>['joined','owner'].includes(p.membership_status)))).catch(()=>{});
   },[user?.id]);
   useEffect(() => {
-    if (!file) return;
+    if (!file || detecting) return;
     const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [file,detecting]);
+  async function autoCrop(f){
+    const token=++revision.current;
+    setDetecting(true);
+    try{
+      const result=await cropReceipt(f);
+      if(token!==revision.current)return;
+      setAutoFile(result===f?null:result);
+      setFile(result);
+      setCrop({x:0,y:0,w:100,h:100});
+    }finally{if(token===revision.current)setDetecting(false);}
+  }
   function choose(f) {
     setError('');
     if (!f) return;
@@ -303,7 +319,11 @@ export function Upload() {
     }
     setReview(null);
     scanPosition.reset();
+    revision.current++;
+    setAutoFile(null);
+    setDetecting(false);
     setFile(f);
+    if(f.type.startsWith('image/')&&typeof createImageBitmap==='function')void autoCrop(f);
     setOriginal(f);
     setCrop({
       x: 0,
@@ -342,7 +362,7 @@ export function Upload() {
     }
   }
   async function upload(correction=null) {
-    if (!file || busy || fix.loading || invalidPosition) return;
+    if (!file || busy || detecting || fix.loading || invalidPosition) return;
     setBusy(true);
     setError('');
     abort.current = new AbortController();
@@ -407,7 +427,7 @@ export function Upload() {
        <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>scanPosition.refresh()}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
      </>}
    </div>}
-   {file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<><CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {detecting?<p role="status">{ro?'Detectăm marginile bonului…':'Finding receipt edges…'}</p>:file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<>{file===autoFile&&<p role="status">{ro?'Bon decupat automat. Verifică primul produs, prețurile din dreapta și totalul.':'Auto-cropped. Check the first item, right-hand prices and total.'}</p>}<CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -421,7 +441,7 @@ export function Upload() {
    {error&&<div role="alert" ref={el=>el?.scrollIntoView({block:'center'})} style={{padding:14,border:'1px solid currentColor',borderRadius:14,marginBottom:12}}>
      <strong>{error}</strong>
      {file&&<p>{getLanguage()==='ro'?'Verifică dacă se văd totalul și prețurile din dreapta. Evită reflexiile și păstrează toate rândurile în cadru.':'Check that the total and right-hand prices are visible. Avoid glare and keep every row in the frame.'}</p>}
-   </div>}{file&&<button className="primary full" disabled={!file||busy||scanPosition.state.loading||invalidPosition} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   </div>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading||invalidPosition} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {

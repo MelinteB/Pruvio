@@ -1,0 +1,41 @@
+import React from 'react';
+import {it,expect,vi,beforeEach,afterEach} from 'vitest';
+import {act,screen,render,fireEvent,cleanup} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {Context} from './common';
+import {Upload} from './Receipts';
+import {cropReceipt} from './receiptAutoCrop.mjs';
+import {uploadFile} from './api';
+vi.mock('./receiptAutoCrop.mjs',()=>({cropReceipt:vi.fn()}));
+vi.mock('./api',async original=>({...await original(),uploadFile:vi.fn(),request:async()=>({projects:[]})}));
+const photo=name=>new File(['jpeg'],name,{type:'image/jpeg'});
+const pick=(file,source='Take a receipt photo')=>fireEvent.change(screen.getByLabelText(source),{target:{files:[file]}});
+beforeEach(()=>{
+ vi.stubGlobal('createImageBitmap',vi.fn());
+ URL.createObjectURL=vi.fn(f=>'blob:'+f.name);
+ URL.revokeObjectURL=vi.fn();
+ uploadFile.mockRejectedValue(Error('stop at upload'));
+ render(<MemoryRouter><Context.Provider value={{user:{id:4},membership:{plan:'plus'},language:'en'}}><Upload/></Context.Provider></MemoryRouter>);
+});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks()});
+for(const restore of [false,true])it('previews the detected receipt before sending '+(restore?'the original':'the crop'),async()=>{
+ const original=photo('first.jpg'),result=photo('first-auto.jpg');
+ cropReceipt.mockResolvedValue(result);
+ pick(original);
+ await screen.findByText(/Auto-cropped/);
+ expect(uploadFile).not.toHaveBeenCalled();
+ if(restore)fireEvent.click(screen.getByText('Restore original'));
+ fireEvent.click(screen.getByText('Process receipt'));
+ await screen.findByText('stop at upload');
+ expect(uploadFile.mock.calls[0][0]).toBe(restore?original:result);
+});
+it('prevents a delayed result replacing the next gallery photo',async()=>{
+ let finish;
+ cropReceipt.mockImplementationOnce(()=>new Promise(r=>{finish=r})).mockImplementationOnce(async f=>f);
+ pick(photo('first.jpg'));
+ expect(screen.getByText('Process receipt').disabled).toBe(true);
+ pick(photo('second.jpg'),'Choose receipt file');
+ await act(async()=>finish(photo('first-auto.jpg')));
+ expect(screen.getByText('second.jpg')).toBeTruthy();
+ expect(screen.queryByText(/Auto-cropped/)).toBeNull();
+});
