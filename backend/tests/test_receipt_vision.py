@@ -92,3 +92,23 @@ class VisionTest(unittest.TestCase):
         Image.new("L", (900, 1100)).save(stream, "PNG")
         self.assertEqual(v._long_details(stream.getvalue()), [])
         self.assertEqual(v._long_details(b"broken"), [])
+
+    def test_isolated_repeat_requires_azure_run_and_exact_total(self):
+        names = ['Juice','Tea','Coffee','Water','Eggs','Milk','Milk','Milk','Book','Oil','Bread','Soap']
+        prices = [1,2,3,4,5,6,6,6,9,10,11,12]
+        result = dict(receipt_total=sum(prices),currency='RON',
+                      items=[dict(name=n,total_price=p) for n,p in zip(names,prices)])
+        lines = [item(n,str(p)) for n,p in zip(names,prices)]
+        lines[6] = item('Milk','9')
+        draft = v.Reading(currency='RON',total=str(sum(prices)),complete=False,items=lines)
+        self.assertIsNone(v.reconcile(result,draft))
+        rows = v.long_review(result,draft)
+        self.assertEqual([r['total_price'] for r in rows],prices)
+        self.assertTrue(all(r['verify'] for r in rows))
+        self.assertFalse(draft.complete)
+        self.assertEqual(draft.items[6].total,'9')
+        self.assertIsNone(v.long_review(result,draft.model_copy(update=dict(currency='EUR'))))
+        self.assertIsNone(v.long_review(result,draft.model_copy(update=dict(total='234'))))
+        self.assertIsNone(v.long_review(dict(result,items=result['items'][6:]),draft))
+        result['items'][5]['total_price']=4
+        self.assertIsNone(v.long_review(result,draft))
