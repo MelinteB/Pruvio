@@ -3,7 +3,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {getLanguage} from './i18n';
 import {money} from './api';
 
-import {amount, grossAmount, cleanName, decimal, draftRow, reviewItem} from './receipt-entry';
+import {amount, cleanName, decimal, draftRow, reviewItem} from './receipt-entry';
 
 export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,error}) {
   const label=(en,ro)=>getLanguage()==='ro'?ro:en;
@@ -13,7 +13,6 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView?.({block:'center'})},[]);
   const diff=Math.round(draft.total*100)-rows.reduce((sum,row)=>sum+amount(row),0);
   const valid=rows.length>0&&diff===0&&rows.every(row=>row.name.trim()&&amount(row)!==0);
-  const savings=rows.reduce((sum,r)=>sum+(r.kind==='discount'?-amount(r):r.discount!=null&&amount(r)?grossAmount(r)-amount(r):0),0);
   const fmt=c=>money(c/100,draft.currency);
   const change=(i,key,value)=>setRows(old=>old.map((r,j)=>i===j?{...r,[key]:value,edited:r.edited||(key!=='name'&&decimal(value)!==decimal(r[key]))}:r));
   const incomplete=rows.findIndex(r=>!r.name.trim()||!amount(r));
@@ -31,7 +30,7 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   };
   function add(price="",next=rows.length,discount=false){
     const item=draftRow({unit_price:price});
-    if(discount) Object.assign(item,{kind:'discount',name:label('Discount','Reducere')});
+    if(discount) Object.assign(item,{kind:"discount",name:label("Discount","Reducere")});
     setRows([...rows.slice(0,next),item,...rows.slice(next)]);
     setEditing(next);
     requestAnimationFrame(()=>{jump(next);list.current?.children[next]?.querySelector(discount?'input[inputmode]':'input')?.focus()});
@@ -43,10 +42,8 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
     <div role="status" style={{padding:14,background:'rgba(80,140,233,.12)',borderRadius:16}}>
       <strong style={{fontSize:'1.18rem'}}>{diff>0?label('Missing ','Lipsesc '):diff<0?label('Over by ','În plus '):label('Difference ','Diferență ')}{fmt(Math.abs(diff))}</strong>
       <div>{label('Receipt','Bon')} {money(draft.total,draft.currency)} · {label('Items','Produse')} {fmt(Math.round(draft.total*100)-diff)}</div>
-      {savings>0&&<div>{label('Discounts included','Reduceri incluse')} −{fmt(savings)}</div>}
-      <p>{incomplete>=0&&(rows[incomplete].kind==='discount'||rows[incomplete].discount!=null)?
-        label('Check the discount and price on line ','Verifică reducerea și prețul la rândul ')+(incomplete+1)+'.':
-        valid?label('Totals match. Check the items before saving.','Totalurile coincid. Verifică produsele înainte de salvare.'):
+      {draft.discount_detected&&<small>{label('Discount detected. Check whether it’s already included before adding it.','Reducere detectată. Verifică dacă este deja inclusă înainte de a o adăuga.')}</small>}
+      <p>{valid?label('Totals match. Check the items before saving.','Totalurile coincid. Verifică produsele înainte de salvare.'):
         suspect>=0?label('Check the name, quantity and unit price on line ','Verifică denumirea, cantitatea și prețul unitar la rândul ')+(suspect+1)+'.':
         diff>0?label('Look for skipped rows, repeated purchases and bottle deposits. Check multipacks against the printed quantity.','Caută rânduri omise, produse repetate și garanții SGR. Verifică numărul de bucăți.'):
         label('Check for extra rows, incorrect quantities or a missed discount. Keep genuine repeats.','Verifică rândurile în plus, cantitățile și reducerile omise. Păstrează produsele repetate pe bon.')}</p>
@@ -83,17 +80,14 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
         style={{width:'100%',display:'flex',justifyContent:'space-between',gap:8,textAlign:'left',whiteSpace:'normal'}}
         onClick={()=>editing===i?setEditing(null):jump(i)}>
         <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i+1}. {row.name.trim()||label('New item','Produs nou')}
-          <small style={{display:'block'}}>{row.kind==='discount'?label('Whole receipt','Tot bonul'):<>{row.quantity} × {row.unit_price||'—'}
-            {row.discount!=null&&<> − {row.discount||'…'}</>}
-            {row.included>0&&!row.edited&&<> · {label('Already included','Deja inclusă')} −{fmt(row.included)}</>}
-          </>}</small>
+          <small style={{display:'block'}}>{row.kind==='discount'?label('Receipt discount','Reducere pe bon'):<>{row.quantity} × {row.unit_price||'—'}</>}</small>
         </span>
         <span style={{flexShrink:0,textAlign:'right'}}>{amount(row)?fmt(amount(row)):'—'}
           <small style={{display:'block'}}>{editing===i?label('Close','Închide'):label('Edit','Modifică')}</small>
         </span>
       </button>
       {editing===i&&<>
-      <label>{row.kind==='discount'?label('Receipt discount','Reducere pe bon'):label('Item','Produs')} {i+1}
+      <label>{row.kind==='discount'?label('Discount','Reducere'):label('Item','Produs')} {i+1}
         <input style={{width:'100%'}} disabled={busy} maxLength={255} onBlur={e=>change(i,'name',cleanName(e.target.value))} value={row.name} onChange={e=>change(i,'name',e.target.value)}/>
       </label>
       <div style={{display:'grid',gridTemplateColumns:row.kind==='discount'?'1fr':'minmax(0,2fr) minmax(0,3fr)',gap:8,marginBlock:8}}>
@@ -103,20 +97,10 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
             onFocus={e=>e.target.select()} onBlur={e=>change(i,key,decimal(e.target.value))} value={row[key]} onChange={e=>change(i,key,e.target.value)}/>
         </label>)}
       </div>
-      {row.kind!=='discount'&&(row.discount==null?
-        <button type="button" disabled={busy} onClick={()=>change(i,'discount','')}>+ {label('Item discount','Reducere pe produs')}</button>:
-        <div className="row wrap">
-          <label>{label('Discount for this line','Reducere pe rând')} ({draft.currency})
-            <input disabled={busy} inputMode="decimal" placeholder="0.00" value={row.discount}
-              onChange={e=>change(i,'discount',e.target.value)}/>
-          </label>
-          <button type="button" disabled={busy} onClick={()=>change(i,'discount',null)}>{label('Remove discount','Elimină reducerea')}</button>
-          {!amount(row)&&<small role="alert">{label('Enter a positive discount below the line total.','Introdu o reducere pozitivă sub totalul rândului.')}</small>}
-        </div>)}
       <div className="row wrap" style={{justifyContent:'space-between'}}>
         <strong>{amount(row)?fmt(amount(row)):'—'}</strong>
         {row.detected!=null&&amount(row)!==Math.round(row.detected*100)&&<small>{label('Scanned','Scanat')} {money(row.detected,draft.currency)}</small>}
-        {!amount(row)&&row.discount==null&&<small role="alert">{label('Use positive values, e.g. 12 or 12.5','Introdu valori pozitive, de ex. 12 sau 12,5')}</small>}
+        {!amount(row)&&<small role="alert">{label('Use positive values, e.g. 12 or 12.5','Introdu valori pozitive, de ex. 12 sau 12,5')}</small>}
         <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i)}>{label('+ Before','+ Înainte')}</button>
         <button type="button" disabled={busy||rows.length>=300} onClick={()=>add('',i+1)}>{label('+ After','+ După')}</button>
         <button disabled={busy} onClick={()=>{setEditing(null);setRows(rows.filter((_,j)=>i!==j))}}>{label('Remove','Elimină')}</button>
