@@ -1,5 +1,6 @@
 import {installNavigation} from './mobile-navigation.mjs';
 import {registerPlugin} from '../../../mobile/capacitor/node_modules/@capacitor/core/dist/index.js';
+if(globalThis.Capacitor?.getPlatform?.()==='android') globalThis.pruvsReceiptSaver=registerPlugin('ReceiptSaver');
 const App=registerPlugin('App');
 const Share=registerPlugin('Share');
 // Native sharing of invitation links, preserving the public HTTPS link.

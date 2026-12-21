@@ -1,3 +1,4 @@
+import ReceiptCamera from './ReceiptCamera';
 import ReceiptReview from './ReceiptReview';
 import {useReceiptPosition} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
@@ -7,7 +8,7 @@ import {ScanArt} from './Pocket';
 import { t,getLanguage } from "./i18n";
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpRight, ScanLine, ReceiptText, Users, UploadCloud, RotateCw, ChevronDown, CalendarDays, UserRoundPlus, Camera, Minus, Plus, Wallet, FolderKanban, Coins, PencilLine, Archive, Trash2, ExternalLink } from 'lucide-react';
+import { ArrowUpRight, ScanLine, ReceiptText, Users, UploadCloud, RotateCw, ChevronDown, CalendarDays, UserRoundPlus, Minus, Plus, Wallet, FolderKanban, Coins, PencilLine, Archive, Trash2, ExternalLink } from 'lucide-react';
 import { request, send, uploadFile, money } from './api';
 import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } from './common';
 import {cropReceipt} from './receiptAutoCrop.mjs';
@@ -17,7 +18,7 @@ import { HomeWelcome, ProcessingStatus } from './professional/BrandExperience';
 import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
-import {saveLocalReceipt,deleteLocalReceipt,downloadLocalReceipt,getLocalReceipt} from './localReceipts';
+import {saveLocalReceipt,deleteLocalReceipt,getLocalReceipt} from './localReceipts';
 import HomeCampaignBoundary from './HomeCampaignBoundary';
 const validRows=value=>Array.isArray(value)?value.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)):[];
 const CORE_V7140 = import.meta.env.VITE_PRUVS_CORE_V7140_ENABLED === 'true';
@@ -397,7 +398,7 @@ export function Upload() {
    <div className="pruvs-v7150-scan-head">
      <div className={busy?"paper-capture scanning":"paper-capture"} aria-hidden="true"><span className="cutout camera"/></div>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
-     <label className="primary pruvs-v7150-camera"><Camera size={17}/> {t("Take photo")}<input type="file" accept="image/*" capture="environment" disabled={busy} aria-label={t("Take a receipt photo")} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/></label>
+     <ReceiptCamera ro={ro} busy={busy} choose={choose}/>
    </div>
    <label className="dropzone pruvs-v7150-dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)choose(e.dataTransfer.files[0])}}>
      <UploadCloud size={22} aria-hidden="true"/><small>{t("JPG, PNG, WebP or PDF · up to 10 MB")}</small>
@@ -483,7 +484,6 @@ export function Receipt() {
   if (error) return <Message error={error} />;
   if (!r) return null;
   const mine=split?.participants?.find(person=>person.participant_id===split.my_participant_id);
-  const download=r.storage_mode==='local'?<button className="secondary" disabled={!localAvailable} onClick={()=>downloadLocalReceipt(user.id,id).catch(e=>setError(e.message))}>{t('Download saved copy')}</button>:r.original_available&&<a className="secondary" href={'/api/v1/receipts/' + id + '/original'} target="_blank" rel="noreferrer">{t("Download saved copy")}</a>;
   return <div className="receipt-focus">
     <header className="receipt-heading">
       <span className="cutout camera" aria-hidden="true"/>
@@ -495,7 +495,7 @@ export function Receipt() {
     <Segments label="Receipt" options={[['overview','Overview'],['items','Items'],['original','Original']]} value={view} select={setView}/>
     {location.state?.restored_original?<Message>{t('This receipt was already saved. Your uploaded copy restored the missing document without OCR.')}</Message>:location.state?.duplicate&&<Message error={t('This receipt is already saved. We opened the existing receipt and did not send it to OCR again.')} />}{r.storage_mode==='local'&&!localAvailable&&<Message error={t('The original receipt is available only on the device where it was scanned. Browser data clearing can erase this local copy.')}/>}{!r.original_available&&r.storage_mode!=='local'&&<Panel title={t('Document copy missing')}><p>{t('The saved receipt details remain, but its image or PDF is missing from storage. Choose your copy of this receipt to restore the download without OCR.')}</p><label className="secondary">{busy?t('Restoring…'):t('Restore saved document')} <input aria-label={t('Restore saved document')} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>{restore(e.target.files[0]);e.target.value=''}} /></label></Panel>}{actionError && <Message error={actionError} />}
  <div className="receipt-pane" key={view}>
- {view==='original'?<Original receipt={r} uid={user.id} id={id}>{download}</Original>:view==='items'?<>
+ {view==='original'?<Original receipt={r} uid={user.id} id={id}/>:view==='items'?<>
    <ReceiptPaper receipt={r} split={split}/>
    {token&&<Link className="primary" to={'/bill/'+encodeURIComponent(token)}>{t('Continue existing split')}</Link>}
  </>:<>
