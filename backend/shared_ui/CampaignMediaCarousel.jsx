@@ -19,7 +19,7 @@ function uniqueMedia(assets){
   });
 }
 
-export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onMediaReady,translate=t=>t,initialMediaUrl,mediaControls=false}){
+export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onMediaReady,translate=t=>t,initialMediaUrl,mediaControls=false,photoMs=5000,parentSwipe=false}){
   const items=uniqueMedia(Array.isArray(assets)?assets:[]).slice(0,6);
   const signature=items.map(a=>a.media_url+'|'+a.media_type).join('\n');
   const [index,setIndex]=useState(0),[readyUrl,setReadyUrl]=useState('');
@@ -66,16 +66,16 @@ export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onM
   },[paused,isVideo,current?.media_url]);
   useEffect(()=>{
     if(paused||isVideo||items.length<2||readyUrl!==current?.media_url)return;
-    const timer=window.setTimeout(advance,5000);
+    const timer=window.setTimeout(advance,photoMs);
     return()=>window.clearTimeout(timer);
-  },[paused,isVideo,items.length,index,readyUrl,current?.media_url]);
+  },[paused,isVideo,items.length,index,readyUrl,current?.media_url,photoMs]);
   if(!current)return null;
   const loaded=event=>{setReadyUrl(current.media_url);onMediaReady?.(event)};
   const failed=event=>{onMediaError?.(event);if(items.length>1)advance()};
   return <div ref={region} className="pruvs-campaign-media-carousel" role="group"
     aria-label={translate('Campaign media')} aria-roledescription={items.length>1?'carousel':undefined}
     onPointerDown={event=>{
-      if(event.pointerType!=='touch'&&event.pointerType!=='pen')return;
+      if(parentSwipe||(event.pointerType!=='touch'&&event.pointerType!=='pen'))return;
       // Media swipes must not also move the surrounding campaign carousel.
       event.stopPropagation();
       if(event.target.closest('button,video[controls]'))return;
@@ -83,7 +83,7 @@ export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onM
       setTouching(true);
     }}
     onPointerUp={event=>{
-      if(event.pointerType!=='touch'&&event.pointerType!=='pen')return;
+      if(parentSwipe||(event.pointerType!=='touch'&&event.pointerType!=='pen'))return;
       event.stopPropagation();
       const start=pointerStart.current;pointerStart.current=null;setTouching(false);
       if(!start||start.id!==event.pointerId||items.length<2)return;
@@ -91,7 +91,7 @@ export default function CampaignMediaCarousel({assets=[],alt='',onMediaError,onM
       if(Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy))
         setIndex(i=>(i+(dx<0?1:items.length-1))%items.length);
     }}
-    onPointerCancel={event=>{event.stopPropagation();pointerStart.current=null;setTouching(false)}}>
+    onPointerCancel={event=>{if(parentSwipe)return;event.stopPropagation();pointerStart.current=null;setTouching(false)}}>
     {isVideo?<video ref={videoRef} key={current.media_url} className="pruvs-campaign-creative-media"
       src={current.media_url} aria-label={current.media_alt||alt} muted playsInline
       autoPlay={!paused} controls={blocked||(reduceMotion&&!playing)} loop={items.length===1}

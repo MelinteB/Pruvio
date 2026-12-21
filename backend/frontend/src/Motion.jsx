@@ -97,6 +97,8 @@ export function Mark({kind,small=false}){
 }
 export function ScreenMark({kind}){
   const [,page,child]=window.location.pathname.split('/');
+  const paper={projects:'peaks',expenses:'case',rewards:kind==='wallet'?'ticket':'coffee',inbox:'mail',bills:'burger',history:'camera',join:'friends',upload:'',account:'',subscription:'ticket'};
+  if(paper[page])return <span className={'cutout '+paper[page]} aria-hidden="true"/>;
   const type=kind||(page==='expenses'&&child?(child==='new'?'trip':'report'):page==='bill'?'split':child&&marks[child]?child:page);
   return Object.hasOwn(marks,type)?<Mark kind={type}/>:null;
 }

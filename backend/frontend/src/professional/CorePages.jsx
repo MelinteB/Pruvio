@@ -19,10 +19,7 @@ export function Welcome() {
         </div>
         <div className="core-trust-note"><ShieldCheck size={17}/> {t("You review every amount before sharing. Pruvs does not move money.")}</div>
       </div>
-      <div className="core-public-visual" aria-hidden="true">
-        <div className="core-public-mark"><img src="/static/pruvs-mark.png" alt="" /></div>
-        <div className="core-public-receipt"><span>{t("DINNER WITH FRIENDS")}</span><ReceiptText size={34}/><div><i/><i/><i/></div><strong>{t("Everyone has their share.")}</strong><span className="core-public-verified"><CheckCircle2 size={16}/> {t("Split clearly")}</span></div>
-      </div>
+      <div className="paper-welcome" aria-hidden="true"><span className="cutout friends"/></div>
     </div>
   </div>;
 }
