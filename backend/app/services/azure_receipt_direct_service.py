@@ -985,6 +985,7 @@ def process_document_with_azure_receipt_direct(
         recovery = 'structured'
         target = result.receipt_total
         conflict = False
+        first_pages = getattr(provider, 'last_pages', [])
         # Always compare the printed columns before accepting a balanced scan.
         # A second provider call is only needed if the first pass fails.
         for attempt in range(2):
@@ -1026,6 +1027,20 @@ def process_document_with_azure_receipt_direct(
                     break
             except Exception as exc:
                 logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
+        # A partial correction must never authorize saving. If neither attempt
+        # reconciles, keep the better printed evidence for manual review.
+        if target and not consistent(net_items, target) and not discount_detected:
+            from app.services.receipt_recovery import receipt_columns
+            try:
+                draft = receipt_columns(first_pages, result.currency or 'RON', net_items, structure)
+                def gap(lines):
+                    return abs(sum(cents(i['total_price']) for i in lines) - cents(target))
+                if draft and 0 < gap(draft) < gap(net_items):
+                    net_items = draft
+                    conflict = True
+                    recovery = 'columns_for_review'
+            except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
+                logger.warning('Receipt column review unavailable (%s)', type(exc).__name__)
         logger.info('Receipt verification method=%s rows=%d balanced=%s',
                     recovery, len(net_items), consistent(net_items, target))
 

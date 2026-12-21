@@ -132,6 +132,88 @@ def _supported_names(rows, items):
             Counter(printed) == Counter(names))
 
 
+
+def receipt_columns(pages, currency, items, structure):
+    """Two-line supermarket format. Read left and right independently.
+
+    A skewed right edge can cross the next quantity header. Require every
+    extension to have its own printed amount before accepting the alignment.
+    Non-balancing results are suggestions for review only.
+    """
+    if len(pages or []) != 1 or not items or any(structure.get(k) for k in (
+            'basket_adjustments', 'applied_adjustments', 'unresolved_adjustments',
+            'applied_basket_adjustments')):
+        return []
+    words = getattr(pages[0], 'words', None) or []
+    if not 12 <= len(words) <= 5000:
+        return []
+    polys = [w.polygon for w in words if getattr(w, 'polygon', None) and len(w.polygon)==8]
+    if len(polys) != len(words):
+        return []
+    slopes = [(p[3]-p[1])/(p[2]-p[0]) for p in polys
+              if p[2]-p[0] > 3*abs(p[7]-p[1])]
+    slope = median(slopes) if slopes else 0
+    if abs(slope) > .35:
+        return []
+    # Exclude very wide headers and logos when estimating the receipt margins.
+    xs = sorted(sum(p[::2])/4 for p in polys)
+    split = xs[len(xs)//20]*.28 + xs[-1-len(xs)//20]*.72
+    left, right = [], []
+    for word,p in zip(words,polys):
+        (left if sum(p[::2])/4 < split else right).append(word)
+    bands = _word_lines(left,slope)
+    prices = _word_lines(right,slope)
+    records = []
+    detail = None
+    for y,_,_,text,h in bands:
+        if FOOTER.match(text):
+            break
+        match = QTY.fullmatch(text)
+        if match and not match[3]:
+            if detail:
+                return []
+            detail = (number(match[1]), number(match[2]), y, h)
+        elif detail:
+            qty, unit, top, height = detail
+            if (not .45*min(height,h) < y-top < 2.4*max(height,h)
+                    or not any(c.isalpha() for c in text) or NON_PRODUCT.search(text)
+                    or qty <= 0 or unit <= 0 or len(text)>255):
+                return []
+            records.append((text,qty,unit,y,h))
+            detail = None
+        elif records:
+            return []
+    else:
+        return []
+    if detail or not 3 <= len(records) <= 300:
+        return []
+    # Do not shift later rows to cover a missing price. A consistent vertical
+    # displacement is allowed, but a single jumping amount is not.
+    pitch = median(b[3]-a[3] for a,b in zip(records,records[1:]))
+    if pitch <= 0:
+        return []
+    candidates = []
+    for y,_,_,text,h in prices:
+        if not records[0][3]-.65*pitch < y < records[-1][3]+.65*pitch:
+            continue
+        match = PRICE.fullmatch(text)
+        if not match:
+            return []
+        candidates.append((y,number(match[1])))
+    if len(candidates) != len(records):
+        return []
+    offsets = [p[0]-r[3] for p,r in zip(candidates,records)]
+    offset = median(offsets)
+    if any(abs(d)>.62*pitch or abs(d-offset)>.30*pitch for d in offsets):
+        return []
+    rows = []
+    for (name,qty,unit,_,_),(_,price) in zip(records,candidates):
+        if price <= 0 or cents(qty*unit) != cents(price):
+            return []
+        rows.append(dict(name=name,quantity=float(qty),unit_price=float(unit),
+                         total_price=float(price),currency=currency))
+    return rows if _supported_names(rows,items) else []
+
 def verified_replacement(pages, total, currency, items, structure):
     """Compare names and quantities as well as money, even when the sum matches."""
     if any(structure.get(k) for k in ('basket_adjustments', 'applied_adjustments',
@@ -141,6 +223,10 @@ def verified_replacement(pages, total, currency, items, structure):
            or i.get('line_adjustment_total') for i in items):
         return []
     rows = printed_rows(pages, total, currency, items)
+    if not rows:
+        columns = receipt_columns(pages, currency, items, structure)
+        if consistent(columns, total):
+            rows = columns
     if not rows or not consistent(items, total):
         return rows
     def pairs(lines):

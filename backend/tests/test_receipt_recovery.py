@@ -281,3 +281,54 @@ class AcrossLayouts(unittest.TestCase):
         p=self.make_page(['Bread 3.00','Water 4.00','Total 7.00'])
         items=self.merged('Bread',3)+[dict(name='Water',quantity=2,unit_price=2,total_price=4)]
         self.assertFalse(verified_replacement([p],7,'USD',items,{}))
+
+class TwoLineColumns(unittest.TestCase):
+    # Transcribed segments, with simulated word boxes. Not a complete receipt.
+    lines = [('Sacosa malou',101),('Ecotaxa/Cost DEEE',18)]*2 + [
+        ('Mozzarella lapte biv',1899),('Budinca Proteica',499),
+        ('Budinca Proteica',499),('Calamar in stil mediter',1499),
+        ('Budinca Proteica',499),('Specialitati libaneze',899)]
+
+    def sample(self):
+        words = []
+        def word(text,x,y,w):
+            words.append(SimpleNamespace(content=text,polygon=[x,y,x+w,y,x+w,y+8,x,y+8]))
+        for i,(name,price) in enumerate(self.lines):
+            y=i*24
+            value=f'{price/100:.2f}'.replace('.',',')
+            for x,t in zip([20,62,92,104],['1,000','BUC','x',value]):
+                word(t,x,y,len(t)*5)
+            x=0
+            for t in name.split():
+                word(t,x,y+12,len(t)*5)
+                x+=len(t)*5+4
+            word(value,202,y+1,28)
+            word('B',235,y+1,5)
+        word('SUBTOTAL',0,len(self.lines)*24,60)
+        items=[dict(name=n,quantity=1,unit_price=self.lines[(i+1)%len(self.lines)][1]/100,
+                    total_price=p/100) for i,(n,p) in enumerate(self.lines)]
+        return SimpleNamespace(lines=[],words=words),items,sum(p for n,p in self.lines)/100
+
+    def test_right_column_overlaps_quantity(self):
+        p,items,total=self.sample()
+        rows=verified_replacement([p],total,'RON',items,{})
+        self.assertEqual([(r['name'],cents(r['unit_price'])) for r in rows],self.lines)
+        self.assertFalse(verified_replacement([p],total+36.56,'RON',items,{}))
+        self.assertFalse(verified_replacement([p],total,'RON',items,{'applied_adjustments':[1]}))
+
+    def test_split_names(self):
+        p,items,total=self.sample()
+        items[0]['name']='Sacosa'
+        items[1]['name']='malou Ecotaxa/Cost DEEE'
+        self.assertEqual(verified_replacement([p],total,'RON',items,{})[0]['name'],'Sacosa malou')
+
+    def test_missing_or_changed_price_never_moves_neighbors(self):
+        for mutation in ('missing','changed','different product'):
+            p,items,total=self.sample()
+            if mutation=='missing':
+                p.words.pop(6)
+            elif mutation=='changed':
+                p.words[6].content='0,18'
+            else:
+                items[0]['name']='Other'
+            self.assertFalse(verified_replacement([p],total,'RON',items,{}))

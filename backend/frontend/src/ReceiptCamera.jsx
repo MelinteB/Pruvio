@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Camera,X} from 'lucide-react';
-import {receiptFrame,receiptFocus,softText,paperAngle,unevenLight} from './receiptFrame.mjs';
+import {receiptFrame,receiptFocus,softText,paperAngle,unevenLight,priceFocus,receiptStill} from './receiptFrame.mjs';
 import './receiptCamera.css';
 
 const hints={
@@ -14,6 +14,7 @@ const hints={
   find:['Show all four corners','Încadrează toate cele patru colțuri'],
   back:['Move back to include the edges','Îndepărtează telefonul pentru a include marginile'],
   closer:['Move closer','Apropie telefonul'],
+  prices:['Right-hand prices look soft. Tap Device camera for a sharper photo.','Prețurile din dreapta sunt neclare. Încearcă opțiunea Camera telefonului.'],
   blur:['Text looks soft · Hold still or move back slightly','Text neclar · Ține telefonul nemișcat sau îndepărtează-l puțin'],
   steady:['Hold steady','Ține telefonul nemișcat'],
   ready:['In frame · Check the text is sharp','Bon încadrat · Verifică dacă textul este clar'],
@@ -22,7 +23,7 @@ const hints={
 
 export default function ReceiptCamera({ro,busy,choose}){
   const [open,setOpen]=useState(false),[frame,setFrame]=useState({hint:'loading'});
-  const [saving,setSaving]=useState(false);
+  const [saving,setSaving]=useState(false),[warning,setWarning]=useState(false);
   const video=useRef(),dialog=useRef(),fallback=useRef();
   useEffect(()=>{
     if(!open)return;
@@ -62,7 +63,13 @@ export default function ReceiptCamera({ro,busy,choose}){
             if(paperAngle(c))result.hint='angle';
             else if(unevenLight(region))result.hint='glare';
             else if(softText(region))result.hint='blur';
+            else if(!priceFocus(c,view.videoWidth,view.videoHeight,(x,y,w,h)=>{
+              patch.width=w;patch.height=h;
+              detail.drawImage(view,x,y,w,h,0,0,w,h);
+              return detail.getImageData(0,0,w,h);
+            }))result.hint='prices';
           }
+          if(result.hint==='ready')setWarning(false);
           previous=result.corners;
           setFrame({...result,ratio});
         }
@@ -82,6 +89,7 @@ export default function ReceiptCamera({ro,busy,choose}){
   },[open]);
   async function capture(){
     const view=video.current;
+    if(!warning&&frame.hint!=='ready'){setWarning(true);return}
     setSaving(true);
     try{
       const canvas=document.createElement('canvas');
@@ -89,7 +97,8 @@ export default function ReceiptCamera({ro,busy,choose}){
       canvas.height=view.videoHeight;
       canvas.getContext('2d').drawImage(view,0,0);
       const encode=q=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));
-      let blob=await encode(.96);
+      const track=view.srcObject?.getVideoTracks?.()[0];
+      let blob=await receiptStill(track,canvas.width,canvas.height) || await encode(.97);
       if(blob?.size>10*1024*1024)blob=await encode(.86);
       if(!blob?.size||blob.size>10*1024*1024)throw Error();
       if(video.current!==view)return;
@@ -103,7 +112,7 @@ export default function ReceiptCamera({ro,busy,choose}){
     <button type="button" className="primary pruvs-v7150-camera" disabled={busy}
       onClick={()=>{
         if(!navigator.mediaDevices?.getUserMedia||!window.HTMLDialogElement)return fallback.current.click();
-        setFrame({hint:'loading'});setOpen(true);
+        setWarning(false);setFrame({hint:'loading'});setOpen(true);
       }}><Camera size={17}/> {label}</button>
     <input style={{display:"none"}} ref={fallback} type="file" accept="image/*" capture="environment"
       aria-label={ro?'Fotografiază bonul':'Take a receipt photo'}
@@ -140,7 +149,7 @@ export default function ReceiptCamera({ro,busy,choose}){
         <button type="button" disabled={saving} onClick={()=>{setOpen(false);fallback.current.click()}}>
           {ro?'Camera telefonului':'Device camera'}
         </button>
-        <button type="button" disabled={!frame.ratio||saving} className="lens-shutter" onClick={capture}><Camera/> {label}</button>
+        <button type="button" disabled={!frame.ratio||saving} className="lens-shutter" onClick={capture}><Camera/> {warning&&frame.hint!=='ready'?(ro?'Fotografiază oricum':'Take anyway'):label}</button>
       </footer>
     </dialog>,document.body)}
   </>;

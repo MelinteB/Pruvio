@@ -109,3 +109,39 @@ export function unevenLight({data,width,height}){
   const count=Math.ceil(width/4)*Math.ceil(height/4);
   return bright>.16*count&&shadow>.25*count;
 }
+
+// Some browsers expose ImageCapture but only support grabFrame. Keep the
+// exact preview frame as fallback when still capture fails or loses detail.
+export async function receiptStill(track,width,height,Capture=globalThis.ImageCapture,decode=globalThis.createImageBitmap){
+  if(!Capture||!track||!decode)return null;
+  let bitmap,timer;
+  try{
+    const camera=new Capture(track);
+    const photo=await Promise.race([
+      camera.takePhoto(),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),4000)})
+    ]);
+    if(!photo?.size||photo.type!=='image/jpeg'||photo.size>10*1024*1024)return null;
+    bitmap=await decode(photo);
+    if(bitmap.width<width||bitmap.height<height||
+       bitmap.width*bitmap.height>20000000||
+       (bitmap.width>bitmap.height)!==(width>height))return null;
+    return photo;
+  }catch{return null}
+  finally{clearTimeout(timer);bitmap?.close?.()}
+}
+
+// Check the right-hand digits at three heights, independently of central text.
+// Ignore a single blank area, e.g. a logo or white space below the total.
+export function priceFocus(c,w,h,read){
+  let soft=0;
+  for(const t of [.28,.5,.72]){
+    const lerp=(a,b)=>a+(b-a)*t;
+    const left=lerp(c[0][0],c[3][0]), right=lerp(c[1][0],c[2][0]);
+    const x=(left*.17+right*.83)*w, y=lerp(c[1][1],c[2][1])*h;
+    const pw=Math.min(240,Math.floor((right-left)*w*.22));
+    const ph=Math.min(220,Math.floor((c[2][1]-c[1][1])*h*.16));
+    if(pw<24||ph<24||softText(read(Math.round(x-pw/2),Math.round(y-ph/2),pw,ph)))soft++;
+  }
+  return soft<2;
+}
