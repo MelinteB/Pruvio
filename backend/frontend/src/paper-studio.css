@@ -132,3 +132,70 @@ html[data-appearance=dark] .app.paper-core.core-experience{
  .paper-core #main-content .blue-ticket{transform-origin:top;animation:blue-unfold .56s ease-out backwards}
  .paper-core #main-content .paper-camera .cutout.camera{animation:paper-stick .46s ease-out backwards,paper-feed .66s .35s ease-out backwards,camera-rock 3s 1s 2}
 }
+
+/* Home: reserve the stage while the same camera travels into the greeting. */
+@media screen {
+ .paper-core #main-content .home-dashboard-v2 .intro-shell.paper-arrival {
+   grid-template-columns:minmax(0,1fr);max-width:760px;margin-inline:auto;
+ }
+ .paper-core #main-content .home-dashboard-v2 .intro-shell.paper-arrival .welcome-copy .greeting {
+   display:flex;align-items:center;justify-content:space-between;gap:8px;
+   container-type:inline-size;position:relative;z-index:3;isolation:isolate;
+ }
+ .paper-core #main-content .paper-arrival .greeting h1 {min-width:0;overflow-wrap:anywhere}
+ .paper-core #main-content .paper-arrival .greeting .paper-camera {
+   flex:none;width:clamp(48px,16cqw,68px);border:0;outline-offset:3px;
+   background:transparent;padding:0;box-shadow:none;
+ }
+ .paper-core #main-content .paper-arrival .paper-camera::before {display:none}
+ .paper-core #main-content .paper-arrival .paper-camera .cutout.camera {animation:none}
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot {
+   display:grid;width:100%;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;
+ }
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot:empty {margin-bottom:-12px}
+ .paper-core #main-content .paper-arrival .home-campaign-loading,
+ .paper-core #main-content .paper-arrival .home-feature-art {
+   background:var(--periwinkle);border-radius:18px;display:grid;place-items:center;
+ }
+ .paper-core #main-content .paper-arrival .home-campaign-loading {min-height:230px}
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot .home-discovery {display:contents}
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot .home-feature-art {align-content:center}
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot .home-feature-art .paper-placeholder {position:absolute;inset:0;margin:auto;z-index:0;max-height:90%}
+ .paper-core #main-content .paper-arrival .home-feature-art .paper-placeholder,
+ .paper-core #main-content .paper-arrival .home-campaign-loading .paper-placeholder {
+   width:clamp(100px,32vw,160px);animation:none;
+ }
+ .paper-core #main-content .paper-arrival .home-feature-art .media-retry {
+   position:absolute;bottom:10px;right:10px;z-index:4;background:var(--stamp);
+   color:var(--on-stamp);padding:10px 15px;border-radius:22px;
+ }
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+ @keyframes home-camera-dock {
+   0%,42% {transform:translate(calc(50% - 50cqw),154px) scale(3.75) rotate(-4deg)}
+   85% {transform:translate(-3px,3px) scale(1.05) rotate(3deg)}
+   100% {transform:none}
+ }
+ @keyframes home-widget-in {
+   0%,55% {opacity:0;visibility:hidden;transform:translateY(12px)}
+   100% {opacity:1;visibility:visible;transform:none}
+ }
+ @keyframes home-space {
+   0%,52% {min-height:260px}
+   100% {min-height:0}
+ }
+ .paper-core #main-content .paper-arrival .greeting .paper-camera {
+   animation:home-camera-dock 1.45s cubic-bezier(.35,0,.2,1) backwards;
+ }
+ .paper-core #main-content .paper-arrival .greeting .paper-camera:focus-visible {animation-play-state:paused;transform:none!important}
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot,
+ .paper-core #main-content .paper-arrival .welcome-campaign-slot:empty {
+   display:grid;animation:home-widget-in 1.45s ease-out backwards,home-space 1.45s ease backwards;
+ }
+}
+
+@media screen {
+ .paper-core #main-content .paper-arrival [data-media-state=ready] .paper-placeholder {visibility:hidden}
+ .paper-core #main-content .paper-arrival [data-media-state=loading] .home-feature-art :is(img,video:not([controls])) {opacity:0}
+ .paper-core #main-content .paper-arrival .home-feature-art video[controls] {background:transparent}
+}
