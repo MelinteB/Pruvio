@@ -14,21 +14,39 @@ const hints={
   find:['Show all four corners','Încadrează toate cele patru colțuri'],
   back:['Move back to include the edges','Îndepărtează telefonul pentru a include marginile'],
   closer:['Move closer','Apropie telefonul'],
-  prices:['Right-hand prices look soft. Tap Device camera for a sharper photo.','Prețurile din dreapta sunt neclare. Încearcă opțiunea Camera telefonului.'],
-  blur:['Text looks soft · Hold still or move back slightly','Text neclar · Ține telefonul nemișcat sau îndepărtează-l puțin'],
+  prices:['Check the prices on the right','Verifică prețurile din dreapta'],
+  blur:['Hold still to focus','Ține telefonul nemișcat'],
   steady:['Hold steady','Ține telefonul nemișcat'],
-  ready:['In frame · Check the text is sharp','Bon încadrat · Verifică dacă textul este clar'],
+  ready:['Ready','Gata'],
   error:['Try again or use the device camera','Încearcă din nou sau folosește camera telefonului']
 };
 
+// The guide depends only on the video aspect ratio, never on noisy edge coordinates.
+export function canCapture(frame,saving){
+  return Boolean(frame.ratio && frame.hint==='ready' && !saving);
+}
+
+export function CornerGuide({ratio,ready}){
+  if(!ready)return null;
+  const width=100*ratio, arm=Math.min(width,100)*.065;
+  return <svg aria-hidden="true" className="lens-guide" data-ready={ready}
+    viewBox={'0 0 '+width+' 100'} preserveAspectRatio="xMidYMid meet">
+    {[[1,1],[-1,1],[1,-1],[-1,-1]].map(([x,y])=>
+      <path key={x+','+y} vectorEffect="non-scaling-stroke"
+        d={'M '+(width*(x>0 ? .11 : .89)+x*arm)+' '+(y>0?6:94)+' h '+(-x*arm)+' v '+(y*arm)}/>)}
+  </svg>
+}
+
 export default function ReceiptCamera({ro,busy,choose}){
   const [open,setOpen]=useState(false),[frame,setFrame]=useState({hint:'loading'});
-  const [saving,setSaving]=useState(false),[warning,setWarning]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const ready=canCapture(frame,saving);
+  const checkedAt=useRef(0);
   const video=useRef(),dialog=useRef(),fallback=useRef();
   useEffect(()=>{
     if(!open)return;
     const view=video.current,modal=dialog.current;
-    let disposed=false,stream,timer,previous;
+    let disposed=false,stream,timer,previous,pending,count=0;
     modal.showModal();
     const closeOnHide=()=>{if(document.hidden)setOpen(false)};
     document.addEventListener('visibilitychange',closeOnHide);
@@ -45,7 +63,12 @@ export default function ReceiptCamera({ro,busy,choose}){
         const focus=receiptFocus(stream.getVideoTracks()[0]);
         const patch=document.createElement('canvas'),detail=patch.getContext('2d',{willReadFrequently:true});
         function sample(){
-          if(!view.videoWidth||view.readyState<2)return;
+          checkedAt.current=0;
+          if(!view.videoWidth||view.readyState<2||view.paused||view.ended){
+            count=0;
+            setFrame({hint:'loading'});
+            return;
+          }
           const ratio=view.videoWidth/view.videoHeight;
           canvas.width=Math.round(240*Math.min(1,ratio));
           canvas.height=Math.round(240*Math.min(1,1/ratio));
@@ -69,12 +92,26 @@ export default function ReceiptCamera({ro,busy,choose}){
               return detail.getImageData(0,0,w,h);
             }))result.hint='prices';
           }
-          if(result.hint==='ready')setWarning(false);
           previous=result.corners;
-          setFrame({...result,ratio});
+          // Ignore isolated changes in lighting, focus or position.
+          count=pending===result.hint ? count+1 : 1;
+          pending=result.hint;
+          if(count>=3&&result.hint==='ready')checkedAt.current=performance.now();
+          const stable=count>=3, hint=result.hint;
+          setFrame(old=>{
+            const next=stable?hint:old.ratio&&old.hint!=='ready'?old.hint:'steady';
+            return old.ratio===ratio&&old.hint===next?old:{hint:next,ratio};
+          });
         }
-        sample();
-        timer=setInterval(sample,200);
+        function update(){
+          try{sample()}catch{
+            count=0;
+            checkedAt.current=0;
+            setFrame({hint:'unavailable'});
+          }
+        }
+        update();
+        timer=setInterval(update,200);
       }catch{if(!disposed)setFrame({hint:'unavailable'})}
     }
     start();
@@ -89,7 +126,9 @@ export default function ReceiptCamera({ro,busy,choose}){
   },[open]);
   async function capture(){
     const view=video.current;
-    if(!warning&&frame.hint!=='ready'){setWarning(true);return}
+    if(!ready||!checkedAt.current||performance.now()-checkedAt.current>450||
+       !view||view.readyState<2||view.paused||view.ended)return;
+    checkedAt.current=0;
     setSaving(true);
     try{
       const canvas=document.createElement('canvas');
@@ -112,7 +151,7 @@ export default function ReceiptCamera({ro,busy,choose}){
     <button type="button" className="primary pruvs-v7150-camera" disabled={busy}
       onClick={()=>{
         if(!navigator.mediaDevices?.getUserMedia||!window.HTMLDialogElement)return fallback.current.click();
-        setWarning(false);setFrame({hint:'loading'});setOpen(true);
+        checkedAt.current=0;setFrame({hint:'loading'});setOpen(true);
       }}><Camera size={17}/> {label}</button>
     <input style={{display:"none"}} ref={fallback} type="file" accept="image/*" capture="environment"
       aria-label={ro?'Fotografiază bonul':'Take a receipt photo'}
@@ -123,11 +162,7 @@ export default function ReceiptCamera({ro,busy,choose}){
       </header>
       <div className="lens-stage">
         <video ref={video} muted playsInline/>
-        {frame.ratio&&<svg aria-hidden="true" viewBox={'0 0 '+(100*frame.ratio)+' 100'} preserveAspectRatio="xMidYMid meet">
-          <polygon points={(frame.corners||[[.14,.08],[.86,.08],[.86,.92],[.14,.92]]).map(([x,y])=>[x*100*frame.ratio,y*100].join(',')).join(' ')}
-            fill="transparent" stroke={frame.hint==='ready'?'#35eeae':'#ffce60'} strokeWidth="3"
-            strokeDasharray={frame.corners?undefined:'8 6'} vectorEffect="non-scaling-stroke"/>
-        </svg>}
+        {frame.ratio&&<CornerGuide ratio={frame.ratio} ready={ready}/>} 
       </div>
       <details className="lens-tips">
         <summary>{ro?'Sfaturi pentru o poză clară':'Tips for a clear photo'}</summary>
@@ -149,7 +184,7 @@ export default function ReceiptCamera({ro,busy,choose}){
         <button type="button" disabled={saving} onClick={()=>{setOpen(false);fallback.current.click()}}>
           {ro?'Camera telefonului':'Device camera'}
         </button>
-        <button type="button" disabled={!frame.ratio||saving} className="lens-shutter" onClick={capture}><Camera/> {warning&&frame.hint!=='ready'?(ro?'Fotografiază oricum':'Take anyway'):label}</button>
+        <button type="button" disabled={!ready} className="lens-shutter" onClick={capture}><Camera/> {label}</button>
       </footer>
     </dialog>,document.body)}
   </>;
