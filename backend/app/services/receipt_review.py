@@ -17,10 +17,15 @@ def offer_review(db, uid, data, result):
     total = result.get('receipt_total')
     if not total or cents(total) <= 0:
         return None
+    from app.services.receipt_vision import second_read
+    proposal = second_read(data, result)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     key = secrets.token_hex(24)
     meta = {k: result.get(k) for k in ('merchant_name','receipt_total','currency','receipt_identity')}
     meta['discount_detected'] = bool(result.get('discount_detected'))
+    if proposal:
+        meta['vision_proposed'] = True
+        meta['discount_detected'] |= any(row['total_price'] < 0 for row in proposal)
     meta['currency'] = meta['currency'] or 'RON'
     db.query(ReactChallenge).filter(ReactChallenge.purpose == PURPOSE,
                                     ReactChallenge.expires_at <= now).delete(synchronize_session=False)
@@ -31,8 +36,11 @@ def offer_review(db, uid, data, result):
     db.commit()
     items = [{k: row.get(k) for k in ('name','quantity','unit_price','total_price')}
              for row in (result.get('items') or [])[:300]]
-    return dict(token=key, total=total, currency=meta['currency'], items=items,
-                discount_detected=meta['discount_detected'])
+    draft = dict(token=key, total=total, currency=meta['currency'], items=proposal or items,
+                 discount_detected=meta['discount_detected'])
+    if proposal:
+        draft['azure_items'] = items
+    return draft
 
 
 def save_review(db, uid, data, document, payload):
