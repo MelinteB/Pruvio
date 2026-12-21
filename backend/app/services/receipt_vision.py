@@ -49,6 +49,38 @@ Never invent items, alter prices or use a balancing adjustment. Set complete=fal
 if the bill is incomplete, ambiguous or unreadable or has multiple currencies."""
 
 
+def _long_details(data):
+    """Provide two readable views while retaining the whole receipt for alignment."""
+    import io
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(data)) as original:
+            if original.width*original.height > 16000000:
+                return []
+            img = ImageOps.exif_transpose(original).convert('L')
+        w,h = img.size
+        if h < w*2 or h < 800:
+            return []
+        parts = [dict(type='input_text', text=(
+            'The first image is the full receipt. The next two are overlapping top and bottom '
+            'details of that SAME receipt. Use the full image for row count. Count each '
+            'physical rightmost product price exactly once, including identical repeats. '
+            'For BUC x with 1.000, use quantity 1 and copy the rightmost amount as both '
+            'price and total. For KG keep the printed weight and check its multiplication. '
+            'Read each description just below its quantity when that layout is present.'))]
+        for a,b in [(0, h*55//100),(h*45//100,h)]:
+            region = img.crop((0,a,w,b))
+            scale = min(3,1050/w,1650/(b-a))
+            region = region.resize((max(1,round(w*scale)),round((b-a)*scale)),Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            region.save(buf, 'JPEG', quality=95)
+            parts.append(dict(type='input_image', detail='high',
+                              image_url='data:image/jpeg;base64,'+base64.b64encode(buf.getvalue()).decode('ascii')))
+        return parts
+    except (OSError,ValueError,Image.DecompressionBombError):
+        return []
+
+
 def _read(data, key):
     from openai import OpenAI
     encoded = base64.b64encode(data).decode('ascii')
@@ -63,10 +95,15 @@ def _read(data, key):
             return None
         part = dict(type='input_image', detail='high',
                     image_url=f'data:{mime};base64,{encoded}')
-    with OpenAI(api_key=key, timeout=40.0, max_retries=0) as client:
+    parts = [part]
+    if part['type'] == 'input_image':
+        parts.extend(_long_details(data))
+    model = os.getenv('OPENAI_RECEIPT_VERIFY_MODEL') or (
+        'gpt-5.4' if len(parts)>1 else 'gpt-4.1-mini')
+    with OpenAI(api_key=key, timeout=55.0 if len(parts)>1 else 40.0, max_retries=0) as client:
         response = client.responses.parse(
-            model=os.getenv('OPENAI_RECEIPT_VERIFY_MODEL') or 'gpt-4.1-mini',
-            instructions=PROMPT, input=[dict(role='user', content=[part])],
+            model=model,
+            instructions=PROMPT, input=[dict(role='user', content=parts)],
             text_format=Reading, store=False, max_output_tokens=8000)
         return response.output_parsed if response.status == 'completed' else None
 

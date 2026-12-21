@@ -44,7 +44,7 @@ if os.getenv('RENDER_SERVICE_ID') == 'srv-daconah5efls73f64410' and os.getenv('P
             net=expected[:28]+[expected[28]+expected[29]]+expected[30:]
             reference=net if len(totals)==len(net) else expected
             wrong=[i+1 for i,(x,y) in enumerate(zip(totals,reference)) if x!=y]
-            return dict(lines=len(items),sum_cents=sum(totals),computed_cents=sum(computed),
+            return dict(lines=len(items),values=totals,sum_cents=sum(totals),computed_cents=sum(computed),
                         exact=totals in (net,expected),mismatches=wrong,negative=sum(x<0 for x in totals),
                         bad_extensions=[i+1 for i,(x,y) in enumerate(zip(totals,computed)) if x!=y])
         report={}
@@ -64,8 +64,16 @@ if os.getenv('RENDER_SERVICE_ID') == 'srv-daconah5efls73f64410' and os.getenv('P
             if not result['is_valid']:
                 read=vis._read
                 def traced(*args):
-                    reading=read(*args)
+                    try:
+                        reading=read(*args)
+                    except Exception as exc:
+                        report['error']=type(exc).__name__
+                        raise
+                    report['detail']=bool(vis._long_details(args[0]))
+                    report['model']=os.getenv('OPENAI_RECEIPT_VERIFY_MODEL') or 'auto'
                     if reading:
+                        report['currency_match']=reading.currency==result.get('currency')
+                        report['total_match']=cents(reading.total)==report['target']
                         report['vision_complete']=reading.complete
                         report['vision_count']=len(reading.items)
                         try:
