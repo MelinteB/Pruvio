@@ -16,7 +16,8 @@ dialog.receipt-lens[open] {
 
 .receipt-lens header {min-height:68px;box-sizing:border-box;font-size:15px;line-height:1.3}
 .receipt-lens .lens-guide {
-  stroke:rgba(255,255,255,.82);stroke-width:2;stroke-linecap:round;
+  stroke:#52e9ab;stroke-width:2;stroke-linecap:round;
   stroke-linejoin:round;fill:none;filter:drop-shadow(0 1px 2px #07102255);
 }
-.receipt-lens .lens-guide[data-ready="true"] {stroke:#52e9ab}
+.receipt-lens button.lens-shutter:disabled{background:#243148;color:#bac4d4;opacity:.65}
+.receipt-lens button.lens-shutter:enabled{background:#52e9ab;color:#071022}
