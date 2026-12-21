@@ -7,7 +7,7 @@ import {amount, cleanName, decimal, draftRow, reviewItem} from './receipt-entry'
 
 export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,error}) {
   const label=(en,ro)=>getLanguage()==='ro'?ro:en;
-  const [rows,setRows]=useState(()=>draft.items.length?draft.items.map(draftRow):[draftRow()]);
+  const [rows,setRows]=useState(()=>draft.items.length?draft.items.map(item=>({...draftRow(item),verify:item.verify})):[draftRow()]);
   const heading=useRef(null), list=useRef(null);
   const [showPhoto,setPhoto]=useState(false);
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView?.({block:'center'})},[]);
@@ -39,6 +39,12 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   return <section style={{marginBlock:8,minWidth:0}}>
     <h2 ref={heading} tabIndex={-1}>{label('Check your receipt','Verifică bonul')}</h2>
     {error&&<p role="alert">{error}</p>}
+    {draft.azure_items&&<details style={{marginBlock:10}}>
+      <summary>{label('OpenAI Vision suggested these items. Compare with Azure','OpenAI Vision a propus aceste produse. Compară cu Azure')}</summary>
+      <ol style={{maxHeight:'25dvh',overflowY:'auto'}}>
+        {draft.azure_items.map((r,i)=><li key={i}>{r.name} · {r.quantity} × {r.unit_price??'—'} · {r.total_price!=null?money(r.total_price,draft.currency):'—'}</li>)}
+      </ol>
+    </details>}
     <div role="status" style={{padding:14,background:'rgba(80,140,233,.12)',borderRadius:16}}>
       <strong style={{fontSize:'1.18rem'}}>{diff>0?label('Missing ','Lipsesc '):diff<0?label('Over by ','În plus '):label('Difference ','Diferență ')}{fmt(Math.abs(diff))}</strong>
       <div>{label('Receipt','Bon')} {money(draft.total,draft.currency)} · {label('Items','Produse')} {fmt(Math.round(draft.total*100)-diff)}</div>
@@ -71,11 +77,11 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
       })}
     </div>}
     <div ref={list} style={{maxHeight:'42dvh',overflowY:'auto',paddingRight:4}}>
-    {rows.map((row,i)=><div key={i} style={{padding:10,borderBottom:'1px solid #8797ae55',background:i===target||mismatch(row)?'rgba(234,160,40,.15)':undefined}}>
+    {rows.map((row,i)=><div key={i} style={{padding:10,borderBottom:'1px solid #8797ae55',background:i===target||mismatch(row)||row.verify?'rgba(234,160,40,.15)':undefined}}>
       <button type="button" aria-expanded={editing===i}
         style={{width:'100%',display:'flex',justifyContent:'space-between',gap:8,textAlign:'left',whiteSpace:'normal'}}
         onClick={()=>editing===i?setEditing(null):jump(i)}>
-        <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i+1}. {row.name.trim()||label('New item','Produs nou')}
+        <span style={{minWidth:0,overflowWrap:'anywhere'}}>{row.verify&&<small style={{display:'block'}}>{label('Check against photo','Verifică pe bon')}</small>}{i+1}. {row.name.trim()||label('New item','Produs nou')}
           <small style={{display:'block'}}>{row.kind==='discount'?label('Receipt discount','Reducere pe bon'):<>{row.quantity} × {row.unit_price||'—'}{mismatch(row)&&<> · {label('Scanned','Scanat')} {money(row.detected,draft.currency)}</>}</>}</small>
         </span>
         <span style={{flexShrink:0,textAlign:'right'}}>{amount(row)?fmt(amount(row)):'—'}

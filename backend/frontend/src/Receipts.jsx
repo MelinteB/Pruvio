@@ -423,7 +423,7 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
 
 }
 export function Receipt() {
