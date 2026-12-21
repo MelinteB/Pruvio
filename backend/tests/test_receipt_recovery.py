@@ -191,3 +191,23 @@ class ReceiptLayouts(unittest.TestCase):
         p=restaurant()
         p.lines[3].content='1,0 x 62,0 B'
         self.assertFalse(printed_rows([p],215,'RON'))
+
+
+class ReviewDiscounts(unittest.TestCase):
+    def test_line_and_receipt(self):
+        items = [dict(name='Milk', quantity='3', unit_price='5', discount='1,00'),
+                 dict(name='Voucher', kind='discount', quantity='1', unit_price='2,50')]
+        rows = reviewed_rows(items, 11.50, 'RON')
+        self.assertEqual([r['total_price'] for r in rows], [14, -2.5])
+        self.assertTrue(consistent(rows, 11.50))
+        with self.assertRaises(ValueError):
+            reviewed_rows(items + [items[1]], 11.50, 'RON')
+
+    def test_invalid_discounts(self):
+        item = dict(name='A', quantity='1', unit_price='5')
+        for discount in ['0', '-1', '1.001', '5', '7', 'NaN', '']:
+            with self.assertRaises(ValueError):
+                reviewed_rows([dict(item, discount=discount), item], 5, 'RON')
+        for extra in [dict(quantity='2'), dict(discount='1'), dict(unit_price='-1')]:
+            with self.assertRaises(ValueError):
+                reviewed_rows([item, dict(dict(item, kind='discount'), **extra)], 3, 'RON')

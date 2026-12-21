@@ -1169,8 +1169,9 @@ def process_document_with_azure_receipt_direct(
                     "currency": item.currency,
                     "selected_by_user": item.selected_by_user,
                     "created_at": item.created_at,
+                    "line_adjustment_total": net.get("line_adjustment_total", 0),
                 }
-                for item in saved_items
+                for item, net in zip(saved_items, net_items)
             ],
         }
 

@@ -295,8 +295,23 @@ def reviewed_rows(rows, total, currency):
         cost = cents(number(qty) * number(unit))
         if cost <= 0:
             raise ValueError('Each item needs a positive amount.')
+        price = float(number(unit))
+        if row.get('kind') == 'discount':
+            # Match the scanner's separate voucher row. Accept a positive magnitude only.
+            if number(qty) != 1 or 'discount' in row:
+                raise ValueError('Invalid receipt discount.')
+            cost, price = -cost, -price
+        elif row.get('kind', 'item') != 'item':
+            raise ValueError('Unknown receipt line.')
+        elif 'discount' in row:
+            value = review_number(row['discount'])
+            if not re.fullmatch(r'[0-9]{1,7}([.,][0-9]{1,2})?', value) or not 0 < cents(value) < cost:
+                raise ValueError('Check the item discount.')
+            cost -= cents(value)
+            # Preserve the exact line total even for indivisible discounts.
+            price = float(Decimal(cost) / 100 / number(qty))
         items.append(dict(name=name.strip(), quantity=float(number(qty)),
-                          unit_price=float(number(unit)), total_price=cost/100,
+                          unit_price=price, total_price=cost/100,
                           currency=currency))
     if not consistent(items, total):
         raise ValueError('Items must match the receipt total.')
