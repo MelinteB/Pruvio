@@ -131,6 +131,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PruvsAuthTabPlugin.class);
         registerPlugin(PruvsBiometricPlugin.class);
+        registerPlugin(ReceiptSaverPlugin.class);
         super.onCreate(savedInstanceState);
         ContextCompat.registerReceiver(this, screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_OFF),
             ContextCompat.RECEIVER_NOT_EXPORTED);
