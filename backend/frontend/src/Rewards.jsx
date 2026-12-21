@@ -438,6 +438,7 @@ function AccountRewards(){
             <span className={'pruvs-reward-card-icon '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'ready':'')}><TicketCheck size={21}/></span>
             <div className="pruvs-reward-card-main"><span className="pruvs-rewards-kicker">{r.merchant_name||byProgram.get(r.program_id)?.merchant_name||t('MERCHANT REWARD')}</span>
               <h3>{r.program_title||program?.title||t('Your loyalty reward')}</h3>
+              {!voucherExpired&&['available','reserved'].includes(r.status)&&Number.isSafeInteger(amount)&&currency&&<div className="blue-ticket" aria-hidden="true"><span className="cutout ticket"/><b>{money(amount/100,currency)}</b></div>}
               <strong className="pruvs-reward-value">{Number.isSafeInteger(amount)&&currency?money(amount/100,currency)+' '+t('discount'):t('Reward unlocked')}</strong>
               <span className={'pruvs-rewards-status '+(r.status==='available'||(r.status==='reserved'&&!voucherExpired)?'active':'muted')}><CircleCheck size={13}/>{t(state)}</span>
               <details className="voucher-info"><summary>{t("Voucher details")}</summary><p>{voucherExpired?t('This voucher expired. Generate a fresh checkout QR before paying.'):r.status==='available'?t('Show the checkout QR to the merchant before you pay.'):r.status==='reserved'?t('Present this voucher before it expires; the merchant confirms it after the sale.'):r.status==='redeemed'?t('This reward has been used.'):t('This reward is no longer available.')}</p></details>

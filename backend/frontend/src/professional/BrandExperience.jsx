@@ -42,10 +42,10 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
       <div className="welcome-copy">
         <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1></div>
         <Link className="paper-camera" to="/upload" aria-label={t("Scan a receipt")}><span className="cutout camera" aria-hidden="true"/></Link>
-        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t("Scan")}</Link>
+        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t("Scan a receipt")}</Link>
         <div className="welcome-shortcuts">
           <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
-          <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
+          <Link to="/history"><ReceiptText size={18}/>{t('History')}</Link>
         </div>
         {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
