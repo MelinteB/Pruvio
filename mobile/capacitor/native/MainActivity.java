@@ -46,7 +46,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void startActivityForResult(Intent intent, int request, Bundle options) {
         String action = intent.getAction();
         boolean file = request != -1 && (android.provider.MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
-                || Intent.ACTION_GET_CONTENT.equals(action) || Intent.ACTION_OPEN_DOCUMENT.equals(action)
+                || Intent.ACTION_CREATE_DOCUMENT.equals(action) || Intent.ACTION_GET_CONTENT.equals(action) || Intent.ACTION_OPEN_DOCUMENT.equals(action)
                 || Intent.ACTION_PICK.equals(action) || "android.provider.action.PICK_IMAGES".equals(action));
         if (file) resumePolicy.fileStarted(request);
         try {

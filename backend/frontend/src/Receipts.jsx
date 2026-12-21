@@ -1,3 +1,4 @@
+import ReceiptCamera from './ReceiptCamera';
 import ReceiptReview from './ReceiptReview';
 import {useReceiptPosition} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
@@ -7,7 +8,7 @@ import {ScanArt} from './Pocket';
 import { t,getLanguage } from "./i18n";
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpRight, ScanLine, ReceiptText, Users, UploadCloud, RotateCw, ChevronDown, CalendarDays, UserRoundPlus, Camera, Minus, Plus, Wallet, FolderKanban, Coins, PencilLine, Archive, Trash2, ExternalLink } from 'lucide-react';
+import { ArrowUpRight, ScanLine, ReceiptText, Users, UploadCloud, RotateCw, ChevronDown, CalendarDays, UserRoundPlus, Minus, Plus, Wallet, FolderKanban, Coins, PencilLine, Archive, Trash2, ExternalLink } from 'lucide-react';
 import { request, send, uploadFile, money } from './api';
 import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } from './common';
 import {cropReceipt} from './receiptAutoCrop.mjs';
@@ -397,7 +398,7 @@ export function Upload() {
    <div className="pruvs-v7150-scan-head">
      <div className={busy?"paper-capture scanning":"paper-capture"} aria-hidden="true"><span className="cutout camera"/></div>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
-     <label className="primary pruvs-v7150-camera"><Camera size={17}/> {t("Take photo")}<input type="file" accept="image/*" capture="environment" disabled={busy} aria-label={t("Take a receipt photo")} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/></label>
+     <ReceiptCamera ro={ro} busy={busy} choose={choose}/>
    </div>
    <label className="dropzone pruvs-v7150-dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)choose(e.dataTransfer.files[0])}}>
      <UploadCloud size={22} aria-hidden="true"/><small>{t("JPG, PNG, WebP or PDF · up to 10 MB")}</small>

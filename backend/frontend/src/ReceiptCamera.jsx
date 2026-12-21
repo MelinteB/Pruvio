@@ -1,0 +1,126 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Camera,X} from 'lucide-react';
+import {receiptFrame,receiptFocus,softText} from './receiptFrame.mjs';
+import './receiptCamera.css';
+
+const hints={
+  loading:['Opening camera…','Se deschide camera…'],
+  unavailable:['Live camera unavailable. Try the device camera.','Camera live nu este disponibilă. Încearcă aplicația camerei.'],
+  dark:['Add more light','Ai nevoie de mai multă lumină'],
+  contrast:['Use a darker background','Folosește un fundal mai închis'],
+  find:['Show all four corners','Încadrează toate cele patru colțuri'],
+  back:['Move back to include the edges','Îndepărtează telefonul pentru a include marginile'],
+  closer:['Move closer','Apropie telefonul'],
+  blur:['Text looks soft · Hold still or move back slightly','Text neclar · Ține telefonul nemișcat sau îndepărtează-l puțin'],
+  steady:['Hold steady','Ține telefonul nemișcat'],
+  ready:['In frame · Check the text is sharp','Bon încadrat · Verifică dacă textul este clar'],
+  error:['Try again or use the device camera','Încearcă din nou sau folosește camera telefonului']
+};
+
+export default function ReceiptCamera({ro,busy,choose}){
+  const [open,setOpen]=useState(false),[frame,setFrame]=useState({hint:'loading'});
+  const [saving,setSaving]=useState(false);
+  const video=useRef(),dialog=useRef(),fallback=useRef();
+  useEffect(()=>{
+    if(!open)return;
+    const view=video.current,modal=dialog.current;
+    let disposed=false,stream,timer,previous;
+    modal.showModal();
+    const closeOnHide=()=>{if(document.hidden)setOpen(false)};
+    document.addEventListener('visibilitychange',closeOnHide);
+    async function start(){
+      try{
+        stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+          facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}
+        }});
+        if(disposed){stream.getTracks().forEach(track=>track.stop());return}
+        view.srcObject=stream;
+        await view.play();
+        if(disposed)return;
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+        const focus=receiptFocus(stream.getVideoTracks()[0]);
+        const patch=document.createElement('canvas'),detail=patch.getContext('2d',{willReadFrequently:true});
+        function sample(){
+          if(!view.videoWidth||view.readyState<2)return;
+          const ratio=view.videoWidth/view.videoHeight;
+          canvas.width=Math.round(240*Math.min(1,ratio));
+          canvas.height=Math.round(240*Math.min(1,1/ratio));
+          ctx.drawImage(view,0,0,canvas.width,canvas.height);
+          const result=receiptFrame(ctx.getImageData(0,0,canvas.width,canvas.height),previous);
+          if(result.hint==='ready'){
+            const c=result.corners;
+            focus(c,performance.now());
+            const x=c.reduce((a,p)=>a+p[0],0)*view.videoWidth/4;
+            const y=c.reduce((a,p)=>a+p[1],0)*view.videoHeight/4;
+            patch.width=Math.max(1,Math.min(384,(c[1][0]-c[0][0])*view.videoWidth*.55));
+            patch.height=Math.max(1,Math.min(256,(c[3][1]-c[0][1])*view.videoHeight*.45));
+            detail.drawImage(view,patch.width/2-x,patch.height/2-y);
+            if(softText(detail.getImageData(0,0,patch.width,patch.height)))result.hint='blur';
+          }
+          previous=result.corners;
+          setFrame({...result,ratio});
+        }
+        sample();
+        timer=setInterval(sample,200);
+      }catch{if(!disposed)setFrame({hint:'unavailable'})}
+    }
+    start();
+    return ()=>{
+      disposed=true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',closeOnHide);
+      stream?.getTracks().forEach(track=>track.stop());
+      view.srcObject=null;
+      modal.close();
+    };
+  },[open]);
+  async function capture(){
+    const view=video.current;
+    setSaving(true);
+    try{
+      const canvas=document.createElement('canvas');
+      canvas.width=view.videoWidth;
+      canvas.height=view.videoHeight;
+      canvas.getContext('2d').drawImage(view,0,0);
+      const encode=q=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));
+      let blob=await encode(.96);
+      if(blob?.size>10*1024*1024)blob=await encode(.86);
+      if(!blob?.size||blob.size>10*1024*1024)throw Error();
+      if(video.current!==view)return;
+      choose(new File([blob],'receipt-'+Date.now()+'.jpg',{type:'image/jpeg'}));
+      setOpen(false);
+    }catch{setFrame({...frame,hint:'error'})}
+    finally{setSaving(false)}
+  }
+  const label=ro?'Fă o poză':'Take photo';
+  return <>
+    <button type="button" className="primary pruvs-v7150-camera" disabled={busy}
+      onClick={()=>{
+        if(!navigator.mediaDevices?.getUserMedia||!window.HTMLDialogElement)return fallback.current.click();
+        setFrame({hint:'loading'});setOpen(true);
+      }}><Camera size={17}/> {label}</button>
+    <input hidden ref={fallback} type="file" accept="image/*" capture="environment"
+      aria-label={ro?'Fotografiază bonul':'Take a receipt photo'}
+      onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
+    {open&&createPortal(<dialog className="receipt-lens" ref={dialog} onCancel={()=>setOpen(false)} aria-label={label}>
+      <header><span role="status">{hints[frame.hint][ro?1:0]}</span>
+        <button type="button" aria-label={ro?'Închide':'Close'} onClick={()=>setOpen(false)}><X/></button>
+      </header>
+      <div className="lens-stage">
+        <video ref={video} muted playsInline/>
+        {frame.ratio&&<svg aria-hidden="true" viewBox={'0 0 '+(100*frame.ratio)+' 100'} preserveAspectRatio="xMidYMid meet">
+          <polygon points={(frame.corners||[[.14,.08],[.86,.08],[.86,.92],[.14,.92]]).map(([x,y])=>[x*100*frame.ratio,y*100].join(',')).join(' ')}
+            fill="transparent" stroke={frame.hint==='ready'?'#35eeae':'#ffce60'} strokeWidth="3"
+            strokeDasharray={frame.corners?undefined:'8 6'} vectorEffect="non-scaling-stroke"/>
+        </svg>}
+      </div>
+      <footer>
+        <button type="button" disabled={saving} onClick={()=>{setOpen(false);fallback.current.click()}}>
+          {ro?'Camera telefonului':'Device camera'}
+        </button>
+        <button type="button" disabled={!frame.ratio||saving} className="lens-shutter" onClick={capture}><Camera/> {label}</button>
+      </footer>
+    </dialog>,document.body)}
+  </>;
+}
