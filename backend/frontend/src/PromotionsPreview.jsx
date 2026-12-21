@@ -176,6 +176,9 @@ function HomeOffer({campaign:p,onRead,onReady,assets,cover}){
   useEffect(()=>{
     const root=art.current;
     let active,timer;
+    function settled(event){if(event.target===active)clearTimeout(timer)}
+    root.addEventListener('load',settled,true);
+    root.addEventListener('loadeddata',settled,true);
     function observeSlide(){
       const node=root.querySelector('img,video');
       if(node===active)return;
@@ -186,12 +189,17 @@ function HomeOffer({campaign:p,onRead,onReady,assets,cover}){
       setReady(loaded());
       if(!loaded())timer=setTimeout(()=>{
         if(!loaded()&&root.contains(node)&&!node.controls)mediaFailed({target:node});
-      },7000);
+      },12000);
     }
     const observer=new MutationObserver(observeSlide);
     observer.observe(root,{childList:true,subtree:true});
     observeSlide();
-    return ()=>{clearTimeout(timer);observer.disconnect()};
+    return ()=>{
+      clearTimeout(timer);
+      observer.disconnect();
+      root.removeEventListener('load',settled,true);
+      root.removeEventListener('loadeddata',settled,true);
+    };
   },[]);
   function mediaFailed({target}){
     const url=target.getAttribute('src');
