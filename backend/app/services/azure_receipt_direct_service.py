@@ -986,6 +986,8 @@ def process_document_with_azure_receipt_direct(
         target = result.receipt_total
         conflict = False
         first_pages = getattr(provider, 'last_pages', [])
+        from app.services.receipt_checks import columns, checked_rows, photo_band
+        evidence = band = None
         # Always compare the printed columns before accepting a balanced scan.
         # A second provider call is only needed if the first pass fails.
         for attempt in range(2):
@@ -998,11 +1000,24 @@ def process_document_with_azure_receipt_direct(
                 else:
                     candidate, layout, items = result, structure, net_items
                 try:
+                    pages = getattr(provider, 'last_pages', [])
+                    if not attempt:
+                        band = photo_band(pages)
+                    candidate_rows = columns(pages, target)
+                    if candidate_rows and (not evidence or checked_rows(candidate_rows,target,result.currency)):
+                        evidence = candidate_rows
+                except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError):
+                    logger.info('Independent price column unavailable')
+                try:
                     rows = verified_replacement(getattr(provider, 'last_pages', []), target,
                                                 result.currency or 'RON', items, layout)
                 except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
                     logger.warning('Printed row check unavailable (%s)', type(exc).__name__)
                     rows = []
+                if evidence and not rows and not consistent(items,target) and checked_rows(evidence,target,result.currency):
+                    # Trust this only as a review proposal, never silently save it.
+                    conflict = True
+                    break
                 if not rows and consistent(items, target):
                     if conflicting_rows(getattr(provider, 'last_pages', []), items, layout):
                         conflict = True
@@ -1170,6 +1185,8 @@ def process_document_with_azure_receipt_direct(
             "merchant_name": result.merchant_name,
             "receipt_identity":receipt_identity,
             "items_replaced": True,
+            "_receipt_columns": evidence if not is_valid else None,
+            "_photo_band": band if not is_valid else None,
             "discount_detected": discount_detected,
             "items_count": len(saved_items),
             "receipt_total": receipt_total,

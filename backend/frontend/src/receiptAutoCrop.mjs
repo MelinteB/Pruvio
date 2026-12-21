@@ -76,6 +76,45 @@ export function receiptBounds(rgba,w,h){
   return {x:x/w,y:y/h,w:(endX-x)/w,h:(endY-y)/h};
 }
 
+// Long paper on a patterned table may not be the brightest object. Require
+// one sustained neutral strip, fine print and broad side margins. Never trim
+// the top or bottom on this fallback: those contain the merchant and total.
+export function longPaper(data,w,h){
+  if(h<1.4*w||w<90||data.length!==4*w*h)return null;
+  const bins=new Uint16Array(w);
+  for(let i=0;i<w*h;i++){
+    const j=i*4,r=data[j],g=data[j+1],b=data[j+2];
+    if(data[j+3]<250)return null;
+    if(Math.min(r,g,b)>98&&Math.max(r,g,b)-Math.min(r,g,b)<37)bins[i%w]++;
+  }
+  const spans=[];
+  for(let x=0;x<w;){
+    if(bins[x]<.57*h){x++;continue}
+    const start=x++;
+    while(x<w&&bins[x]>=.57*h)x++;
+    if(x-start>.06*w)spans.push([start,x]);
+  }
+  if(spans.length!==1)return null;
+  const [a,b]=spans[0], width=b-a;
+  if(width<w*.16||width>w*.63||a<w*.07||b>w*.93||h<width*2.7)return null;
+  const pad=Math.ceil(width*.24),left=Math.max(0,a-pad),right=Math.min(w,b+pad);
+  let rows=0, supported=0;
+  for(let y=0;y<h;y++){
+    let ink=0,paper=0;
+    for(let x=a+2;x<b-2;x++){
+      const i=4*(y*w+x)+1;
+      if(data[i]>98)paper++;
+      if(data[i]+14<Math.min(data[i-8],data[i+8]))ink++;
+    }
+    if(paper>.75*(width-4)){
+      supported++;
+      if(ink>=2)rows++;
+    }
+  }
+  if(rows<.06*h||supported<.78*h||right-left>.84*w)return null;
+  return {x:left/w,y:0,w:(right-left)/w,h:1};
+}
+
 export async function cropReceipt(file){
   if(!file.type.startsWith('image/')||typeof createImageBitmap!=='function')return file;
   let image,canvas;
@@ -88,7 +127,8 @@ export async function cropReceipt(file){
     canvas.width=w;canvas.height=h;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(image,0,0,w,h);
-    const box=receiptBounds(ctx.getImageData(0,0,w,h).data,w,h);
+    const pixels=ctx.getImageData(0,0,w,h).data;
+    const box=receiptBounds(pixels,w,h)||longPaper(pixels,w,h);
     if(!box)return file;
     const x=Math.floor(box.x*width),y=Math.floor(box.y*height);
     const sw=Math.min(width,Math.ceil((box.x+box.w)*width))-x;

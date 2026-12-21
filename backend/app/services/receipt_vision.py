@@ -37,6 +37,9 @@ Read the final payable total, not cash tendered, subtotal or change. In printed 
 keep each repeated product, eco fee, SGR/PET deposit and weighted item separate.
 Pair each product with its right-hand line total. A preceding '1,000 BUC x 18,99'
 may mean quantity 1 and unit price 18.99. Check alignment across tilted columns.
+A weight extension below an already priced line may repeat the same product.
+Do not count it twice. A trailing minus before a tax letter such as 2,46-B is
+a discount. Keep a separately printed discount separate from the gross item.
 Never take a neighboring product's price. Ignore VAT summaries, payment data, personal
 identifiers and loyalty points. Include a separate printed discount as its own row
 with discount=true, quantity 1 and POSITIVE magnitude for price and total, only
@@ -74,15 +77,19 @@ def _money(value):
     return cents(value)
 
 
+def _name(value):
+    return ''.join(c for c in unicodedata.normalize('NFKD', value.casefold()) if c.isalnum())
+
+
 def _signature(row):
-    name = ''.join(c for c in unicodedata.normalize('NFKD', row['name'].casefold()) if c.isalnum())
+    name = _name(row['name'])
     return (name, number(row.get('quantity') or 1), number(row.get('unit_price') or 0),
             cents(row['total_price']))
 
 
 def reconcile(result, reading):
     """Only return a complete, reviewable proposal. Never change the Azure proof."""
-    if not reading or not reading.complete or not 1 <= len(reading.items) <= 300:
+    if not reading or not 1 <= len(reading.items) <= 300:
         return None
     target = result['receipt_total']
     if _money(reading.total) != cents(target):
@@ -90,17 +97,92 @@ def reconcile(result, reading):
     currency = str(result.get('currency') or '').strip().upper()
     if currency not in ('', '—', 'UNKNOWN', 'XXX') and currency != reading.currency.strip().upper():
         return None
+    # Reconcile a bad extension only with a matching printed line, not with
+    # a gap in the grand total. Require unambiguous product/amount agreement.
+    evidence = result.get('_receipt_columns') or []
+    if not reading.complete and not evidence:
+        return None
     entries = []
     for line in reading.items:
         if not any(c.isalpha() for c in line.name):
             return None
-        entries.append(dict(name=line.name, quantity=line.quantity, unit_price=line.unit_price,
-                            kind='discount' if line.discount else 'item'))
+        kind = 'discount' if line.discount else 'item'
+        entry = dict(name=line.name, quantity=line.quantity, unit_price=line.unit_price,kind=kind)
+        price = _money(line.total)
+        if cents(number(line.quantity)*number(line.unit_price)) != price:
+            if not line.discount and number(line.quantity)==1 and any(
+                    _name(row['name'])==_name(line.name) and cents(row['total_price'])==price
+                    for row in result.get('items') or []):
+                entry['unit_price']=line.total
+            else:
+                return None
+        entries.append(entry)
     # Same strict decimal precision, quantity, discount and total checks as Save.
+    # A full set of independently priced discounts may be omitted by Vision.
+    # Require identical ordered gross amounts and product names before merging.
+    products = [r for r in evidence if r['kind']=='item']
+    if (products and len(products)==len(entries)<len(evidence)
+            and all(not line.discount and _name(line.name)==_name(r['name'])
+                    and _money(line.total)==r['printed'] for r,line in zip(products,reading.items))):
+        it=iter(entries)
+        combined=[r if r['kind']=='discount' else next(it) for r in evidence]
+        rows=reviewed_rows(combined,target,currency or '—')
+        if any(cents(r['total_price'])!=e['printed'] for r,e in zip(rows,evidence)):
+            return None
+        return _mark(result,rows)
+    if not reading.complete:
+        if len(entries)!=len(evidence) or not all(
+                _name(line.name)==_name(row['name']) and
+                (-1 if line.discount else 1)*_money(line.total)==row['printed']
+                for line,row in zip(reading.items,evidence)):
+            return None
     rows = reviewed_rows(entries, target, currency or '—')
     for row,line in zip(rows,reading.items):
         if abs(cents(row['total_price'])) != _money(line.total):
             return None
+    return _mark(result,rows)
+
+
+def supported_corrections(result,reading):
+    """Keep good Azure lines when one bad Vision row spoils the full read.
+    Change only a broken extension with a unique matching name AND line total.
+    Never append, remove, reorder, or infer a missing amount.
+    """
+    if not reading or not reading.complete or not 1<=len(reading.items)<=300 or _money(reading.total)!=cents(result['receipt_total']):
+        return None
+    original=result.get('items') or []
+    currency=str(result.get('currency') or '—').upper()
+    if currency not in ('UNKNOWN','XXX','—') and currency!=reading.currency.strip().upper():
+        return None
+    if len(original)!=len(reading.items):
+        return None
+    fields=('name','quantity','unit_price','total_price')
+    rows=[{k:r.get(k) for k in fields} for r in original]
+    names=Counter(_name(r['name']) for r in rows)
+    other=Counter(_name(r.name) for r in reading.items)
+    unique={_name(r.name):r for r in reading.items if other[_name(r.name)]==1}
+    changed=False
+    for i,row in enumerate(rows):
+        name=_name(row['name'])
+        line=unique.get(name)
+        if not name or not line or line.discount or names[name]!=1:
+            continue
+        try:
+            total=row['total_price']
+            if cents(total)<=0 or _money(line.total)!=cents(total):
+                continue
+            if row['unit_price'] is not None and cents(number(row['quantity'])*number(row['unit_price']))==cents(total):
+                continue
+            fixed=reviewed_rows([dict(name=row['name'],quantity=line.quantity,unit_price=line.unit_price)],
+                                total,currency)[0]
+            rows[i]=dict(fixed,verify=True)
+            changed=True
+        except (ValueError,TypeError,ArithmeticError):
+            continue
+    return rows if changed else None
+
+
+def _mark(result,rows):
     original = result.get('items') or []
     counts = Counter(_signature(row) for row in original)
     for row in rows:
@@ -108,6 +190,32 @@ def reconcile(result, reading):
         row['verify'] = counts[signature] < 1
         counts[signature] -= 1
     return rows
+
+
+def _detail(data,band):
+    if not band or data.startswith(b'%PDF-'):
+        return data
+    try:
+        import io
+        from PIL import Image,ImageOps
+        from app.services.receipt_photo import _enhance
+        with Image.open(io.BytesIO(data)) as original:
+            if original.width*original.height>16000000:
+                return data
+            img=ImageOps.exif_transpose(original.convert('L'))
+        if img.width>=img.height:
+            return data
+        left,right=band
+        section=img.crop((int(left*img.width),0,min(img.width,int(right*img.width)+1),img.height))
+        section=_enhance(section) or section
+        scale=min(2,2600/section.height,1050/section.width)
+        if scale>1.1:
+            section=section.resize(tuple(round(d*scale) for d in section.size), Image.Resampling.LANCZOS)
+        buf=io.BytesIO()
+        section.save(buf,'JPEG',quality=96)
+        return buf.getvalue() if buf.tell()<=10*1024*1024 else data
+    except Exception:
+        return data
 
 
 def second_read(data, result):
@@ -121,7 +229,16 @@ def second_read(data, result):
     try:
         if not result.get('receipt_total') or cents(result['receipt_total']) <= 0:
             return None
-        rows = reconcile(result, _read(data,key))
+        reading = _read(_detail(data,result.get('_photo_band')),key)
+        try:
+            rows = reconcile(result,reading)
+        except (ValueError,TypeError,KeyError,ArithmeticError):
+            rows = None
+        if not rows:
+            rows = supported_corrections(result, reading)
+            if rows:
+                log.info('Core receipt vision result=matched_lines')
+                return rows
         log.info('Core receipt vision result=%s', 'review' if rows else 'no_match')
         return rows
     except Exception as exc:

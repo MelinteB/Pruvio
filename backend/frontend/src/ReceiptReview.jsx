@@ -13,6 +13,7 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView?.({block:'center'})},[]);
   const diff=Math.round(draft.total*100)-rows.reduce((sum,row)=>sum+amount(row),0);
   const mismatch=r=>!r.edited&&r.detected!=null&&amount(r)!==Math.round(r.detected*100);
+  const conflicts=rows.filter(mismatch).length;
   const valid=rows.length>0&&diff===0&&rows.every(row=>row.name.trim()&&amount(row)!==0&&!mismatch(row));
   const fmt=c=>money(c/100,draft.currency);
   const change=(i,key,value)=>setRows(old=>old.map((r,j)=>i===j?{...r,[key]:value,edited:r.edited||(key!=='name'&&decimal(value)!==decimal(r[key]))}:r));
@@ -40,16 +41,17 @@ export default function ReceiptReview({draft,busy,submit,cancel,preview,pdf,erro
     <h2 ref={heading} tabIndex={-1}>{label('Check your receipt','Verifică bonul')}</h2>
     {error&&<p role="alert">{error}</p>}
     {draft.azure_items&&<details style={{marginBlock:10}}>
-      <summary>{label('OpenAI Vision suggested these items. Compare with Azure','OpenAI Vision a propus aceste produse. Compară cu Azure')}</summary>
+      <summary>{draft.review_source==='printed'?label('Printed prices · Compare with Azure','Prețuri de pe bon · Compară cu Azure'):label('OpenAI Vision suggested these items. Compare with Azure','OpenAI Vision a propus aceste produse. Compară cu Azure')}</summary>
       <ol style={{maxHeight:'25dvh',overflowY:'auto'}}>
         {draft.azure_items.map((r,i)=><li key={i}>{r.name} · {r.quantity} × {r.unit_price??'—'} · {r.total_price!=null?money(r.total_price,draft.currency):'—'}</li>)}
       </ol>
     </details>}
     <div role="status" style={{padding:14,background:'rgba(80,140,233,.12)',borderRadius:16}}>
-      <strong style={{fontSize:'1.18rem'}}>{diff>0?label('Missing ','Lipsesc '):diff<0?label('Over by ','În plus '):label('Difference ','Diferență ')}{fmt(Math.abs(diff))}</strong>
-      <div>{label('Receipt','Bon')} {money(draft.total,draft.currency)} · {label('Items','Produse')} {fmt(Math.round(draft.total*100)-diff)}</div>
+      {conflicts>0?<strong>{label('Prices to check','Prețuri de verificat')} · {conflicts}</strong>:
+      <strong style={{fontSize:'1.18rem'}}>{diff>0?label('Missing ','Lipsesc '):diff<0?label('Over by ','În plus '):label('Difference ','Diferență ')}{fmt(Math.abs(diff))}</strong>}
+      <div>{label('Receipt','Bon')} {money(draft.total,draft.currency)}{!conflicts&&<> · {label('Items','Produse')} {fmt(Math.round(draft.total*100)-diff)}</>}</div>
       {draft.discount_detected&&<small>{label('Discount detected. Check whether it’s already included before adding it.','Reducere detectată. Verifică dacă este deja inclusă înainte de a o adăuga.')}</small>}
-      <p>{valid?label('Totals match. Check the items before saving.','Totalurile coincid. Verifică produsele înainte de salvare.'):
+      <p>{conflicts?label('Check the highlighted prices against the photo before comparing totals.','Verifică prețurile evidențiate pe bon înainte de compararea totalurilor.'):valid?label('Totals match. Check the items before saving.','Totalurile coincid. Verifică produsele înainte de salvare.'):
         suspect>=0?label('Check the name, quantity and unit price on line ','Verifică denumirea, cantitatea și prețul unitar la rândul ')+(suspect+1)+'.':
         diff>0?label('Look for skipped rows, repeated purchases and bottle deposits. Check multipacks against the printed quantity.','Caută rânduri omise, produse repetate și garanții SGR. Verifică numărul de bucăți.'):
         label('Check for extra rows, incorrect quantities or a missed discount. Keep genuine repeats.','Verifică rândurile în plus, cantitățile și reducerile omise. Păstrează produsele repetate pe bon.')}</p>
