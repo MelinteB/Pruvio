@@ -14,12 +14,23 @@ const hints={
   find:['Show all four corners','Încadrează toate cele patru colțuri'],
   back:['Move back to include the edges','Îndepărtează telefonul pentru a include marginile'],
   closer:['Move closer','Apropie telefonul'],
-  prices:['Right-hand prices look soft. Tap Device camera for a sharper photo.','Prețurile din dreapta sunt neclare. Încearcă opțiunea Camera telefonului.'],
-  blur:['Text looks soft · Hold still or move back slightly','Text neclar · Ține telefonul nemișcat sau îndepărtează-l puțin'],
+  prices:['Check the prices on the right','Verifică prețurile din dreapta'],
+  blur:['Hold still to focus','Ține telefonul nemișcat'],
   steady:['Hold steady','Ține telefonul nemișcat'],
-  ready:['In frame · Check the text is sharp','Bon încadrat · Verifică dacă textul este clar'],
+  ready:['Ready','Gata'],
   error:['Try again or use the device camera','Încearcă din nou sau folosește camera telefonului']
 };
+
+// The guide depends only on the video aspect ratio, never on noisy edge coordinates.
+export function CornerGuide({ratio,ready}){
+  const width=100*ratio, arm=Math.min(width,100)*.065;
+  return <svg aria-hidden="true" className="lens-guide" data-ready={ready}
+    viewBox={'0 0 '+width+' 100'} preserveAspectRatio="xMidYMid meet">
+    {[[1,1],[-1,1],[1,-1],[-1,-1]].map(([x,y])=>
+      <path key={x+','+y} vectorEffect="non-scaling-stroke"
+        d={'M '+(width*(x>0 ? .11 : .89)+x*arm)+' '+(y>0?6:94)+' h '+(-x*arm)+' v '+(y*arm)}/>)}
+  </svg>
+}
 
 export default function ReceiptCamera({ro,busy,choose}){
   const [open,setOpen]=useState(false),[frame,setFrame]=useState({hint:'loading'});
@@ -28,7 +39,7 @@ export default function ReceiptCamera({ro,busy,choose}){
   useEffect(()=>{
     if(!open)return;
     const view=video.current,modal=dialog.current;
-    let disposed=false,stream,timer,previous;
+    let disposed=false,stream,timer,previous,pending,count=0;
     modal.showModal();
     const closeOnHide=()=>{if(document.hidden)setOpen(false)};
     document.addEventListener('visibilitychange',closeOnHide);
@@ -69,9 +80,16 @@ export default function ReceiptCamera({ro,busy,choose}){
               return detail.getImageData(0,0,w,h);
             }))result.hint='prices';
           }
-          if(result.hint==='ready')setWarning(false);
           previous=result.corners;
-          setFrame({...result,ratio});
+          // Ignore isolated changes in lighting, focus or position.
+          count=pending===result.hint ? count+1 : 1;
+          pending=result.hint;
+          if(count>=3&&result.hint==='ready')setWarning(false);
+          const stable=count>=3, hint=result.hint;
+          setFrame(old=>{
+            const next=stable?hint:old.ratio&&old.hint!=='ready'?old.hint:'steady';
+            return old.ratio===ratio&&old.hint===next?old:{hint:next,ratio};
+          });
         }
         sample();
         timer=setInterval(sample,200);
@@ -123,11 +141,7 @@ export default function ReceiptCamera({ro,busy,choose}){
       </header>
       <div className="lens-stage">
         <video ref={video} muted playsInline/>
-        {frame.ratio&&<svg aria-hidden="true" viewBox={'0 0 '+(100*frame.ratio)+' 100'} preserveAspectRatio="xMidYMid meet">
-          <polygon points={(frame.corners||[[.14,.08],[.86,.08],[.86,.92],[.14,.92]]).map(([x,y])=>[x*100*frame.ratio,y*100].join(',')).join(' ')}
-            fill="transparent" stroke={frame.hint==='ready'?'#35eeae':'#ffce60'} strokeWidth="3"
-            strokeDasharray={frame.corners?undefined:'8 6'} vectorEffect="non-scaling-stroke"/>
-        </svg>}
+        {frame.ratio&&<CornerGuide ratio={frame.ratio} ready={frame.hint==='ready'}/>} 
       </div>
       <details className="lens-tips">
         <summary>{ro?'Sfaturi pentru o poză clară':'Tips for a clear photo'}</summary>
