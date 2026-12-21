@@ -199,3 +199,42 @@ html[data-appearance=dark] .app.paper-core.core-experience{
  .paper-core #main-content .paper-arrival [data-media-state=loading] .home-feature-art :is(img,video:not([controls])) {opacity:0}
  .paper-core #main-content .paper-arrival .home-feature-art video[controls] {background:transparent}
 }
+
+/* Home campaign gestures. Keep the controls reachable by Tab and assistive tech. */
+@media screen {
+ .paper-core #main-content .home-stories .campaign-carousel {position:relative;isolation:isolate}
+ .paper-core #main-content .home-stories .campaign-carousel-touch-area {
+   overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;
+ }
+ .paper-core #main-content .home-stories .feature-visual {cursor:pointer}
+ .paper-core #main-content .home-stories .campaign-carousel-status {
+   position:absolute;inset:9px 10px auto auto;z-index:8;width:auto;gap:6px;flex-direction:column;align-items:end;
+ }
+ .paper-core #main-content .home-stories .campaign-carousel-position {
+   display:block;width:auto;min-width:0;padding:3px 7px;border-radius:20px;
+   background:rgba(9,18,37,.78);color:#fff;font:600 11px/1.2 var(--display);
+   font-variant-numeric:tabular-nums;letter-spacing:0;
+ }
+ .paper-core #main-content .home-stories .campaign-carousel-position span {font:inherit}
+ .paper-core #main-content .home-stories .campaign-carousel-progress {display:none}
+ .paper-core #main-content .home-stories .campaign-carousel-navigation {pointer-events:auto}
+ .paper-core #main-content .home-stories .home-feature-art .pruvs-campaign-playback {top:8px;left:8px;right:auto}
+ .paper-core #main-content .home-stories .home-feature-art .pruvs-media-stepper {top:10px;left:56px;right:auto}
+ .paper-core #main-content .home-stories .campaign-carousel-navigation {margin-top:42px}
+ .paper-core #main-content .home-stories[data-tools=closed]:not(:has(:focus-visible))
+ :is(.campaign-carousel-navigation,.pruvs-media-stepper,.pruvs-campaign-playback,.feature-copy,.discovery-nav) {
+   position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;
+   margin:-1px!important;padding:0!important;overflow:hidden!important;clip-path:inset(50%)!important;
+   border:0!important;white-space:nowrap;pointer-events:none!important;
+ }
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+ @keyframes home-story-slide {
+   from {transform:translateX(var(--story-from));opacity:.3}
+   to {transform:none;opacity:1}
+ }
+ .paper-core #main-content .home-stories .campaign-carousel-slide[data-direction] {
+   --story-from:100%;animation:home-story-slide .38s cubic-bezier(.22,.74,.18,1) backwards;
+ }
+ .paper-core #main-content .home-stories .campaign-carousel-slide[data-direction=previous] {--story-from:-100%}
+}
