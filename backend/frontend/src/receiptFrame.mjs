@@ -88,3 +88,24 @@ export function softText({data,width:w,height:h}){
   }
   return edges<.002*w*h||detail/edges<7;
 }
+
+export function paperAngle(corners){
+  const sides=corners.map(([x,y],i)=>{
+    const [u,v]=corners[(i+1)%4];
+    return Math.hypot(u-x,v-y);
+  });
+  const ratio=(a,b)=>Math.max(a,b)/Math.min(a,b);
+  return ratio(sides[0],sides[2])>1.23||ratio(sides[1],sides[3])>1.23;
+}
+
+// Flag local white clipping against darker paper, not uniform white stock.
+export function unevenLight({data,width,height}){
+  let bright=0,shadow=0;
+  for(let y=0;y<height;y+=4)for(let x=0;x<width;x+=4){
+    const i=4*(y*width+x);
+    if(Math.min(data[i],data[i+1],data[i+2])>=252)bright++;
+    if(data[i+1]>80&&data[i+1]<175)shadow++;
+  }
+  const count=Math.ceil(width/4)*Math.ceil(height/4);
+  return bright>.16*count&&shadow>.25*count;
+}

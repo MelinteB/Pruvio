@@ -1,7 +1,7 @@
 dialog.receipt-lens[open] {
   position:fixed;inset:0;margin:0;box-sizing:border-box;width:100vw;height:100dvh;
   max-width:none;max-height:none;background:#071022;color:white;border:0;
-  display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden;
   padding:max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom));
 }
 .receipt-lens header,.receipt-lens footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;position:static;color:white}
@@ -10,3 +10,6 @@ dialog.receipt-lens[open] {
 .receipt-lens button:disabled{opacity:.5}
 .lens-stage{position:relative;overflow:hidden;border-radius:18px}
 .lens-stage video,.lens-stage svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.receipt-lens .lens-tips{margin:8px;max-height:32dvh;overflow:auto;font-size:14px;line-height:1.45}
+.receipt-lens .lens-tips summary{cursor:pointer;color:#bfdbfe}
+.receipt-lens .lens-tips li{margin-bottom:6px}

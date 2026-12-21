@@ -1,6 +1,6 @@
 import {test} from 'vitest';
 import assert from 'node:assert/strict';
-import {receiptFrame,receiptFocus,softText} from '../src/receiptFrame.mjs';
+import {receiptFrame,receiptFocus,softText,paperAngle,unevenLight} from '../src/receiptFrame.mjs';
 
 function image(left=20,top=10,bottom=110,light=220){
   const data=new Uint8ClampedArray(100*120*4);
@@ -34,4 +34,12 @@ test('focus follows shifted paper without hunting',async()=>{
 test('unsupported focus does not interrupt preview',async()=>{
   const focus=receiptFocus({applyConstraints:async()=>{throw Error()}});
   await focus(receiptFrame(image()).corners,0);
+});
+test('perspective and uneven lighting',()=>{
+  assert.equal(paperAngle([[.3,.1],[.7,.1],[.9,.9],[.1,.9]]),true);
+  assert.equal(paperAngle(receiptFrame(image()).corners),false);
+  const clipped=image(0,0,119,255);
+  assert.equal(unevenLight(clipped),false);
+  clipped.data.fill(145,0,clipped.data.length/3);
+  assert.equal(unevenLight(clipped),true);
 });

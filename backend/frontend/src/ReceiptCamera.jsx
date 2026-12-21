@@ -1,12 +1,14 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Camera,X} from 'lucide-react';
-import {receiptFrame,receiptFocus,softText} from './receiptFrame.mjs';
+import {receiptFrame,receiptFocus,softText,paperAngle,unevenLight} from './receiptFrame.mjs';
 import './receiptCamera.css';
 
 const hints={
   loading:['Opening camera…','Se deschide camera…'],
   unavailable:['Live camera unavailable. Try the device camera.','Camera live nu este disponibilă. Încearcă aplicația camerei.'],
+  angle:['Hold the phone parallel to the receipt','Ține telefonul paralel cu bonul'],
+  glare:['Move away from glare or shadows','Evită reflexiile și umbrele'],
   dark:['Add more light','Ai nevoie de mai multă lumină'],
   contrast:['Use a darker background','Folosește un fundal mai închis'],
   find:['Show all four corners','Încadrează toate cele patru colțuri'],
@@ -56,7 +58,10 @@ export default function ReceiptCamera({ro,busy,choose}){
             patch.width=Math.max(1,Math.min(384,(c[1][0]-c[0][0])*view.videoWidth*.55));
             patch.height=Math.max(1,Math.min(256,(c[3][1]-c[0][1])*view.videoHeight*.45));
             detail.drawImage(view,patch.width/2-x,patch.height/2-y);
-            if(softText(detail.getImageData(0,0,patch.width,patch.height)))result.hint='blur';
+            const region=detail.getImageData(0,0,patch.width,patch.height);
+            if(paperAngle(c))result.hint='angle';
+            else if(unevenLight(region))result.hint='glare';
+            else if(softText(region))result.hint='blur';
           }
           previous=result.corners;
           setFrame({...result,ratio});
@@ -100,7 +105,7 @@ export default function ReceiptCamera({ro,busy,choose}){
         if(!navigator.mediaDevices?.getUserMedia||!window.HTMLDialogElement)return fallback.current.click();
         setFrame({hint:'loading'});setOpen(true);
       }}><Camera size={17}/> {label}</button>
-    <input hidden ref={fallback} type="file" accept="image/*" capture="environment"
+    <input style={{display:"none"}} ref={fallback} type="file" accept="image/*" capture="environment"
       aria-label={ro?'Fotografiază bonul':'Take a receipt photo'}
       onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
     {open&&createPortal(<dialog className="receipt-lens" ref={dialog} onCancel={()=>setOpen(false)} aria-label={label}>
@@ -115,6 +120,22 @@ export default function ReceiptCamera({ro,busy,choose}){
             strokeDasharray={frame.corners?undefined:'8 6'} vectorEffect="non-scaling-stroke"/>
         </svg>}
       </div>
+      <details className="lens-tips">
+        <summary>{ro?'Sfaturi pentru o poză clară':'Tips for a clear photo'}</summary>
+        <ul>{(ro?[
+          'Șterge lentila și netezește bonul pe o suprafață mată, închisă la culoare.',
+          'Folosește lumină difuză din lateral. Evită blițul și umbra mâinii.',
+          'Fotografiază un singur bon de sus. Include primul articol, prețurile din dreapta și totalul.',
+          'Pentru bonuri lungi, ține telefonul pe verticală și ridică-l până vezi toate marginile. Evită zoomul digital.',
+          'Pentru text șters, verifică cifrele în previzualizare. Încearcă și camera telefonului la rezoluție maximă.'
+        ]:[
+          'Wipe the lens. Flatten the receipt on a dark, matte surface.',
+          'Use soft light from the side. Avoid flash and hand shadows.',
+          'Photograph one bill from directly above. Include the first item, right-hand prices and total.',
+          'For long bills, use portrait orientation and raise the phone until all edges fit. Avoid digital zoom.',
+          'For faded print, check digits in the preview. Try the device camera at full resolution.'
+        ]).map(tip=><li key={tip}>{tip}</li>)}</ul>
+      </details>
       <footer>
         <button type="button" disabled={saving} onClick={()=>{setOpen(false);fallback.current.click()}}>
           {ro?'Camera telefonului':'Device camera'}
