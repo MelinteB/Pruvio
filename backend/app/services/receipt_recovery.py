@@ -275,6 +275,14 @@ def review_number(value):
     return text
 
 
+def has_discount(structure):
+    """Report only explicit OCR discounts, never a balancing difference."""
+    return any(entry.get('type') in ('line_discount', 'basket_discount')
+               and (entry.get('amount') or 0) < 0
+               for group in ('applied_adjustments', 'basket_adjustments', 'unresolved_adjustments')
+               for entry in structure.get(group, []))
+
+
 def reviewed_rows(rows, total, currency):
     if not isinstance(rows, list) or not 1 <= len(rows) <= 300:
         raise ValueError('Check the number of items.')
@@ -295,23 +303,15 @@ def reviewed_rows(rows, total, currency):
         cost = cents(number(qty) * number(unit))
         if cost <= 0:
             raise ValueError('Each item needs a positive amount.')
-        price = float(number(unit))
+        unit_price = float(number(unit))
+        if 'discount' in row or row.get('kind', 'item') not in ('item', 'discount'):
+            raise ValueError('Update Core and use Add discount on the receipt.')
         if row.get('kind') == 'discount':
-            # Match the scanner's separate voucher row. Accept a positive magnitude only.
-            if number(qty) != 1 or 'discount' in row:
-                raise ValueError('Invalid receipt discount.')
-            cost, price = -cost, -price
-        elif row.get('kind', 'item') != 'item':
-            raise ValueError('Unknown receipt line.')
-        elif 'discount' in row:
-            value = review_number(row['discount'])
-            if not re.fullmatch(r'[0-9]{1,7}([.,][0-9]{1,2})?', value) or not 0 < cents(value) < cost:
-                raise ValueError('Check the item discount.')
-            cost -= cents(value)
-            # Preserve the exact line total even for indivisible discounts.
-            price = float(Decimal(cost) / 100 / number(qty))
+            if number(qty) != 1:
+                raise ValueError('Enter one amount for the receipt discount.')
+            cost, unit_price = -cost, -unit_price
         items.append(dict(name=name.strip(), quantity=float(number(qty)),
-                          unit_price=price, total_price=cost/100,
+                          unit_price=unit_price, total_price=cost/100,
                           currency=currency))
     if not consistent(items, total):
         raise ValueError('Items must match the receipt total.')

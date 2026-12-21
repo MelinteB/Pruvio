@@ -953,7 +953,7 @@ def process_document_with_azure_receipt_direct(
             ReceiptItem.document_id == document.id
         ).delete(synchronize_session=False)
 
-        from app.services.receipt_recovery import cents, consistent, verified_replacement
+        from app.services.receipt_recovery import cents, consistent, verified_replacement, has_discount
 
         def resolve(candidate, raw_text):
             structure = build_receipt_structure(
@@ -981,6 +981,7 @@ def process_document_with_azure_receipt_direct(
             return structure, net_items
 
         structure, net_items = resolve(result, raw_ocr_text)
+        discount_detected = has_discount(structure)
         recovery = 'structured'
         target = result.receipt_total
         # Always compare the printed columns before accepting a balanced scan.
@@ -1001,6 +1002,7 @@ def process_document_with_azure_receipt_direct(
                     logger.warning('Printed row check unavailable (%s)', type(exc).__name__)
                     rows = []
                 if rows or consistent(items, target):
+                    discount_detected = has_discount(layout)
                     if attempt:
                         result_dict = model_to_dict(candidate)
                         raw_ocr_text = provider.last_raw_content
@@ -1096,6 +1098,7 @@ def process_document_with_azure_receipt_direct(
 
         audit_payload = {
             "recovery_method": recovery,
+            "discount_detected": discount_detected,
             "provider_result": result_dict,
             "raw_ocr_text": raw_ocr_text,
             "adjustments": {
@@ -1139,6 +1142,7 @@ def process_document_with_azure_receipt_direct(
             "merchant_name": result.merchant_name,
             "receipt_identity":receipt_identity,
             "items_replaced": True,
+            "discount_detected": discount_detected,
             "items_count": len(saved_items),
             "receipt_total": receipt_total,
             "items_total": items_total,
@@ -1169,9 +1173,8 @@ def process_document_with_azure_receipt_direct(
                     "currency": item.currency,
                     "selected_by_user": item.selected_by_user,
                     "created_at": item.created_at,
-                    "line_adjustment_total": net.get("line_adjustment_total", 0),
                 }
-                for item, net in zip(saved_items, net_items)
+                for item in saved_items
             ],
         }
 

@@ -269,6 +269,7 @@ def _parse_ocr_metadata(request: ExternalOCRRequest | None) -> dict[str, Any]:
         "currency": payload.get("currency_override") or provider_result.get("currency"),
         "provider_confidence": provider_result.get("provider_confidence"),
         "validation_status": validation.get("status"),
+        "discount_detected": bool(payload.get("discount_detected", provider_result.get("discount_detected"))),
     }
 
 
@@ -326,6 +327,7 @@ def get_receipt_view(
         "currency": currency,
         "provider_confidence": metadata.get("provider_confidence"),
         "validation_status": metadata.get("validation_status"),
+        "discount_detected": metadata.get("discount_detected", False),
         "items": [
             {
                 "id": item.id,

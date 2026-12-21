@@ -20,6 +20,7 @@ def offer_review(db, uid, data, result):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     key = secrets.token_hex(24)
     meta = {k: result.get(k) for k in ('merchant_name','receipt_total','currency','receipt_identity')}
+    meta['discount_detected'] = bool(result.get('discount_detected'))
     meta['currency'] = meta['currency'] or 'RON'
     db.query(ReactChallenge).filter(ReactChallenge.purpose == PURPOSE,
                                     ReactChallenge.expires_at <= now).delete(synchronize_session=False)
@@ -28,9 +29,10 @@ def offer_review(db, uid, data, result):
                           challenge=json.dumps(meta, default=str),
                           expires_at=now + timedelta(minutes=30)))
     db.commit()
-    items = [{k: row.get(k) for k in ('name','quantity','unit_price','total_price','line_adjustment_total')}
+    items = [{k: row.get(k) for k in ('name','quantity','unit_price','total_price')}
              for row in (result.get('items') or [])[:300]]
-    return dict(token=key, total=total, currency=meta['currency'], items=items)
+    return dict(token=key, total=total, currency=meta['currency'], items=items,
+                discount_detected=meta['discount_detected'])
 
 
 def save_review(db, uid, data, document, payload):
@@ -58,10 +60,7 @@ def save_review(db, uid, data, document, payload):
         db.add(ReceiptItem(**ids, **row, selected_by_user=False))
     document.document_type = 'receipt'
     document.ocr_text = '\n'.join(f"{r['name']} {r['total_price']:.2f}" for r in rows)
-    audit = dict(provider_result=meta, reviewed_adjustments=[
-        dict(line=i, amount=str(r.get("discount", r["unit_price"])))
-        for i, r in enumerate(review["items"], 1) if "discount" in r or r.get("kind") == "discount"
-    ], validation=dict(status='manually_reviewed',
+    audit = dict(provider_result=meta, validation=dict(status='manually_reviewed',
                  items_total=total, receipt_total=total, signed_difference=0))
     db.add(ExternalOCRRequest(**ids, reason=PURPOSE, preferred_provider='manual',
                               provider_status='completed', external_result_json=json.dumps(audit)))

@@ -193,21 +193,21 @@ class ReceiptLayouts(unittest.TestCase):
         self.assertFalse(printed_rows([p],215,'RON'))
 
 
-class ReviewDiscounts(unittest.TestCase):
-    def test_line_and_receipt(self):
-        items = [dict(name='Milk', quantity='3', unit_price='5', discount='1,00'),
-                 dict(name='Voucher', kind='discount', quantity='1', unit_price='2,50')]
-        rows = reviewed_rows(items, 11.50, 'RON')
-        self.assertEqual([r['total_price'] for r in rows], [14, -2.5])
-        self.assertTrue(consistent(rows, 11.50))
-        with self.assertRaises(ValueError):
-            reviewed_rows(items + [items[1]], 11.50, 'RON')
+class DiscountReview(unittest.TestCase):
+    def test_receipt_only(self):
+        item = dict(name='Milk', quantity='3', unit_price='5')
+        discount = dict(kind='discount', name='Voucher', quantity='1', unit_price='2,50')
+        rows = reviewed_rows([item, discount], 12.50, 'RON')
+        self.assertEqual(rows[0], reviewed_rows([item], 15, 'RON')[0])
+        self.assertEqual(rows[1]['total_price'], -2.50)
+        for invalid in [[item, discount, discount], [dict(item, discount='2.50')],
+                        [item, dict(discount, quantity='2', unit_price='1.25')]]:
+            with self.assertRaises(ValueError):
+                reviewed_rows(invalid, 12.50, 'RON')
 
-    def test_invalid_discounts(self):
-        item = dict(name='A', quantity='1', unit_price='5')
-        for discount in ['0', '-1', '1.001', '5', '7', 'NaN', '']:
-            with self.assertRaises(ValueError):
-                reviewed_rows([dict(item, discount=discount), item], 5, 'RON')
-        for extra in [dict(quantity='2'), dict(discount='1'), dict(unit_price='-1')]:
-            with self.assertRaises(ValueError):
-                reviewed_rows([item, dict(dict(item, kind='discount'), **extra)], 3, 'RON')
+    def test_explicit_evidence_only(self):
+        from app.services.receipt_recovery import has_discount
+        for key in ('applied_adjustments', 'unresolved_adjustments', 'basket_adjustments'):
+            for kind in ('line_discount', 'basket_discount', 'basket_reconciliation', 'surcharge', 'unknown_adjustment'):
+                self.assertEqual(has_discount({key: [dict(type=kind, amount=-2)]}),
+                                 kind in ('line_discount', 'basket_discount'))
