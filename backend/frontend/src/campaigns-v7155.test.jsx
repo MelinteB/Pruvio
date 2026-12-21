@@ -33,7 +33,7 @@ describe('Core v7.1.55 customer campaign discovery',()=>{
     expect(screen.getByAltText('Lunch campaign creative')).toBeTruthy();
     const link=screen.getByRole('link',{name:'See loyalty program'});
     expect(link.getAttribute('href')).toContain('program='+campaign.program_id);
-    expect(request).toHaveBeenCalledWith('/loyalty/promotions');
+    expect(request).toHaveBeenCalledWith('/loyalty/promotions?surface=home');
     expect(screen.queryByRole('button',{name:'Next campaign'})).toBeNull();
   });
   it('presents distinct promotions automatically without playback controls',async()=>{

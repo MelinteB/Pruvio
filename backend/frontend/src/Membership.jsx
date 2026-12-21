@@ -76,7 +76,7 @@ export default function Membership(){
 
   return <section id="membership" className="psub" aria-label={t('Subscription & billing')}>
     <header className="psub-hero">
-      <div className="membership-heading"><Mark kind="subscription"/><h2>{t('Subscription & billing')}</h2></div>
+      <div className="membership-heading"><span className="cutout ticket" aria-hidden="true"/><h2>{t('Subscription & billing')}</h2></div>
       <div className="psub-hero-plan"><span className="psub-eyebrow">{t('Your current plan')}</span><strong>{displayName(plan)}</strong><small>{membership?.source==='administrator'?t('Assigned by administration'):membership?.source==='stripe'?t('Paid through Stripe'):t('Free membership')}</small></div>
     </header>
     <nav className="psub-tabs" aria-label={t('Billing workspace')}>

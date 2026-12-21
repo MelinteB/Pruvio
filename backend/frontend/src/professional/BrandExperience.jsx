@@ -38,17 +38,19 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
   }
   const firstName=(user?.name||user?.username||'').trim().split(/\s+/)[0]||t('there');
   return <div className="home-overview-layout"><section className="welcome-stage home-dashboard-v2" aria-label={t('Pruvs Home')}>
-    <div className="intro-shell">
+    <div className="intro-shell paper-arrival">
       <div className="welcome-copy">
-        <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1><GlassRibbon/></div>
-        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t('Scan a receipt')}<ArrowRight size={19}/></Link>
+        <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1>
+        <Link className="paper-camera" to="/upload" aria-label={t("Scan")}><span className="cutout camera" aria-hidden="true"/></Link>
+        </div>
+        <div className="welcome-campaign-slot">{children}</div>
+        <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t("Scan a receipt")}</Link>
         <div className="welcome-shortcuts">
           <Link to="/join"><Users size={18}/>{t('Join a shared bill')}</Link>
-          <Link to="/history"><ReceiptText size={18}/>{t('Receipt library')}</Link>
+          <Link to="/history"><ReceiptText size={18}/>{t('History')}</Link>
         </div>
         {activeBill?<Link className="resume-bill" to={'/bill/'+encodeURIComponent(activeBill.token)}><Mark kind="bills" small/><span>{t('Continue split')} · {activeBill.source_name||t('Shared bill')}</span><ChevronRight size={17}/></Link>:activity&&<button type="button" className="welcome-activity-shortcut" aria-controls="home-activity" onClick={showActivity}><ReceiptText size={17}/>{t("Recent activity")}<ChevronRight size={17}/></button>}
       </div>
-      {children&&<div className="welcome-campaign-slot">{children}</div>}
     </div>
   </section>
   {activity}
