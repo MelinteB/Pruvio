@@ -261,3 +261,67 @@ class ReportEditing(TestCase):
                     self.assertEqual(denied.exception.status_code,403)
                     save.assert_not_called()
                 account_plan.assert_called_once_with(db,9)
+
+class BoundedPdfExport(TestCase):
+    def test_jpeg_orientation_and_dimensions(self):
+        with TemporaryDirectory() as folder:
+            original=Path(folder)/'landscape.jpg'
+            exif=Image.Exif()
+            exif[274]=6
+            with Image.new('RGB',(4000,2000),'white') as photo:
+                photo.save(original,exif=exif)
+            before=original.read_bytes()
+            pdf=PdfReader(expense_pdf.image_pdf(original))
+            self.assertEqual(len(pdf.pages),1)
+            image=pdf.pages[0].images[0]
+            self.assertIn('/DCTDecode',str(image.indirect_reference.get_object()['/Filter']))
+            w,h=image.image.size
+            self.assertTrue(w<=1800 and h<=3000)
+            self.assertAlmostEqual(h/w,2,places=2)
+            self.assertEqual(original.read_bytes(),before)
+
+    def test_busy_scan_export_leaves_summary_available(self):
+        import json
+        db=MagicMock()
+        db.query.return_value.filter_by.return_value.first.return_value=SimpleNamespace(
+            id=7,snapshot_json=json.dumps(sample()),created_at=datetime(2026,12,22))
+        identity=[SimpleNamespace(id=1)]
+        with expense_pdf._scan_slot:
+            with self.assertRaises(expenses.HTTPException) as busy:
+                expenses.report_pdf(7,identity,db,lang='ro')
+            self.assertEqual(busy.exception.status_code,503)
+            self.assertIn('rezumatul',busy.exception.detail)
+            self.assertEqual(busy.exception.headers['Retry-After'],'5')
+            summary=expenses.report_pdf(7,identity,db,scans=False)
+            self.assertEqual(summary.status_code,200)
+            summary.background.func()
+        with patch.object(expense_pdf,'_assemble',side_effect=ValueError('bad scan')):
+            with self.assertRaises(expenses.HTTPException) as failed:
+                expenses.report_pdf(7,identity,db)
+            self.assertEqual(failed.exception.status_code,422)
+        self.assertTrue(expense_pdf._scan_slot.acquire(blocking=False))
+        expense_pdf._scan_slot.release()
+
+    def test_http_export_streams_the_complete_pdf_and_closes_it(self):
+        import asyncio, json
+        from io import BytesIO
+        db=MagicMock()
+        db.query.return_value.filter_by.return_value.first.return_value=SimpleNamespace(
+            id=7,snapshot_json=json.dumps(sample()),created_at=datetime(2026,12,22))
+        db.query.return_value.filter.return_value.__iter__.return_value=[SimpleNamespace(id=9)]
+        photo=BytesIO()
+        Image.effect_noise((1000,1500),40).save(photo,format='JPEG')
+        async def consume(response):
+            return [chunk async for chunk in response.body_iterator]
+        with patch.object(expense_pdf,'is_cloud',return_value=True),patch.object(expense_pdf,'read_paid',return_value=photo.getvalue()):
+            response=expenses.report_pdf(7,[SimpleNamespace(id=2)],db,lang='ro')
+            chunks=asyncio.run(consume(response))
+        self.assertGreater(len(chunks),1)
+        self.assertTrue(all(len(c)==128*1024 for c in chunks[:-1]))
+        self.assertTrue(response.background.func.__self__.closed)
+        data=b''.join(chunks)
+        self.assertEqual(len(data),int(response.headers['content-length']))
+        self.assertEqual(response.headers['cache-control'],'private, no-store')
+        reader=PdfReader(BytesIO(data))
+        self.assertEqual(len(reader.pages[-1].images),1)
+        self.assertIn('Cheltuială #1',reader.pages[-1].extract_text())

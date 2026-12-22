@@ -10,6 +10,8 @@ from app.react_app.expense_language import ReportLanguage
 from reportlab.platypus import Image as ReportImage
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import BoundedSemaphore
+import gc
 from pypdf.generic import ArrayObject, NameObject
 from app.services.receipt_storage import is_cloud, read_paid
 from xml.sax.saxutils import escape
@@ -25,7 +27,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
 from reportlab.pdfgen import canvas
-from reportlab.lib.utils import ImageReader
+
 
 from app.models.case import Case
 from app.models.document import Document
@@ -236,14 +238,37 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
     return output
 
 
+def _preview_jpeg(path, target):
+    """Bound pixel work before rotation, strip metadata and keep the original private."""
+    with Image.open(path) as opened:
+        if opened.width * opened.height > 40_000_000:
+            raise ValueError('Image dimensions exceed the safe PDF limit.')
+        rotated = opened.getexif().get(274) in (5, 6, 7, 8)
+        bounds = (3000, 1800) if rotated else (1800, 3000)
+        # JPEG draft uses the decoder to reduce large camera images before RGB allocation.
+        if opened.format == 'JPEG':
+            ratio = max(1, 1.25 * max(opened.width / bounds[0], opened.height / bounds[1]))
+            opened.draft('RGB', (max(1,int(opened.width/ratio)), max(1,int(opened.height/ratio))))
+        elif opened.width * opened.height > 20_000_000:
+            raise ValueError('Image dimensions exceed the safe PDF limit.')
+        opened.thumbnail(bounds, Image.Resampling.LANCZOS)
+        with ImageOps.exif_transpose(opened) as image:
+            if image.mode in ('RGB','L'):
+                image.save(target, 'JPEG', quality=89)
+            else:
+                with image.convert('RGBA') as rgba, Image.new('RGB', image.size, 'white') as background:
+                    background.paste(rgba, mask=rgba.getchannel('A'))
+                    background.save(target, 'JPEG', quality=89)
+            return image.size
+
+
 def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
     """Fit the complete photograph within a single A4 page without cropping."""
     output = BytesIO()
     c = canvas.Canvas(output, pagesize=A4)
-    with Image.open(path) as opened:
-        if opened.width * opened.height > 40_000_000:
-            raise ValueError('Image dimensions exceed the safe PDF limit.')
-        image = ImageOps.exif_transpose(opened).convert('RGB')
+    with TemporaryDirectory(prefix='pruvs-a4-') as folder:
+        jpeg = Path(folder) / 'receipt.jpg'
+        width, height = _preview_jpeg(path, jpeg)
         tr = ReportLanguage(lang)
         available_w,available_h=A4[0]-34*mm,A4[1]-50*mm
         if item:
@@ -256,20 +281,41 @@ def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
                               f"{tr.day(item.get('expense_date',''))}    /    {tr.money(item['claimed_amount'])} {item['currency']}")
             c.setStrokeColor(colors.HexColor('#dce4ef'))
             c.line(17*mm,A4[1]-18*mm,A4[0]-17*mm,A4[1]-18*mm)
-        scale=min(available_w/image.width,available_h/image.height)
-        w,h=image.width*scale,image.height*scale
-        c.drawImage(ImageReader(image),(A4[0]-w)/2,(A4[1]-h)/2,width=w,height=h)
+        scale=min(available_w/width,available_h/height)
+        w,h=width*scale,height*scale
+        c.drawImage(str(jpeg),(A4[0]-w)/2,(A4[1]-h)/2,width=w,height=h)
         c.showPage()
     c.save();output.seek(0)
     return output
 
 
-def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en', *, manual_rows=()):
-    with TemporaryDirectory(prefix='pruvs-expenses-') as folder:
-        return _assemble(db,uid,report_id,snapshot,created_at,lang,Path(folder),manual_rows)
+# Bound simultaneous scan exports per worker. Summary-only downloads bypass this slot.
+_scan_slot = BoundedSemaphore(1)
 
 
-def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
+def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en', *, manual_rows=(), destination=None):
+    if not _scan_slot.acquire(blocking=False):
+        raise ExportBusy
+    try:
+        with TemporaryDirectory(prefix='pruvs-expenses-') as folder:
+            return _assemble(db,uid,report_id,snapshot,created_at,lang,Path(folder),manual_rows,destination)
+    finally:
+        try:
+            # Release pypdf's cyclic object graphs before another export starts.
+            gc.collect()
+        finally:
+            _scan_slot.release()
+
+
+class ExportTooLarge(Exception):
+    pass
+
+
+class ExportBusy(Exception):
+    pass
+
+
+def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows,destination):
     """Use the immutable report snapshot; never attach another user's private scan."""
     tr = ReportLanguage(lang)
     annexes=[]
@@ -318,10 +364,15 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
             action=annotation.get('/A')
             if action:
                 links.setdefault(str(action.get_object().get('/URI','')),[]).append(annotation)
+    embedded_bytes = 0
     for number,(item,(path,status,extension)) in enumerate(zip(snapshot['items'],annexes),1):
         if path is None:continue
         try:
-            document=PdfReader(str(path),strict=False) if extension=='.pdf' else PdfReader(image_pdf(path,report_id,number,item,lang))
+            photo = None if extension=='.pdf' else image_pdf(path,report_id,number,item,lang)
+            embedded_bytes += path.stat().st_size if photo is None else photo.getbuffer().nbytes
+            if embedded_bytes > 48 * 1024 * 1024:
+                raise ExportTooLarge
+            document = PdfReader(str(path),strict=False) if photo is None else PdfReader(photo)
             if document.is_encrypted or len(document.pages)>100:
                 raise ValueError('Encrypted or oversized PDF source.')
             first=len(writer.pages)
@@ -352,5 +403,7 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
         except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError,PdfReadError) as exc:
             # A damaged source should not silently produce a partial PDF.
             raise ValueError(f"Cannot attach scan #{number}. Restore or replace its source document.") from exc
-    output=BytesIO();writer.write(output);output.seek(0)
+    output = destination if destination is not None else BytesIO()
+    writer.write(output)
+    output.seek(0)
     return output

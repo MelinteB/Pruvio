@@ -1,5 +1,7 @@
 """Personal expense reports. The server verifies ownership and freezes source values."""
 import json
+from tempfile import TemporaryFile
+from starlette.background import BackgroundTask
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -596,6 +598,15 @@ def report(report_id: int, identity=Depends(current), db=Depends(get_db)):
     return {'id': row.id, 'created_at': row.created_at.isoformat(), **snapshot}
 
 
+def _pdf_chunks(stream):
+    # Iterating a binary PDF by newline produces thousands of tiny thread-pool reads.
+    try:
+        while chunk := stream.read(128 * 1024):
+            yield chunk
+    finally:
+        stream.close()
+
+
 @router.get('/reports/{report_id}/pdf')
 def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True, lang: str = 'en', local: bool = False, manual_rows: str = ''):
     row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
@@ -605,7 +616,7 @@ def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), sc
         raise HTTPException(400,'Choose either device photos or server scans.')
     if lang not in ('ro','en'):
         raise HTTPException(400,'Unsupported expense report language.')
-    from app.react_app.expense_pdf import render_expense_pdf, summary_pdf
+    from app.react_app.expense_pdf import ExportBusy, ExportTooLarge, render_expense_pdf, summary_pdf
     try:
         snapshot = json.loads(row.snapshot_json)
         snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
@@ -616,12 +627,30 @@ def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), sc
             manual={int(i) for i in manual_rows.split(',')}
             if any(i>=len(snapshot['items']) for i in manual):
                 raise HTTPException(400,'Invalid local photo selection.')
-        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at, lang,manual_rows=manual)
-                  if scans else summary_pdf(row.id, snapshot, row.created_at, None, lang, local=local))
+        if scans:
+            output = TemporaryFile(mode='w+b')
+            try:
+                render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at, lang,
+                                   manual_rows=manual, destination=output)
+            except BaseException:
+                output.close()
+                raise
+        else:
+            output = summary_pdf(row.id, snapshot, row.created_at, None, lang, local=local)
+    except ExportBusy as exc:
+        raise HTTPException(503, 'Se generează alt PDF. Reîncearcă în câteva secunde sau descarcă rezumatul.'
+                            if lang == 'ro' else 'Another PDF is being prepared. Retry shortly or download the summary.',
+                            headers={'Retry-After':'5'}) from exc
+    except ExportTooLarge as exc:
+        raise HTTPException(413, 'Documentele depășesc limita de export. Descarcă rezumatul sau împarte decontul.'
+                            if lang == 'ro' else 'Attachments exceed the export limit. Download the summary or split the report.') from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     suffix = '' if scans or local else '-summary'
-    return StreamingResponse(output, media_type='application/pdf', headers={
+    size = output.seek(0, 2)
+    output.seek(0)
+    return StreamingResponse(_pdf_chunks(output), media_type='application/pdf', background=BackgroundTask(output.close), headers={
+        'Content-Length': str(size),
         'Content-Disposition': f'attachment; filename="pruvs-expense-{row.id}{suffix}.pdf"',
         'Content-Language': lang, 'Cache-Control': 'private, no-store',
     })
