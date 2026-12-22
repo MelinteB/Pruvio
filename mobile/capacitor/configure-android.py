@@ -13,8 +13,8 @@ shutil.copyfile(root/'native/ReceiptSaverPlugin.java',java.parent/'ReceiptSaverP
 shutil.copyfile(root/'native/ResumePolicy.java',java.parent/'ResumePolicy.java')
 gradle=app/'build.gradle'
 s=gradle.read_text()
-s,n=re.subn(r'versionCode\s+\d+', 'versionCode 38',s); assert n==1
-s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.37"',s); assert n==1
+s,n=re.subn(r'versionCode\s+\d+', 'versionCode 39',s); assert n==1
+s,n=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.38"',s); assert n==1
 # Give debug installs a separate identity; never overwrite the existing store app.
 s,n=re.subn(r'buildTypes\s*\{', 'buildTypes {\\n        debug { applicationIdSuffix ".qa" }',s); assert n==1
 s,n=re.subn(r'dependencies\s*\{', 'dependencies {\\n    implementation "androidx.browser:browser:1.9.0"\\n    implementation "androidx.biometric:biometric:1.1.0"',s,count=1); assert n==1
