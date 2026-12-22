@@ -327,3 +327,12 @@ html[data-appearance=dark] .app.paper-core.core-experience{
   }
 }
 
+
+/* On phones the carousel mounts one offer at a time. Let the clear area
+   above the headline absorb wrapping before the artwork grows. */
+@container home-row (max-width:619px) {
+  .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .home-feature[data-media-state=ready]:not(:has(video[controls])) .feature-visual {
+    grid-template-rows:minmax(90px,1fr) auto auto;
+    min-height:clamp(320px,100cqw,360px);
+  }
+}
