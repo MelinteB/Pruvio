@@ -281,6 +281,11 @@ export function Upload() {
   const [autoFile,setAutoFile]=useState(null);
   useEffect(()=>()=>{revision.current++},[]);
   const fix=scanPosition.state;
+  const [shareLocation,setShareLocation]=useState(false);
+  function resetLocation(){
+    setShareLocation(false);
+    scanPosition.reset();
+  }
   const invalidPosition=!!fix.gps&&!point(fix);
   const ro=getLanguage()==='ro';
   const abort = useRef();
@@ -319,7 +324,7 @@ export function Upload() {
       return;
     }
     setReview(null);
-    scanPosition.reset();
+    resetLocation();
     revision.current++;
     setAutoFile(null);
     setDetecting(false);
@@ -374,7 +379,9 @@ export function Upload() {
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
       try{if(abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
-        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true,
+          adminLocation:shareLocation&&fix.gps&&point(fix)
+            ?{...point(fix),source:fix.source==='manual'?'manual':'device'}:undefined});
         setProgress(101);
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
         if(!r?.case_id)throw new Error(getLanguage()==='ro'?'Verifică totalul și fotografiază toate prețurile.':'Check the total and include all printed prices.');
@@ -419,17 +426,21 @@ export function Upload() {
    </label>
    {file?.type.startsWith('image/')&&<div className="receipt-position">
      <small>{ro?'Opțional pentru recompense. Locația se salvează pe acest dispozitiv cu bonul.':'Optional for rewards. Store location with this receipt on this device.'}</small>
-     <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?scanPosition.reset():scanPosition.refresh()}>
+     <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?resetLocation():scanPosition.refresh()}>
        {scanPosition.state.loading?t("Cancel"):scanPosition.state.gps?(ro?'Elimină locația':'Remove location'):(ro?'Adaugă locația GPS':'Add GPS location')}
      </button>
      {fix.loading&&<small role="status">{t("Finding location…")}</small>}
      {fix.failed&&<small role="alert">{ro?'GPS indisponibil. Permite accesul la locație sau continuă fără GPS.':'GPS unavailable. Allow location access or continue without GPS.'}</small>}
      {fix.gps&&<>
+       <label className="check"><input type="checkbox" checked={shareLocation} disabled={busy||fix.loading}
+         onChange={e=>setShareLocation(e.target.checked)}/>
+         {ro?'Salvează coordonatele afișate pe server pentru administratorii Pruvs, împreună cu acest bon.':'Save the displayed coordinates on the server with this receipt for Pruvs admins.'}
+       </label>
        <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
          <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>scanPosition.edit(key,e.target.value)}/>
        </label>)}</div>
        {invalidPosition&&<small role="alert">{ro?'Verifică latitudinea (±90) și longitudinea (±180).':'Check latitude (±90) and longitude (±180).'}</small>}
-       <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>scanPosition.refresh()}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
+       <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>{setShareLocation(false);scanPosition.refresh()}}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
      </>}
    </div>}
    {detecting?<p role="status">{ro?'Detectăm marginile bonului…':'Finding receipt edges…'}</p>:file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<>{file===autoFile&&<p role="status">{ro?'Bon decupat automat. Verifică primul produs, prețurile din dreapta și totalul.':'Auto-cropped. Check the first item, right-hand prices and total.'}</p>}<CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
