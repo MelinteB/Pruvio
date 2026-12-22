@@ -26,3 +26,4 @@ phonenumbers>=8.13,<10
 stripe==17.1.0
 
 h2>=4.2,<5
+reportlab>=4.2,<5

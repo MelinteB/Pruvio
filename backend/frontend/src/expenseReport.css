@@ -1,0 +1,24 @@
+.expense-print {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.expense-print .report-balances section {border-inline-start:4px solid #3971de}
+.expense-print .table-scroll {max-width:100%;overflow:auto}
+.expense-print .table-scroll th {text-align:start}
+.expense-print .table-scroll :is(td,th) {vertical-align:top;padding:.65rem}
+.expense-print .table-scroll td:nth-last-child(2) {white-space:nowrap}
+.expense-print .row.wrap {gap:.6rem;flex-wrap:wrap}
+.expense-warning button {display:block;margin-block:.6rem}
+@media print {
+  .expense-print .table-scroll {overflow:visible}
+  .expense-print .table-scroll table {width:100%;min-width:0;table-layout:fixed;font-size:8pt}
+  .expense-print .table-scroll :is(td,th) {white-space:normal!important;padding:4pt;overflow-wrap:anywhere}
+  .expense-print thead {display:table-header-group}
+  .expense-print tr,.expense-print .signatures {break-inside:avoid}
+  .expense-print h2 {break-after:avoid}
+}
+.expense-picture {margin:1rem 0;padding:1rem;border:1px solid #879abc55;border-radius:1rem;min-width:0}
+.expense-picture figcaption {font-weight:650;margin-bottom:.75rem}
+.expense-photo-scroll {overflow:auto;max-height:70vh;margin:.75rem 0;background:#879abc12;border-radius:.7rem}
+.expense-photo-scroll img {display:block;width:min(100%,520px);margin:auto;height:auto}
+.expense-photo-scroll img.zoomed {max-width:none;width:max(180%,680px)}
+.expense-print .report-logo {display:block;width:auto;max-width:min(100%,220px);max-height:84px;object-fit:contain}
+.expense-picture input[type=file] {display:block;max-width:100%;margin-block:.75rem}
+#expense-pictures {scroll-margin-top:6rem}
