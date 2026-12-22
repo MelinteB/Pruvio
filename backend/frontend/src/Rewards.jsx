@@ -11,9 +11,9 @@ import './rewards-v05.css';
 import './rewards-package-v7162.css';
 import './wallet-tabs.css';
 import './rewards-vertical-feed.css';
-import {livePromotions} from './CampaignCarousel.jsx';
+import CampaignCarousel,{livePromotions} from './CampaignCarousel.jsx';
 import CampaignCreative,{hasCampaignCreative} from './CampaignCreative.jsx';
-import OfferLocation from './OfferLocation.jsx';
+import {Feature,homeMedia} from './PromotionsPreview.jsx';
 import CustomerReceiptCode from './CustomerReceiptCode';
 
 export function currentOffers(offers,now=Date.now()){
@@ -384,24 +384,8 @@ function AccountRewards(){
       {promotedProgram&&remainingOffers.some(o=>o.program.id===promotedProgram)&&<p role="status" className="pruvs-v7152-partial-warning">{t("Your selected loyalty program is listed first below. Join it to start earning merchant-approved rewards.")}</p>}
       {featuredPromotions.length>0&&<section className="rewards-featured">
         <h2>{t('Featured merchant promotions')}</h2>
-        <div className="rewards-vertical-feed">{featuredPromotions.map(p=>{
-            const offer=byProgram.get(p.program_id);
-            const member=joined.has(p.program_id);
-            const description=offer?.program.description;
-            return <Panel key={p.id} className="rewards-card rewards-promotion">
-              {hasCampaignCreative(p)?<CampaignCreative promotion={p}/>:
-                <><small className="rewards-promo-tag">{t("LOCAL PROMOTION ·")} {p.merchant_name}</small><h3>{p.headline}</h3><p>{p.message}</p></>}
-              {p.program_title&&p.program_title!==p.headline&&<strong>{p.program_title}</strong>}
-              {description&&description!==p.message&&<p>{description}</p>}
-              <p><strong>{p.stamps_required} {t("eligible receipts")}</strong> {t("to earn")} {money(p.reward_minor/100,p.currency)} {t("· Minimum purchase")} {money(p.min_purchase_minor/100,p.currency)}</p>
-              <small>{p.store_name}{offer?.distance_km!=null?' · '+offer.distance_km+' km away':''}{p.expires_at?' · Ends '+new Date(p.expires_at).toLocaleDateString():''}</small>
-              <OfferLocation promotion={p} compact/>
-              <button type="button" className="primary" disabled={!!busy||!canJoin||member}
-                onClick={()=>perform(p.program_id,()=>send('/loyalty/programs/'+p.program_id+'/join'),()=> 'Joined '+p.program_title+'.')}>
-                {member?<><CheckCircle2 size={16}/> {t('Joined')}</>:t(busy===p.program_id?'Joining…':'Join promoted program')}
-              </button>
-            </Panel>;
-          })}</div>
+        <RewardWidgets key={promotedProgram||'discover'} campaigns={featuredPromotions} byProgram={byProgram}
+          joined={joined} busy={busy} canJoin={canJoin} perform={perform}/>
       </section>}
       <div className="rewards-cards">{remainingOffers.map(o=><Panel key={o.program.id} className="rewards-card"><div className="rewards-icon"><Gift size={22}/></div><small className="muted">{o.merchant_name} · {o.store.name}</small>
         {activePromotionByProgram.has(o.program.id)&&hasCampaignCreative(activePromotionByProgram.get(o.program.id))&&
@@ -629,4 +613,41 @@ function PilotReceiptClaim({caseId,programs,onSuccess}){
     <button disabled={busy||code.trim().length!==24} type="submit">{busy?'Submitting…':'Request merchant verification'}</button>
     {error&&<Message error={error}/>}
   </form>;
+}
+
+function RewardWidgets({campaigns,byProgram,joined,busy,canJoin,perform}){
+  const region=React.useRef(null);
+  const expanded=React.useRef(new Set());
+  const [reading,setReading]=useState(false);
+  const trackDetails=React.useCallback((open,id)=>{
+    if(open)expanded.current.add(id);else expanded.current.delete(id);
+    setReading(expanded.current.size>0);
+  },[]);
+  function inspect(campaign){
+    const cards=region.current.querySelectorAll('[data-campaign-id]');
+    const card=Array.from(cards).find(node=>node.dataset.campaignId===String(campaign.id));
+    const details=card?.querySelector('details');
+    if(details){details.open=true;details.querySelector('summary')?.focus()}
+  }
+  return <div ref={region} className="home-dashboard-v2 reward-widgets">
+    <div className="home-stories" data-tools="open">
+      <CampaignCarousel campaigns={campaigns} spotlight freeze={reading||!!busy}
+        label={t('Featured merchant promotions')}
+        home={{assets:p=>homeMedia(p).assets,open:inspect,close:()=>{},toggle:()=>{}}}
+        renderCampaign={p=>{
+          const offer=byProgram.get(p.program_id);
+          const member=joined.has(p.program_id);
+          const description=offer?.program.description;
+          return <Feature campaign={p} onRead={trackDetails} details={<>
+            {p.program_title&&p.program_title!==p.headline&&<strong>{p.program_title}</strong>}
+            {description&&description!==p.message&&<p>{description}</p>}
+            {offer?.distance_km!=null&&<p>{offer.distance_km} {t('km away')}</p>}
+            {p.expires_at&&<p>{getLanguage()==='ro'?'Expiră la':'Ends'} {new Date(p.expires_at).toLocaleDateString(getLanguage()==='ro'?'ro-RO':'en-GB')}</p>}
+          </>} action={<button type="button" className="program-link" disabled={!!busy||!canJoin||member}
+            onClick={()=>perform(p.program_id,()=>send('/loyalty/programs/'+p.program_id+'/join'),()=> 'Joined '+p.program_title+'.')}>
+            {member?<><CheckCircle2 size={16}/> {t('Joined')}</>:t(busy===p.program_id?'Joining…':'Join promoted program')}
+          </button>}/>;
+        }}/>
+    </div>
+  </div>;
 }

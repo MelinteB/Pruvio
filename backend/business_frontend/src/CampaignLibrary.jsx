@@ -50,7 +50,8 @@ function PreviewDialog({campaign,onClose}){
       <header><div><span className="pruvs-campaign-library-overline">{t('Customer view · Preview only')}</span><h3>{campaign.headline}</h3></div>
         <button ref={closeRef} type="button" aria-label={t('Close campaign preview')} onClick={onClose}><X size={20}/></button></header>
       <CorePromotionPreview
-        program={{stamps_required:campaign.stamps_required,reward_minor:campaign.reward_minor,currency:campaign.currency}}
+        storeName={campaign.store_name} storeAddress={campaign.store_address} merchantLogo={campaign.merchant_logo_url}
+        program={{min_purchase_minor:campaign.min_purchase_minor,stamps_required:campaign.stamps_required,reward_minor:campaign.reward_minor,currency:campaign.currency}}
         merchantName={campaign.merchant_name}
         headline={campaign.headline} message={campaign.message}
         mediaUrl={campaign.media_url||''} mediaType={campaign.media_type||'image/jpeg'}

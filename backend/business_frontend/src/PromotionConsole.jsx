@@ -116,7 +116,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
   const currentProgram=programs.find(p=>p.id===programId);
   const programLocationName=p=>stores.find(s=>s.id===p.store_id)?.name||p.store_name||t('Location not found');
   const programDisplayName=p=>`${programLocationName(p)} · ${p.title}`;
-  const displayedMediaUrl=mediaUrl&&!mediaPreviewError?mediaUrl:localMediaPreview;
+  const displayedMediaUrl=mediaUrl||localMediaPreview;
   const mediaCannotSave=uploadPending||mediaPreviewError;
   const targetMediaType={png:'image/png',gif:'image/gif',mp4:'video/mp4',gallery:'image/jpeg'}[creativeFormat];
   const renderSignature=[creativeFormat,headline.trim(),watermark.trim()].join('|');
@@ -138,12 +138,12 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     setProgramId(p.program_id);setHeadline(p.headline);setMessage(p.message);
     setDays(p.duration_days||14);setDraftPreview(null);resetMedia();
     setCreativeFormat(p.media_type==='image/gif'?'gif':p.media_type==='video/mp4'?'mp4':'png');
-    setMediaUrl(p.media_url||'');setMediaType(p.media_type||'image/jpeg');
+    setMediaUrl(copy?'':p.media_url||'');setMediaType(p.media_type||'image/jpeg');
     const assets=copy?[]:(p.media_assets||[]);
     const source=assets.find(a=>a.asset_kind==='source');
     const render=assets.find(a=>a.asset_kind==='render');
     setArtworkKey(source?.media_key||'');setRenderedKey(render?.media_key||'');
-    if(p.gallery?.length){
+    if(!copy&&p.gallery?.length){
       setGallery(p.gallery);setArtworkKey('');setImageOrigin('upload');
       if(!p.media_type?.startsWith('video/')&&p.media_type!=='image/gif')setCreativeFormat('gallery');
     }
@@ -159,7 +159,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     try{
       const result=await call('/v1/merchant/promotions/ai-draft',token,{
         program_id:programId,skill_id:skillId,skill_version:1,goal:goal.trim(),audience:audience.trim(),tone,
-        format:creativeFormat==='mp4'?'video':creativeFormat==='gif'?'gif':'image',
+        format:creativeFormat==='mp4'||gallery.length>=2?'video':creativeFormat==='gif'?'gif':'image',
         duration_days:Number(days),watermark_text:watermark,
         creative_instructions:creativeInstructions.trim(),language:locale,
         media_key:imageOrigin==='upload'?artworkKey||null:null,
@@ -169,7 +169,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         throw new Error('AI copy did not use the uploaded picture. Retry after checking the image upload.');
       setHeadline(result.draft.headline);setMessage(result.draft.message);
       setDraftPreview(result.draft);
-      setNotice(result.source_image_used?'AI copy uses your uploaded picture as its subject. Review and edit before generating artwork.':'AI copy generated. Review and edit before saving; publishing remains manual.');
+      setNotice(result.fallback_used?(locale==='ro'?'Text creat cu modelul OpenAI de rezervă. Verifică textul înainte de salvare.':'Draft created with the backup OpenAI model. Review before saving.'):result.source_image_used?'AI copy uses your uploaded picture as its subject. Review and edit before generating artwork.':'AI copy generated. Review and edit before saving; publishing remains manual.');
     }catch(e){setError(e.message)}finally{setAiBusy(false);finishAIProgress()}
   }
   async function generateGalleryPicture(){
@@ -224,11 +224,21 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
     finally{setAssetBusy(false);finishAIProgress()}
   }
   function applyGallery(items){
-    setPreviewMovie(false);
+    setPreviewMovie(false);setCreativeFormat('gallery');setRenderedSignature('');
     if(mediaType?.startsWith('video/'))setNotice(t('Photos changed. Create the story again to include the new selection.'));
     setGallery(items);setMediaUrl(items[0]?.media_url||'');setMediaType('image/jpeg');
     setArtworkKey('');setRenderedKey('');setImageOrigin(items.length?'upload':'');setMediaPreviewError(false);
     setLocalMediaPreview('');setUploadPending(false);setDraftPreview(null);
+  }
+  function detachAsset(asset){
+    setError('');
+    if(!gallery.length){removeMedia();setDraftPreview(null);return}
+    const photos=gallery.filter(item=>item.media_url!==asset.media_url);
+    applyGallery(photos);
+    if(photos.length===gallery.length){
+      setDraftPreview(draftPreview);
+      setNotice(locale==='ro'?'Filmul a fost eliminat. Fotografiile au fost păstrate.':'Movie removed. Your photos are still in the draft.');
+    }
   }
   async function uploadGallery(files){
     if(assetBusy||aiBusy)return;
@@ -612,13 +622,14 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
         </div>
         {studioStep===4&&<div className="pruvs-studio-2027-preview" id="pruvs-campaign-preview" ref={previewRef} tabIndex={-1}>
             <CorePromotionPreview
-              key={String(displayedMediaUrl||'empty')+'-'+String(mediaPreviewError)}
+              storeName={currentProgram?programLocationName(currentProgram):''} storeAddress={stores.find(s=>s.id===currentProgram?.store_id)?.address}
+              onRemove={detachAsset} onRemoveLogo={()=>setLogo(null)} locked={busy||assetBusy||logoBusy||aiBusy||websiteBusy||uploadPending}
               program={currentProgram} merchantName={merchantName} merchantLogo={logo?.media_url}
               headline={headline} message={message}
               mediaUrl={displayedMediaUrl} mediaType={mediaType} gallery={gallery} showMovie={previewMovie}
               mediaPending={uploadPending}
               onMediaError={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(true)}}
-              onMediaReady={()=>{if(mediaUrl&&!uploadPending&&displayedMediaUrl===mediaUrl)setMediaPreviewError(false)}}
+
             />
             {(mediaUrl||localMediaPreview)&&<div className="pruvs-studio-2027-media-actions">
               <p role="status">{uploadPending?t('Local preview only — upload pending or unsuccessful. Saving is blocked.'):mediaPreviewError?t('Stored picture could not be loaded. Fix the media URL before saving.'):t('Creative stored · {type}',{type:mediaType})}</p>
@@ -634,7 +645,7 @@ export default function PromotionConsole({token,programs,stores=[],merchantName=
       </section>
       {studioStep===4&&<form className="promo-form" onSubmit={e=>{
         e.preventDefault();
-        if(logoBusy)return;
+        if(logoBusy||busy||aiBusy||assetBusy||websiteBusy)return;
         if(mediaCannotSave){setError('The selected picture is not stored or its public preview failed. Remove it to save text only, or upload again.');return;}
         if(!programId||!hasValidCopy||!Number.isInteger(Number(days))||Number(days)<1||Number(days)>90){
           setError('Choose a program, a headline (5–100 characters), a message (10–500 characters) and display days (1–90).');

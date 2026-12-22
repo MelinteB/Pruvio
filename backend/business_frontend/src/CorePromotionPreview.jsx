@@ -1,5 +1,7 @@
 import React,{useEffect,useState} from 'react';
-import {Gift,Smartphone,Monitor,ShieldCheck,ImageIcon,Film} from 'lucide-react';
+import CampaignWidget from '../../shared_ui/CampaignWidget.jsx';
+import '../../frontend/src/panorama.css';
+import {Gift,Smartphone,Monitor,ShieldCheck,Film,Trash2} from 'lucide-react';
 import {useBusinessLanguage} from './i18n.jsx';
 // Share the *actual Core campaign card CSS*, rather than maintaining visual copies.
 import '../../frontend/src/promotions-preview.css';
@@ -18,19 +20,25 @@ const amount=(minor,currency)=>`${(Number(minor||0)/100).toFixed(2)} ${currency|
  * frontend/src/CampaignCreative.jsx. No promotion is published here.
  */
 export default function CorePromotionPreview({
-  program,merchantName,merchantLogo,headline,message,mediaUrl,mediaType,
+  storeName,storeAddress,onRemove,onRemoveLogo,locked=false,program,merchantName,merchantLogo,headline,message,mediaUrl,mediaType,
   onMediaError,onMediaReady,mediaPending=false,gallery=[],showMovie=false,
 }){
-  const {t}=useBusinessLanguage();
+  const {t,language}=useBusinessLanguage();
+  const label=(en,ro)=>language==='ro'?ro:en;
   const [viewport,setViewport]=useState('phone');
-  const [imageBroken,setImageBroken]=useState(false);
-  const [logoBroken,setLogoBroken]=useState(false);
-  useEffect(()=>setLogoBroken(false),[merchantLogo]);
-  useEffect(()=>setImageBroken(false),[mediaUrl]);
+  const [surface,setSurface]=useState('home');
+  const [selected,select]=useState('');
+  const [failed,setFailed]=useState([]);
   const campaignSlides=campaignMediaAssets({media_url:mediaUrl,media_type:mediaType},gallery);
-  const hasMedia=campaignSlides.length>0;
-  const video=hasMedia&&mediaType?.startsWith('video/');
-  const mediaKind=video?t('Short video'):mediaType==='image/gif'?t('Animated GIF'):t('Image');
+  const signature=JSON.stringify(campaignSlides.map(a=>[a.media_url,a.media_type]));
+  useEffect(()=>{setFailed([]);select('')},[signature]);
+  useEffect(()=>{if(showMovie)select(mediaUrl)},[showMovie,mediaUrl]);
+  function broken(url){
+    setFailed(previous=>previous.includes(url)?previous:[...previous,url]);
+    onMediaError?.(url);
+  }
+  const imageBroken=failed.length>0;
+  const initial=selected||(showMovie?mediaUrl:undefined);
   const title=headline?.trim()||t('Your campaign headline');
   const copy=message?.trim()||t('Your approved campaign message will appear here, exactly as customers will read it.');
   const merchant=merchantName?.trim()||t('Your business');
@@ -51,33 +59,47 @@ export default function CorePromotionPreview({
         <Monitor size={15}/> {t('Desktop')}
       </button>
     </div>
-    <div className={'pruvs-core-preview-stage is-'+viewport}>
-      <article className="pruvs-promo">
-        {hasMedia&&!imageBroken?<div className="pruvs-campaign-creative">
-          <span className="pruvs-core-preview-media-kind">
-            {video?<Film size={13}/>:<ImageIcon size={13}/>} {mediaKind}
-          </span>
-          <CampaignGallery assets={campaignSlides} alt={title} translate={t} initialMediaUrl={showMovie?mediaUrl:undefined} mediaControls
-            onMediaError={()=>{setImageBroken(true);onMediaError?.()}} onMediaReady={()=>onMediaReady?.()}/>
-          <div className="pruvs-campaign-creative-overlay">
-            <span className="pruvs-campaign-creative-kicker" style={{display:'inline-flex',alignItems:'center',gap:10,fontSize:14}}>{merchantLogo&&!logoBroken&&<img src={merchantLogo} alt="" onError={()=>setLogoBroken(true)} style={{width:48,height:48,objectFit:'contain',background:'#fff',borderRadius:8}}/>}{merchant}</span>
-            <h3>{title}</h3>
-            <p>{copy}</p>
-          </div>
-        </div>:<>
-          {mediaUrl&&imageBroken?<div className="pruvs-core-preview-missing" role="alert">
-            <ImageIcon size={23}/> {t('The selected image could not be loaded. Check the stored media URL.')}
-          </div>:null}
-          <small className="pruvs-promo-tag">{merchantLogo&&!logoBroken&&<img src={merchantLogo} alt="" onError={()=>setLogoBroken(true)} style={{width:48,height:48,objectFit:'contain',background:'#fff',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}{merchant}</small>
-          <h3>{title}</h3><p>{copy}</p>
-        </>}
-        <div className="pruvs-promo-meta"><Gift size={16}/>
-          {program?t('{count} qualifying receipts · Minimum {minimum} → {reward} reward',{count:program.stamps_required,minimum:amount(program.min_purchase_minor,program.currency),reward:amount(program.reward_minor,program.currency)})
-            :t('Verified purchases earn loyalty rewards')}
-        </div>
-        <span className="pruvs-core-preview-cta">{t('See loyalty program')}</span>
-      </article>
+    <div className="pruvs-core-preview-controls" role="group" aria-label={label('Placement','Afișare')}>
+      {Object.entries({home:label('Home','Acasă'),rewards:label('Rewards','Recompense'),full:label('Full card','Card complet'),compact:label('Compact','Compact')}).map(([id,name])=>
+        <button type="button" key={id} aria-pressed={surface===id} className={surface===id?'selected':''} onClick={()=>setSurface(id)}>{name}</button>)}
     </div>
+    <div className={'pruvs-core-preview-stage is-'+viewport}>
+      {surface==='home'||surface==='rewards'?<div className="home-dashboard-v2">
+        <CampaignWidget key={signature} campaign={{...program,merchant_name:merchant,store_name:storeName,merchant_logo_url:merchantLogo,headline:title}}
+          translate={t} assets={campaignSlides} initialMediaUrl={initial} onFailure={broken} onReady={onMediaReady}>
+          <button type="button" className="program-link" disabled>{surface==='home'?label('View offer','Vezi oferta'):label('Join promoted program','Înscrie-te în program')}</button>
+          <details><summary>{label('Details','Detalii')}</summary><div className="feature-details"><p>{copy}</p>{storeAddress&&<p>{storeAddress}</p>}</div></details>
+        </CampaignWidget>
+      </div>:<article className="pruvs-promo">
+        {campaignSlides.length?<div className={'pruvs-campaign-creative'+(surface==='compact'?' pruvs-campaign-creative-compact':'')}>
+          <CampaignGallery assets={campaignSlides} alt={title} translate={t} initialMediaUrl={initial} mediaControls
+            onMediaError={event=>broken(event.target.src)} onMediaReady={onMediaReady}/>
+          <div className="pruvs-campaign-creative-overlay">
+            <span className="pruvs-campaign-creative-kicker">PRUVS · {merchant}</span>
+            <h3>{storeName?storeName+' · '+title:title}</h3><p>{copy}</p>
+          </div>
+          {storeAddress&&<span className="pruvs-campaign-location-link">{label('Visit location','Vezi locația')}</span>}
+        </div>:<><small>{merchant}</small><h3>{title}</h3><p>{copy}</p></>}
+        {program&&<div className="pruvs-promo-meta"><Gift size={16}/>
+          {t('{count} qualifying receipts · Minimum {minimum} → {reward} reward',{count:program.stamps_required,minimum:amount(program.min_purchase_minor,program.currency),reward:amount(program.reward_minor,program.currency)})}
+        </div>}
+      </article>}
+    </div>
+    <div className="studio-assets">
+      {campaignSlides.map((asset,i)=>{
+        const video=asset.media_type.startsWith('video/');
+        const name=video?t('Short video'):asset.media_type==='image/gif'?t('Animated GIF'):t('Picture')+' '+(i+1);
+        return <div key={asset.media_url}>
+          <button type="button" onClick={()=>select(asset.media_url)}>
+            {video?<Film size={19}/>:<img src={asset.media_url} alt="" onError={()=>broken(asset.media_url)}/>}
+            {name} {failed.includes(asset.media_url)&&label('· Failed','· Eroare')}
+          </button>
+          {onRemove&&<button type="button" disabled={locked} aria-label={label('Remove ','Elimină ')+name} onClick={()=>onRemove(asset)}><Trash2 size={16}/></button>}
+        </div>;
+      })}
+      {merchantLogo&&onRemoveLogo&&<button type="button" disabled={locked} onClick={onRemoveLogo}>{t('Remove logo')}</button>}
+    </div>
+    {onRemove&&gallery.length>0&&mediaType?.startsWith('video/')&&<small>{label('Removing a photo also clears the movie made from it. Removing only the movie keeps all photos.','Dacă elimini o fotografie, se elimină și filmul creat din ea. Dacă elimini doar filmul, păstrezi fotografiile.')}</small>}
     <div className="pruvs-core-preview-foot">
       <small aria-live="polite">{t(mediaPending?'The local image is previewed, but storage is not yet confirmed.':
         imageBroken?'Image preview failed — the campaign is not ready to publish.':

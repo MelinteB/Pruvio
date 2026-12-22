@@ -283,3 +283,11 @@ html[data-appearance=dark] .app.paper-core.core-experience{
    .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-slide {animation:none}
  }
 }
+
+.paper-core #main-content .reward-widgets {
+ container:home-row / inline-size;min-width:0;width:100%;max-width:1508px;margin-inline:auto;
+ --home-bg:var(--stock);--offer-ink:var(--print);--offer-accent:var(--action);--offer-secondary:var(--dim);
+}
+.paper-core #main-content .reward-widgets .home-stories {display:grid;grid-template-columns:minmax(0,1fr)}
+.paper-core #main-content .reward-widgets .program-link {width:auto;white-space:normal;border-radius:16px}
+.paper-core #main-content .reward-widgets .paper-placeholder {display:none}
