@@ -11,7 +11,7 @@
 }
 .allocation-compact summary::-webkit-details-marker{display:none}
 .allocation-expand{display:grid;place-items:center;min-height:36px}
-.allocation-compact[open] .allocation-expand svg{transform:rotate(180deg)}
+.allocation-compact[open]>summary>.allocation-expand svg,.allocation-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .allocation-price{font-weight:650;font-size:.85rem;font-variant-numeric:tabular-nums}
 .allocation-controls{padding:6px 4px 8px}
 .allocation-caption{min-width:0;overflow-wrap:anywhere;line-height:1.55}
@@ -34,8 +34,8 @@
   #core-bill-items .allocation-caption .mobile-allocated-name{text-decoration:line-through}
 }
 #core-bill-items .allocation-price small{display:block;font-weight:500;line-height:1.2;font-size:11px;text-align:right}
-#core-bill-items .allocation-originals{margin:0 0 6px 12px;padding:0;border:0;background:transparent}
-#core-bill-items .allocation-originals>summary{cursor:pointer;font-size:12px;padding:4px 0}
+#core-bill-items .allocation-originals{flex:0 0 100%;min-width:0;margin:0;padding:0;border:0;background:transparent}
+#core-bill-items button.allocation-toggle{width:36px;min-width:36px;min-height:36px;padding:0;border:0;box-shadow:none;background:transparent;color:inherit}
 [data-appearance=dark] .allocation-caption{--share-ink:var(--share-soft)}
 [data-appearance=dark] #core-bill-items .allocation-price small{color:#bccce3}
 #core-bill-items .allocation-originals .item.is-fully-allocated{padding:2px 6px 2px 9px!important;background:var(--night-panel,#fff)}
