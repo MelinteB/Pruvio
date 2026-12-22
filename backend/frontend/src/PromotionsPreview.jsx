@@ -48,6 +48,11 @@ export default function PromotionsPreview(){
   const [browsing,setBrowsing]=useState(false);
   const [chosen,setChosen]=useState(null);
   const [reading,setReading]=useState(false);
+  const expanded=useRef(new Set());
+  const trackDetails=React.useCallback((open,id)=>{
+    if(open)expanded.current.add(id);else expanded.current.delete(id);
+    setReading(expanded.current.size>0);
+  },[]);
   const [nearby,setNearby]=useState(null);
   const [locating,setLocating]=useState(false);
   const [notice,setNotice]=useState('');
@@ -90,7 +95,7 @@ export default function PromotionsPreview(){
         close:()=>setToolsOpen(false)
       }}
       initialCampaignId={chosen?.id} label={t('Merchant loyalty promotions')}
-      renderCampaign={p=><Feature campaign={p} onRead={setReading} onReady={()=>setFirstMediaReady(true)}/>}/>
+      renderCampaign={p=><Feature campaign={p} onRead={trackDetails} onReady={()=>setFirstMediaReady(true)}/>}/>
     <nav className="discovery-nav" aria-label={t('Browse campaigns')}>
       <button type="button" aria-label={t('Browse campaigns')} aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}><Search size={18}/>{t('Browse')}</button>
       <button type="button" disabled={locating} aria-pressed={Boolean(nearby)} onClick={locate}><LocateFixed size={18}/>{t(locating?'Locating…':'Near me')}</button>
@@ -166,7 +171,7 @@ function HomeOffer({campaign:p,onRead,onReady,assets,cover}){
   const media=assets.filter(a=>!broken.includes(a.media_url));
   if(!media.length&&cover&&!broken.includes(cover.media_url))media.push(cover);
   const notify=useRef(onReady);notify.current=onReady;
-  useEffect(()=>()=>onRead(false),[onRead]);
+  useEffect(()=>()=>onRead(false,p.id),[onRead,p.id]);
   useEffect(()=>{
     if(ready||!media.length)notify.current?.();
   },[ready,media.length]);
@@ -221,7 +226,7 @@ function HomeOffer({campaign:p,onRead,onReady,assets,cover}){
         {p.is_live===false||p.receipt_activation_ready===false?
           <span className="muted" role="status">{t('This campaign is not currently accepting purchase verification.')}</span>:
           <Link className="program-link" aria-label={t('See loyalty program')} to={'/rewards?program='+encodeURIComponent(p.program_id)}><span>{t('View offer')}</span><ArrowUpRight size={17}/></Link>}
-        <details onToggle={e=>onRead(e.currentTarget.open)}>
+        <details onToggle={e=>onRead(e.currentTarget.open,p.id)}>
           <summary aria-label={t('Details & directions')}><span>{t('Details')}</span><ChevronDown size={16}/></summary>
           <div className="feature-details">
             {p.message&&<p>{p.message}</p>}

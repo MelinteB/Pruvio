@@ -1,8 +1,11 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {t} from './i18n';
 import './campaign-carousel.css';
 import {campaignMediaAssets} from './CampaignGallery.jsx';
+
+// Measure the available row, including the sidebar and page gutters.
+export const homeColumns=width=>Math.max(1,Math.min(4,Math.floor((width+16)/308)));
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const ROTATION_DELAY = 8000;
@@ -62,7 +65,10 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
   const dwell=home?homeDwell(home.assets(current)):spotlight?campaignDwell(current):ROTATION_DELAY;
   useEffect(()=>{remainingDelay.current=null},[current?.id,dwell]);
   const nextId = campaigns[(index + 1) % count]?.id;
-  const shownCount = Math.min(spotlight?1:visibleCount, count);
+  const isHome=Boolean(home);
+  const shownCount = Math.min(spotlight&&!isHome?1:visibleCount, count);
+  const wideHome=isHome&&visibleCount>1;
+  const wheel=useRef({sum:0,last:0,moved:0});
   const visibleCampaigns = Array.from({length: shownCount}, (_, offset) => campaigns[(index + offset) % count]);
   const lastTap=useRef(null);
   const tapTimer=useRef(null);
@@ -78,7 +84,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     setTouching(false);
     return ()=>clearTimeout(tapTimer.current);
   },[current?.id]);
-  const pausedByInteraction = (!home&&hovered) || focused || touching || pending || freeze;
+  const pausedByInteraction = ((!home||wideHome)&&hovered) || focused || touching || pending || freeze;
   const rotationAvailable = count > shownCount && !reduceMotion && visible && inView;
   const rotating = rotationAvailable && !pausedByInteraction;
 
@@ -105,9 +111,9 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
   }, []);
 
   useEffect(() => {
-    if(spotlight)return;
-    const update = width => setVisibleCount(width >= 980 ? 3 : width >= 560 ? 2 : 1);
-    const measure = () => update(region.current?.getBoundingClientRect().width || window.innerWidth);
+    if(spotlight&&!isHome)return;
+    const update = width => setVisibleCount(isHome?homeColumns(width):width >= 980 ? 3 : width >= 560 ? 2 : 1);
+    const measure = () => update(region.current?.getBoundingClientRect().width || (isHome?0:window.innerWidth));
     measure();
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', measure);
@@ -116,7 +122,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width));
     observer.observe(region.current);
     return () => observer.disconnect();
-  }, [spotlight]);
+  }, [spotlight,isHome]);
 
   useEffect(() => {
     const preference = window.matchMedia?.(MOTION_QUERY);
@@ -147,13 +153,48 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     };
   }, [rotating, current?.id, nextId,dwell]);
 
-  return <div ref={region} className="campaign-carousel" role="region" aria-label={label}
+  const previousRow=useRef(null);
+  useLayoutEffect(()=>{
+    const old=previousRow.current;
+    previousRow.current={index,shownCount,count};
+    if(!wideHome||reduceMotion||!old||old.count!==count||old.shownCount!==shownCount||old.index===index)return;
+    const row=region.current?.querySelector('.campaign-carousel-viewport');
+    const card=row?.firstElementChild;
+    if(!card||!row.animate)return;
+    const distance=card.getBoundingClientRect().width+16;
+    const backwards=(old.index+count-1)%count===index;
+    const motion=row.animate([{transform:'translateX('+(backwards?-distance:distance)+'px)'},{transform:'translateX(0)'}],
+      {duration:280,easing:'cubic-bezier(.22,.74,.18,1)'});
+    return()=>motion.cancel();
+  },[index,count,shownCount,wideHome,reduceMotion]);
+
+  // Horizontal trackpad gestures move one campaign per gesture. Leave vertical
+  // wheel scrolling to the page and never consume a pinch gesture.
+  useEffect(()=>{
+    const node=region.current;
+    if(!isHome||!node||count<=shownCount)return;
+    function scroll(event){
+      if(event.ctrlKey||Math.abs(event.deltaX)<=Math.abs(event.deltaY))return;
+      event.preventDefault();
+      const state=wheel.current,now=performance.now();
+      if(now-state.last>180||Math.sign(state.sum)!==Math.sign(event.deltaX))state.sum=0;
+      state.last=now;
+      state.sum+=event.deltaX*(event.deltaMode===1?16:1);
+      if(Math.abs(state.sum)>=45&&(!state.moved||now-state.moved>450)){
+        move(Math.sign(state.sum));state.sum=0;state.moved=now;
+      }
+    }
+    node.addEventListener('wheel',scroll,{passive:false});
+    return()=>node.removeEventListener('wheel',scroll);
+  },[isHome,count,shownCount,index,campaigns,home]);
+
+  return <div data-home-row={isHome?'true':undefined} data-overflow={count>shownCount?'true':'false'} ref={region} className="campaign-carousel" role="region" aria-label={label}
     aria-roledescription={count > 1 ? t('carousel') : undefined}
     tabIndex={(home||(spotlight&&count>1))?0:undefined}
     onKeyDown={event=>{
       if(!spotlight||event.target!==event.currentTarget)return;
       if(home&&event.key==='Enter'){event.preventDefault();home.open(current);return}
-      if(home&&event.key===' '){event.preventDefault();home.toggle();return}
+      if(home&&!wideHome&&event.key===' '){event.preventDefault();home.toggle();return}
       if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
         event.preventDefault();move(event.key==='ArrowRight'?1:-1);
       }
@@ -165,7 +206,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
     onBlurCapture={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
     }}
-    onMouseEnter={() => {if(!home)setHovered(true)}} onMouseLeave={() => {if(!home)setHovered(false)}}>
+    onMouseEnter={() => {if(!home||wideHome)setHovered(true)}} onMouseLeave={() => {setHovered(false)}}>
     <div className="campaign-carousel-touch-area"
       onPointerDown={event => {
         if(home){
@@ -176,7 +217,8 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
             return;
           }
           event.currentTarget.setPointerCapture?.(event.pointerId);
-          pointerStartX.current={x:event.clientX,y:event.clientY,id:event.pointerId,time:event.timeStamp,widget:current.id};
+          pointerStartX.current={x:event.clientX,y:event.clientY,id:event.pointerId,time:event.timeStamp,
+            widget:event.target.closest('[data-campaign-id]')?.dataset.campaignId??String(current.id)};
           setFocused(false);
           setTouching(true);
           return;
@@ -191,15 +233,18 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
           if(!start||start.id!==event.pointerId)return;
           pointerStartX.current=null;
           setTouching(false);
-          const end={x:event.clientX,y:event.clientY,id:event.pointerId,time:event.timeStamp,widget:current.id};
+          const end={x:event.clientX,y:event.clientY,id:event.pointerId,time:event.timeStamp,widget:start.widget};
           const gesture=homeGesture(start,end,lastTap.current);
           cancelTap();
-          if(gesture==='open')home.open(current);
+          if(gesture==='open'){
+            const tapped=visibleCampaigns.find(p=>String(p.id)===end.widget);
+            if(tapped)home.open(tapped);
+          }
           if(gesture==='next'||gesture==='previous')move(gesture==='next'?1:-1);
           if(gesture==='tap'){
             lastTap.current=end;
             setPending(true);
-            tapTimer.current=setTimeout(()=>{cancelTap();home.toggle()},350);
+            tapTimer.current=setTimeout(()=>{cancelTap();if(!wideHome)home.toggle()},350);
           }
           return;
         }
@@ -226,7 +271,7 @@ export default function CampaignCarousel({campaigns, label, initialCampaignId, r
       }}>
     <div className="campaign-carousel-viewport" aria-live={spotlight&&!rotating?"polite":"off"}
       style={{'--campaigns-visible': shownCount}}>
-      {visibleCampaigns.map((campaign, offset) => <div className="campaign-carousel-slide" key={campaign.id} data-direction={direction}
+      {visibleCampaigns.map((campaign, offset) => <div className="campaign-carousel-slide" key={campaign.id} data-campaign-id={campaign.id} data-direction={direction}
         role={count > 1 ? 'group' : undefined} aria-roledescription={count > 1 ? t('slide') : undefined}
         aria-label={count > 1 ? t('{current} of {total}').replace('{current}', ((index + offset) % count) + 1).replace('{total}', count) : undefined}>
         {renderCampaign(campaign)}
