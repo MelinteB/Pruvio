@@ -28,6 +28,7 @@ export default function CorePromotionPreview({
   const [viewport,setViewport]=useState('phone');
   const [surface,setSurface]=useState('home');
   const [selected,select]=useState('');
+  const [selection,advance]=useState(0);
   const [failed,setFailed]=useState([]);
   const campaignSlides=campaignMediaAssets({media_url:mediaUrl,media_type:mediaType},gallery);
   const signature=JSON.stringify(campaignSlides.map(a=>[a.media_url,a.media_type]));
@@ -65,14 +66,14 @@ export default function CorePromotionPreview({
     </div>
     <div className={'pruvs-core-preview-stage is-'+viewport}>
       {surface==='home'||surface==='rewards'?<div className="home-dashboard-v2">
-        <CampaignWidget key={signature} campaign={{...program,merchant_name:merchant,store_name:storeName,merchant_logo_url:merchantLogo,headline:title}}
+        <CampaignWidget key={signature+selection} campaign={{...program,merchant_name:merchant,store_name:storeName,merchant_logo_url:merchantLogo,headline:title}}
           translate={t} assets={campaignSlides} initialMediaUrl={initial} onFailure={broken} onReady={onMediaReady}>
           <button type="button" className="program-link" disabled>{surface==='home'?label('View offer','Vezi oferta'):label('Join promoted program','Înscrie-te în program')}</button>
           <details><summary>{label('Details','Detalii')}</summary><div className="feature-details"><p>{copy}</p>{storeAddress&&<p>{storeAddress}</p>}</div></details>
         </CampaignWidget>
       </div>:<article className="pruvs-promo">
         {campaignSlides.length?<div className={'pruvs-campaign-creative'+(surface==='compact'?' pruvs-campaign-creative-compact':'')}>
-          <CampaignGallery assets={campaignSlides} alt={title} translate={t} initialMediaUrl={initial} mediaControls
+          <CampaignGallery key={selection} assets={campaignSlides} alt={title} translate={t} initialMediaUrl={initial} mediaControls
             onMediaError={event=>broken(event.target.src)} onMediaReady={onMediaReady}/>
           <div className="pruvs-campaign-creative-overlay">
             <span className="pruvs-campaign-creative-kicker">PRUVS · {merchant}</span>
@@ -90,7 +91,7 @@ export default function CorePromotionPreview({
         const video=asset.media_type.startsWith('video/');
         const name=video?t('Short video'):asset.media_type==='image/gif'?t('Animated GIF'):t('Picture')+' '+(i+1);
         return <div key={asset.media_url}>
-          <button type="button" onClick={()=>select(asset.media_url)}>
+          <button type="button" onClick={()=>{select(asset.media_url);advance(n=>n+1)}}>
             {video?<Film size={19}/>:<img src={asset.media_url} alt="" onError={()=>broken(asset.media_url)}/>}
             {name} {failed.includes(asset.media_url)&&label('· Failed','· Eroare')}
           </button>
