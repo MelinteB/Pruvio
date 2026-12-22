@@ -15,7 +15,7 @@ function dateLabel(value){if(!value)return '—';const date=new Date(value);retu
 function safeStripeUrl(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&(u.hostname==='stripe.com'||u.hostname.endsWith('.stripe.com'))?u.href:null;}catch{return null;}
 }
-function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));window.location.assign(url);}
+function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));if(globalThis.pruvsStripe)return globalThis.pruvsStripe(url);window.location.assign(url);}
 function Meter({title,value,unit}){
   if(!value)return <div className="psub-meter"><strong>{title}</strong><small>{t('Loading usage…')}</small></div>;
   const pct=value.allowance>0?Math.max(0,Math.min(100,100*value.used/value.allowance)):100;
@@ -27,6 +27,27 @@ function StripeStatus({billing,available,plans}){
     <strong>{billing.mode==='live'?t('Stripe payments'):t('Stripe sandbox')}</strong>
     <p>{!available?t('Checkout is not enabled. Your plan and usage remain available.'):!pricesReady?t('Stripe is enabled, but some subscription prices have not been published.'):billing.mode==='live'?t('Subscriptions are paid securely through Stripe.'):t('Test checkout is enabled. No real money is charged.')}</p>
   </div></div>;
+}
+
+function ChangeQuote({quote,current,target,language,busy,onConfirm,onCancel}){
+  const copy=(en,ro)=>language==='ro'?ro:en;
+  const money=n=>amount(n,quote.currency);
+  const due=money(quote.due_minor);
+  const date=dateLabel(quote.renewal_at*1000);
+  return <section className="psub-section" aria-live="polite">
+    <strong>{current} → {target}</strong>
+    {quote.downgrade?<p>{copy('Keep your current plan until','Păstrezi planul actual până la')} {date}.</p>:<>
+      <div className="psub-row"><span>{copy('Unused credit','Credit neutilizat')} · {current}</span><strong>{money(quote.credit_minor)}</strong></div>
+      <div className="psub-row"><span>{target} · {copy('remaining period','perioada rămasă')}</span><strong>{money(quote.charge_minor)}</strong></div>
+      {!!quote.adjustment_minor&&<div className="psub-row"><span>{copy('Stripe adjustments','Ajustări Stripe')}</span><strong>{money(quote.adjustment_minor)}</strong></div>}
+    </>}
+    <div className="psub-row"><strong>{copy('Due today','De plată azi')}</strong><strong>{due}</strong></div>
+    <p>{copy('Next renewal','Următoarea reînnoire')} · {date} · {money(quote.renewal_minor)}</p>
+    <button className="psub-stripe" type="button" disabled={busy} onClick={onConfirm}>{quote.downgrade?
+      copy('Schedule downgrade','Programează trecerea la planul inferior'):quote.due_minor?
+      copy('Upgrade and pay ','Actualizează și plătește ')+due:copy('Confirm upgrade','Confirmă actualizarea')}</button>
+    <button className="secondary" type="button" disabled={busy} onClick={onCancel}>{copy('Back','Înapoi')}</button>
+  </section>;
 }
 
 export default function Membership(){
@@ -43,21 +64,72 @@ export default function Membership(){
   const language=getLanguage();
   const displayName=key=>(language==='ro'?plans[key]?.name_ro:plans[key]?.name)||planName(key);
   const current=plans[plan];
+  const copy=(en,ro)=>language==='ro'?ro:en;
+  const [quote,setQuote]=useState(null), [waiting,setWaiting]=useState(null);
+  const period=membership?.allowance_period;
+  useEffect(()=>{setQuote(null);setWaiting(null);},[user?.id]);
+  useEffect(()=>{
+    if(!quote)return;
+    const timeout=setTimeout(()=>{setQuote(null);setNotice(copy('Price expired. Review it again.','Prețul a expirat. Verifică-l din nou.'));},Math.max(0,quote.expires_at*1000-Date.now()));
+    return ()=>clearTimeout(timeout);
+  },[quote]);
   const available=membership?.payment_available===true;
   const isPaying=billing.has_subscription&&!['canceled','incomplete_expired','none'].includes(billing.status);
   useEffect(()=>{refreshMembership?.();},[user?.id]);
   useEffect(()=>{if(stripeResult)setTab('billing');},[stripeResult]);
+  useEffect(()=>{
+    if(!available||!(waiting||billing.pending_change&&!billing.scheduled_downgrade||
+      (stripeResult==='success'&&!isPaying)||(stripeResult==='changed'&&plan!=='business')))return;
+    if(waiting&&plan===waiting&&billing.status==='active'&&!billing.pending_change){
+      setWaiting(null);
+      setNotice(displayName(plan)+copy(' is active.',' este activ.'));
+      return;
+    }
+    let stopped=false,timer,attempt=0;
+    async function poll(){
+      await refreshMembership?.();
+      if(!stopped&&++attempt<6)timer=setTimeout(poll,Math.min(8000,1500*(attempt+1)));
+    }
+    timer=setTimeout(poll,1500);
+    return ()=>{stopped=true;clearTimeout(timer);};
+  },[available,waiting,plan,billing.status,!!billing.pending_change,!!billing.scheduled_downgrade,stripeResult,isPaying,refreshMembership]);
   async function run(action){
     setSaving(true);setNotice('');setError('');
     try{await action();}catch(e){setError(t(e.message||'Could not complete the request.'));}finally{setSaving(false);}
   }
   function refresh(){return run(async()=>{await refreshMembership?.();setNotice(t('Subscription status refreshed.'));});}
-  function startCheckout(key){const downgrade=isPaying&&plan==='business'&&key==='plus';if(downgrade&&!window.confirm(t('Schedule downgrade at the end of the paid period?')+' '+dateLabel(billing.period_end)+' · '+displayName(key)+' · '+(plans[key]?.price_display||'')+' / '+(plans[key]?.interval_count>1?plans[key].interval_count+' ':'')+t(plans[key]?.interval||'month')))return;return run(async()=>{const r=await send('/commerce/billing/'+(isPaying?'change-plan':'checkout'),{plan:key,language,confirm_downgrade:downgrade});if(r.scheduled){await refreshMembership?.();setNotice(t('Downgrade scheduled for the end of the paid period.'));return;}redirectToStripe(r.checkout_url||r.url);});}
+  function startCheckout(key){
+    return run(async()=>{
+      setQuote(null);
+      const result=await send('/commerce/billing/'+(isPaying?'change-plan':'checkout'),{plan:key,language});
+      if(!isPaying){await redirectToStripe(result.checkout_url||result.url);return;}
+      if(result.preview?.plan!==key||!result.preview.quote_id)throw Error(copy('Refresh to review the price.','Reîncarcă pentru a verifica prețul.'));
+      setQuote(result.preview);
+    });
+  }
+  function confirmChange(){
+    return run(async()=>{
+      const payload={plan:quote.plan,quote_id:quote.quote_id,confirm:true,confirm_downgrade:quote.downgrade,language};
+      try{
+        const result=await send('/commerce/billing/change-plan',payload);
+        setQuote(null);
+        if(result.scheduled)setNotice(t('Downgrade scheduled for the end of the paid period.'));
+        else{
+          setWaiting(quote.plan);
+          setNotice(copy('Checking payment with Stripe…','Verificăm plata cu Stripe…'));
+          if(result.url){await redirectToStripe(result.url);return;}
+        }
+      }catch(e){
+        if(e.status===409)setQuote(null);
+        throw e;
+      }finally{await refreshMembership?.();}
+    });
+  }
   function billingAction(path,confirmMessage){
     if(confirmMessage&&!window.confirm(confirmMessage))return;
     return run(async()=>{
       const r=await send('/commerce/billing/'+path,{language});
-      if(r.url){redirectToStripe(r.url);return;}
+      if(r.url){await redirectToStripe(r.url);return;}
       await refreshMembership?.();
       setNotice(path==='cancel'?t('Cancellation scheduled for the end of your paid period.'):t('Subscription renewal resumed.'));
     });
@@ -85,34 +157,46 @@ export default function Membership(){
     {exhausted&&<Message error={t('Your monthly allowance has been reached.')+' '+resourceLabel(exhausted)}/>}
     {error&&<Message error={error}/>}
     {notice&&<Message>{notice}</Message>}
-    {stripeResult==='success'&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
-    {stripeResult==='changed'&&<Message>{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</Message>}
+    {stripeResult==='success'&&!isPaying&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
+    {stripeResult==='changed'&&plan!=='business'&&<Message>{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</Message>}
     {stripeResult==='cancelled'&&<Message>{t('Checkout was cancelled. No plan change was made.')}</Message>}
+    {available&&billing.pending_invoice_url&&safeStripeUrl(billing.pending_invoice_url)&&
+      <button type="button" className="psub-stripe" onClick={()=>run(()=>redirectToStripe(billing.pending_invoice_url))}>{copy('Complete payment on Stripe','Finalizează plata pe Stripe')}</button>}
+    {tab==='plans'&&isPaying&&available&&billing.cancel_at_period_end&&<section className="psub-section">
+      <p>{copy('Renewal is off. Resume before changing plans.','Reînnoirea este oprită. Reia abonamentul înainte de schimbarea planului.')}</p>
+      <button type="button" className="secondary" disabled={saving} onClick={()=>billingAction('resume',t('Resume automatic renewal?'))}>{t('Resume subscription')}</button>
+    </section>}
     {billing.scheduled_downgrade&&<section className="psub-section"><strong>{t('Scheduled downgrade')}: {displayName(billing.scheduled_downgrade.plan)} · {dateLabel(billing.scheduled_downgrade.effective_at)}</strong><p>{t('Your current plan remains active until the paid period ends.')}</p><button className="secondary" disabled={saving} onClick={()=>{if(window.confirm(t('Cancel the scheduled downgrade?')))run(async()=>{await send('/commerce/billing/cancel-downgrade',{});await refreshMembership?.();setNotice(t('Scheduled downgrade cancelled.'));})}}>{t('Cancel scheduled downgrade')}</button></section>}
     {isPaying&&billing.status==='active'&&<p className="psub-muted">{t('Current plan benefits are available now, during the paid period.')}</p>}
     {tab==='plans'&&<>
       <p className="psub-muted">{t('Upgrades take effect after the prorated payment is verified. The full new recurring price applies at the next renewal. Only downgrades are scheduled for the end of the paid period.')}</p>
-      <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{membership?.month||'—'} {t("· UTC")}</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
+      <section className="psub-section"><div className="psub-row"><div><h3>{t('Monthly usage')}</h3><p className="psub-muted">{period?dateLabel(period.start)+' – '+dateLabel(period.end):membership?.month||'—'}</p></div><button type="button" className="secondary psub-secondary-action" onClick={refresh} disabled={saving}><RefreshCw size={15}/>{t('Refresh')}</button></div>
         <div className="psub-meters"><Meter title={t('AI receipt scans')} value={membership?.usage?.ocr} unit={t('scan')}/><Meter title={t('Expense reports')} value={membership?.usage?.expense_report} unit={t('report')}/></div>
-        <p className="psub-muted">{t('Monthly allowances reset on the first day of each calendar month (UTC).')}</p>
+        <p className="psub-muted">{period&&copy('Allowance resets on ','Limita se reînnoiește la ')+dateLabel(period.end)}</p>
       </section>
       <div className="psub-row"><div><h3>{t('Compare plans')}</h3></div><span className="psub-tag">{t('Secure checkout with Stripe')}</span></div>
       <StripeStatus billing={billing} available={available} plans={plans}/>
       <div className="psub-plans">{ORDER.map(key=>{
-        const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||(isPaying&&billing.current_price_id===item?.stripe_price_id));
-        const changeAllowed=isPaying&&billing.status==='active'&&!billing.pending_change&&!billing.cancel_at_period_end&&billing.mode==='test';
+        const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||isPaying);
+        const changeAllowed=isPaying&&billing.can_change_plan===true;
         const disabled=saving||active||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
-        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?t('Resolve the existing subscription change or cancellation first.'):'';
+        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):copy('Refresh billing to verify eligibility.','Reîncarcă datele de plată pentru verificare.')):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
           <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>
           <p className="psub-muted">{(language==='ro'?item?.description_ro:item?.description)||t('Plan description not configured for this language.')}</p>
           <div className="psub-quota-grid"><div className="psub-quota"><ScanLine size={17}/><strong>{item?.ocr_allowance??'—'}</strong><small>{t('Receipts / month')}</small></div><div className="psub-quota"><FileText size={17}/><strong>{item?.expense_reports??'—'}</strong><small>{t('Reports / month')}</small></div></div>
-          <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
-          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?t('Schedule downgrade'):isPaying&&plan==='plus'&&key==='business'?t('Upgrade now'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
+          <ul className="psub-features">
+            <li><Check size={15}/><span>{paid
+              ?copy('Edit saved expense reports without using another report credit','Editezi deconturile salvate fără să consumi încă un raport din plan')
+              :copy('View and download saved expense reports. Editing requires Plus or Pro.','Poți vizualiza și descărca deconturile salvate. Editarea necesită Plus sau Pro.')}</span></li>
+            <li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
+          {quote?.plan===key&&available&&changeAllowed?<ChangeQuote quote={quote} current={displayName(plan)}
+            target={displayName(key)} language={language} busy={saving} onConfirm={confirmChange} onCancel={()=>setQuote(null)}/>:
+          <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?copy('Review downgrade','Verifică schimbarea'):isPaying&&plan==='plus'&&key==='business'?copy('Review upgrade','Verifică actualizarea'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
             {reason&&<small className="psub-muted">{reason}</small>}
             {paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)&&<button type="button" className="secondary psub-secondary-action" disabled={saving||membership?.upgrade_request?.plan===key} onClick={()=>requestPlan(key)}>{membership?.upgrade_request?.plan===key?t('Upgrade request pending'):t('Request admin upgrade')}</button>}
-          </div>
+          </div>}
         </article>;
       })}</div>
       <section className="psub-section"><div className="psub-row"><div className="psub-details"><ShieldCheck size={22}/><div><strong>{t('Payments secured by Stripe')}</strong><small className="psub-muted">{t('Card information is entered on Stripe Checkout, not stored by Pruvs. Your subscription changes only after payment confirmation.')}</small></div></div><button className="secondary" type="button" onClick={()=>setTab('billing')}>{t('Manage billing')}</button></div></section>

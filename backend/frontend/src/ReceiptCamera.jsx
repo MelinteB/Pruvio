@@ -5,6 +5,8 @@ import {receiptFrame,receiptFocus,softText,paperAngle,unevenLight,priceFocus,rec
 import './receiptCamera.css';
 
 const hints={
+  manual:['Frame the receipt and take a photo','Încadrează bonul și fă o poză'],
+  saving:['Saving photo…','Se salvează poza…'],
   loading:['Opening camera…','Se deschide camera…'],
   unavailable:['Live camera unavailable. Try the device camera.','Camera live nu este disponibilă. Încearcă aplicația camerei.'],
   angle:['Hold the phone parallel to the receipt','Ține telefonul paralel cu bonul'],
@@ -21,13 +23,18 @@ const hints={
   error:['Try again or use the device camera','Încearcă din nou sau folosește camera telefonului']
 };
 
-// The guide depends only on the video aspect ratio, never on noisy edge coordinates.
+// Quality feedback is advisory. Only the live video and save state gate capture.
+function live(view){
+  const track=view?.srcObject?.getVideoTracks?.()[0];
+  return Boolean(view?.videoWidth && view.videoHeight && view.readyState>=2 &&
+    !view.paused && !view.ended && track?.readyState!=='ended' && !track?.muted);
+}
 export function canCapture(frame,saving){
-  return Boolean(frame.ratio && frame.hint==='ready' && !saving);
+  return Boolean(frame.ratio && !saving);
 }
 
 export function CornerGuide({ratio,ready}){
-  if(!ready)return null;
+  if(!ratio)return null;
   const width=100*ratio, arm=Math.min(width,100)*.065;
   return <svg aria-hidden="true" className="lens-guide" data-ready={ready}
     viewBox={'0 0 '+width+' 100'} preserveAspectRatio="xMidYMid meet">
@@ -40,8 +47,8 @@ export function CornerGuide({ratio,ready}){
 export default function ReceiptCamera({ro,busy,choose}){
   const [open,setOpen]=useState(false),[frame,setFrame]=useState({hint:'loading'});
   const [saving,setSaving]=useState(false);
-  const ready=canCapture(frame,saving);
-  const checkedAt=useRef(0);
+  const enabled=canCapture(frame,saving||busy);
+  const savingNow=useRef(false);
   const video=useRef(),dialog=useRef(),fallback=useRef();
   useEffect(()=>{
     if(!open)return;
@@ -60,11 +67,13 @@ export default function ReceiptCamera({ro,busy,choose}){
         await view.play();
         if(disposed)return;
         const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-        const focus=receiptFocus(stream.getVideoTracks()[0]);
+        let focus;
+        try{focus=receiptFocus(stream.getVideoTracks()[0])}catch{/* Optional camera controls */}
         const patch=document.createElement('canvas'),detail=patch.getContext('2d',{willReadFrequently:true});
         function sample(){
-          checkedAt.current=0;
-          if(!view.videoWidth||view.readyState<2||view.paused||view.ended){
+          if(savingNow.current)return;
+          if(!live(view)){
+            previous=pending=undefined;
             count=0;
             setFrame({hint:'loading'});
             return;
@@ -76,7 +85,7 @@ export default function ReceiptCamera({ro,busy,choose}){
           const result=receiptFrame(ctx.getImageData(0,0,canvas.width,canvas.height),previous);
           if(result.hint==='ready'){
             const c=result.corners;
-            focus(c,performance.now());
+            focus?.(c,performance.now());
             const x=c.reduce((a,p)=>a+p[0],0)*view.videoWidth/4;
             const y=c.reduce((a,p)=>a+p[1],0)*view.videoHeight/4;
             patch.width=Math.max(1,Math.min(384,(c[1][0]-c[0][0])*view.videoWidth*.55));
@@ -96,8 +105,8 @@ export default function ReceiptCamera({ro,busy,choose}){
           // Ignore isolated changes in lighting, focus or position.
           count=pending===result.hint ? count+1 : 1;
           pending=result.hint;
-          if(count>=3&&result.hint==='ready')checkedAt.current=performance.now();
-          const stable=count>=3, hint=result.hint;
+
+          const stable=count>=2, hint=result.hint;
           setFrame(old=>{
             const next=stable?hint:old.ratio&&old.hint!=='ready'?old.hint:'steady';
             return old.ratio===ratio&&old.hint===next?old:{hint:next,ratio};
@@ -106,8 +115,8 @@ export default function ReceiptCamera({ro,busy,choose}){
         function update(){
           try{sample()}catch{
             count=0;
-            checkedAt.current=0;
-            setFrame({hint:'unavailable'});
+            previous=pending=undefined;
+            setFrame(live(view)?{hint:'manual',ratio:view.videoWidth/view.videoHeight}:{hint:'unavailable'});
           }
         }
         update();
@@ -126,9 +135,8 @@ export default function ReceiptCamera({ro,busy,choose}){
   },[open]);
   async function capture(){
     const view=video.current;
-    if(!ready||!checkedAt.current||performance.now()-checkedAt.current>450||
-       !view||view.readyState<2||view.paused||view.ended)return;
-    checkedAt.current=0;
+    if(!enabled||savingNow.current||!live(view))return;
+    savingNow.current=true;
     setSaving(true);
     try{
       const canvas=document.createElement('canvas');
@@ -144,25 +152,28 @@ export default function ReceiptCamera({ro,busy,choose}){
       choose(new File([blob],'receipt-'+Date.now()+'.jpg',{type:'image/jpeg'}));
       setOpen(false);
     }catch{setFrame({...frame,hint:'error'})}
-    finally{setSaving(false)}
+    finally{savingNow.current=false;setSaving(false)}
   }
   const label=ro?'Fă o poză':'Take photo';
   return <>
     <button type="button" className="primary pruvs-v7150-camera" disabled={busy}
       onClick={()=>{
         if(!navigator.mediaDevices?.getUserMedia||!window.HTMLDialogElement)return fallback.current.click();
-        checkedAt.current=0;setFrame({hint:'loading'});setOpen(true);
+        setFrame({hint:'loading'});setOpen(true);
       }}><Camera size={17}/> {label}</button>
     <input style={{display:"none"}} ref={fallback} type="file" accept="image/*" capture="environment"
       aria-label={ro?'Fotografiază bonul':'Take a receipt photo'}
       onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
     {open&&createPortal(<dialog className="receipt-lens" ref={dialog} onCancel={()=>setOpen(false)} aria-label={label}>
-      <header><span role="status">{hints[frame.hint][ro?1:0]}</span>
-        <button type="button" aria-label={ro?'Închide':'Close'} onClick={()=>setOpen(false)}><X/></button>
+      <header><span role="status">{hints[saving?'saving':frame.hint][ro?1:0]}</span>
+        <button type="button" aria-label={ro?'Închide':'Close'} disabled={saving} onClick={()=>setOpen(false)}><X/></button>
       </header>
       <div className="lens-stage">
         <video ref={video} muted playsInline/>
-        {frame.ratio&&<CornerGuide ratio={frame.ratio} ready={ready}/>} 
+        {frame.ratio&&!saving&&frame.hint!=='ready'&&<span className="lens-manual">
+          {ro?'Poți fotografia și fără detectare':'You can take a photo without detection'}
+        </span>}
+        {frame.ratio&&<CornerGuide ratio={frame.ratio} ready={frame.hint==='ready'}/>} 
       </div>
       <details className="lens-tips">
         <summary>{ro?'Sfaturi pentru o poză clară':'Tips for a clear photo'}</summary>
@@ -184,7 +195,7 @@ export default function ReceiptCamera({ro,busy,choose}){
         <button type="button" disabled={saving} onClick={()=>{setOpen(false);fallback.current.click()}}>
           {ro?'Camera telefonului':'Device camera'}
         </button>
-        <button type="button" disabled={!ready} className="lens-shutter" onClick={capture}><Camera/> {label}</button>
+        <button type="button" disabled={!enabled} data-ready={frame.hint==='ready'} className="lens-shutter" onClick={capture}><Camera/> {saving?hints.saving[ro?1:0]:label}</button>
       </footer>
     </dialog>,document.body)}
   </>;

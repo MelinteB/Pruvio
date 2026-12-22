@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.37';
+const apkVersion='1.0.50';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -56,7 +56,7 @@ fs.appendFileSync(path.join(root,'src/Notifications.jsx'),"\nexport {default} fr
 overlay('main.jsx',"import { request, send, setIdentity, safeNext } from './api';","import { request, send, setIdentity, safeNext } from './api';\nimport {NativeNotificationBridge,clearNativeNotifications} from './NativeNotifications.jsx';");
 overlay('main.jsx',"    await send('/auth/logout');","    await send('/auth/logout');\n    await clearNativeNotifications();");
 overlay('main.jsx',"}}><div className={'app pruvs-professional", "}}><NativeNotificationBridge/><BiometricGate key={user?.id||\'guest\'}><div className={'app pruvs-professional");
-overlay('api.js',"async function performRequest(path,options){", `async function performRequest(path,options){
+if(environment!=='production')overlay('api.js',"async function performRequest(path,options){", `async function performRequest(path,options){
  if (options.method && options.method !== 'GET' && (/^\\/commerce\\/(?:billing|upgrade-request|credits)(?:\\/|$)/.test(path))) throw new Error('Paid plan changes are not available in this Android preview.');
 `);
 // Do not leave a cold start spinning indefinitely if the production endpoint is slow.
@@ -148,15 +148,23 @@ overlay('Auth.jsx',`    window.location.assign('/api/v1/auth/social/'+encodeURIC
         }else if(result)signed(result);
       }finally{setMobileAttempt(null);}
     });`);
-overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false; // Android preview: Play Billing not yet integrated.");
-overlay('Membership.jsx',"paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)","false&&paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)");
-const membershipFile=path.join(root,'src/Membership.jsx');
-const membership=fs.readFileSync(membershipFile,'utf8');
-const stripe='<StripeStatus billing={billing} available={available} plans={plans}/>';
-if(membership.split(stripe).length!==3)throw new Error('Review membership overlay');
-fs.writeFileSync(membershipFile,membership.replaceAll(stripe,"<Message>{language==='ro'?'Platile pentru abonamente nu sunt disponibile in aceasta versiune Android de test.':'Subscription payments are unavailable in this Android test release.'}</Message>"));
+if(environment==='production'){
+  fs.appendFileSync(adapter,`
+const stripeBrowser=registerPlugin('Browser');
+const refreshStripe=()=>window.dispatchEvent(new Event('pruvs:membership-updated'));
+stripeBrowser.addListener('browserFinished',refreshStripe).catch(()=>{});
+App.addListener('appStateChange',ev=>{if(ev.isActive)refreshStripe()}).catch(()=>{});
+globalThis.pruvsStripe=async value=>{
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.port||u.username||u.password||!['checkout.stripe.com','billing.stripe.com','invoice.stripe.com','pay.stripe.com'].includes(u.hostname))throw Error('Unexpected Stripe destination.');
+  await stripeBrowser.open({url:u.href});
+};
+`);
+}else{
+  overlay('Membership.jsx',"const available=membership?.payment_available===true;","const available=false;");
+}
 // A broken creative must fail quickly into the compact card instead of leaving a blank poster.
-overlay('PromotionsPreview.jsx','},12000);','},6000);');
+overlay('../../shared_ui/CampaignWidget.jsx','},12000);','},6000);');
 for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
 }

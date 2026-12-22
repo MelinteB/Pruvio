@@ -1,0 +1,25 @@
+dialog.scan-wait[open] {
+  position:fixed; inset:0; margin:0; border:0; padding:0;
+  width:100%; max-width:none; height:100%; height:100dvh; max-height:none;
+  background:var(--night-panel,#fff); color:var(--night-text,#152e54); overflow:auto;
+  overscroll-behavior:contain;
+}
+.scan-wait::backdrop {background:#0a1427}
+.scan-wait-body {
+  box-sizing:border-box; min-height:100%; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; text-align:center;
+  padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));
+}
+.scan-wait-meter {
+  width:clamp(128px,min(53vw,34dvh),240px); aspect-ratio:1; position:relative;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+.scan-wait-meter svg {position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg);
+  stroke:#518fea; fill:none; stroke-width:6; stroke-linecap:round}
+.scan-wait-meter circle+circle {transition:stroke-dashoffset .25s linear}
+.scan-wait-meter strong {font-size:clamp(32px,10vw,54px); line-height:1.15; font-variant-numeric:tabular-nums}
+.scan-wait h2 {margin:28px 0 6px; font-size:1.35rem}
+.scan-wait p {margin:0 0 28px; opacity:.8; max-width:32ch}
+.scan-wait small {font-size:.875rem; opacity:.75; max-width:34ch}
+.scan-wait button {min-height:44px; margin-bottom:12px}
+@media (prefers-reduced-motion:reduce) {.scan-wait-meter circle+circle {transition:none}}

@@ -31,9 +31,11 @@ it('selects the sole company, replaces the receipt with the share and requires e
  await screen.findByText('Acme');
  fireEvent.change(screen.getByLabelText('Business purpose'),{target:{value:'Site visit'}});
  fireEvent.change(screen.getByLabelText('Report title'),{target:{value:'Trip'}});
+ fireEvent.click(screen.getByRole('button',{name:'2. Receipts'}));
  fireEvent.click(screen.getByText('Entire receipt'));
  fireEvent.click(screen.getByText('My split share'));
  expect(screen.getAllByLabelText(/Claim amount/)).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'3. Review'}));
  const submit=screen.getByRole('button',{name:'Generate expense report'});
  expect(submit.disabled).toBe(true);
  fireEvent.click(screen.getByText(/7 PC/).querySelector('input'));

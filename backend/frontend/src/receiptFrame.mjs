@@ -11,7 +11,10 @@ export function receiptFrame({width:w,height:h,data}, previous) {
   }
   const low=percentile(.12),high=percentile(.92);
   if(high<105)return {hint:'dark'};
-  if(high-low<25)return {hint:'contrast'};
+  // A pale tabletop can have only a small brightness gap to the paper.
+  // Require a coherent interior shape before accepting a low-contrast candidate.
+  const pale=high-low<25;
+  if(high-low<12)return {hint:'contrast'};
   const threshold=low+.54*(high-low);
   const queue=new Int32Array(size);
   let largest=0, corners;
@@ -46,6 +49,7 @@ export function receiptFrame({width:w,height:h,data}, previous) {
     Math.hypot(previous[i][0]-x,previous[i][1]-y)>.022);
   const clipped=corners.flat().some(v=>v<.025||v>.975);
   const span=Math.max(...[0,1].map(k=>Math.max(...corners.map(p=>p[k]))-Math.min(...corners.map(p=>p[k]))));
+  if(pale&&clipped)return {hint:'contrast'};
   return {corners,hint:clipped?'back':span<.69?'closer':moved?'steady':'ready'};
 }
 

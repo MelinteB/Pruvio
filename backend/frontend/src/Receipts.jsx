@@ -1,6 +1,6 @@
 import ReceiptCamera from './ReceiptCamera';
 import ReceiptReview from './ReceiptReview';
-import {useReceiptPosition} from './receiptPosition';
+import {useReceiptPosition,point} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -14,7 +14,8 @@ import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } 
 import {cropReceipt} from './receiptAutoCrop.mjs';
 import CropEditor, {cropToImagePixels} from './CropEditor';
 import { ReceiptPaper } from './ReceiptPaper';
-import { HomeWelcome, ProcessingStatus } from './professional/BrandExperience';
+import ScanProgress from './ScanProgress';
+import { HomeWelcome } from './professional/BrandExperience';
 import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
@@ -261,6 +262,13 @@ export function Upload() {
   const fromProject=new URLSearchParams(location.search).get('project_id');
   const {membership,refreshMembership,user}=useApp();
   const scanPosition=useReceiptPosition();
+  const fix=scanPosition.state;
+  const [shareLocation,setShareLocation]=useState(false);
+  function resetLocation(){
+    setShareLocation(false);
+    scanPosition.reset();
+  }
+
   const revision=useRef(0);
   const [detecting,setDetecting]=useState(false);
   const [autoFile,setAutoFile]=useState(null);
@@ -314,7 +322,7 @@ export function Upload() {
       setError('Maximum file size is 10 MB.');
       return;
     }
-    scanPosition.reset();
+    resetLocation();
     revision.current++;
     setAutoFile(null);
     setDetecting(false);
@@ -358,6 +366,7 @@ export function Upload() {
   }
   async function upload(correction=null) {
     if (!file || busy || detecting) return;
+    setProgress(0);
     setBusy(true);
     setError('');
     abort.current = new AbortController();
@@ -366,7 +375,10 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+      try{if(abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
+        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true,
+          adminLocation:shareLocation&&fix.gps&&point(fix)?{...point(fix),source:"device"}:undefined});
+        setProgress(101);
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
         try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
         catch(storageError){
@@ -391,10 +403,11 @@ export function Upload() {
       setBusy(false);
     }
   }
-  if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
+  const wait = busy && <ScanProgress upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current.abort()}/>;
+  if(review)return <Panel>{wait}<ReceiptReview draft={review} busy={busy} submit={upload}
     preview={preview} pdf={file?.type==='application/pdf'} error={error}
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
-  return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
+  return <>{wait}<Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <div className={busy?"paper-capture scanning":"paper-capture"} aria-hidden="true"><span className="cutout camera"/></div>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
@@ -407,9 +420,13 @@ export function Upload() {
    </label>
    {file?.type.startsWith('image/')&&<div className="receipt-position">
      <small>{ro?'Opțional pentru recompense. Locația se salvează pe acest dispozitiv cu bonul.':'Optional for rewards. Store location with this receipt on this device.'}</small>
-     <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?scanPosition.reset():scanPosition.refresh()}>
+     <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?resetLocation():scanPosition.refresh()}>
        {scanPosition.state.loading?t("Cancel"):scanPosition.state.gps?(ro?'Elimină locația':'Remove location'):(ro?'Adaugă locația GPS':'Add GPS location')}
      </button>
+     {fix.gps&&<label className="check"><input type="checkbox" checked={shareLocation} disabled={busy||fix.loading}
+         onChange={e=>setShareLocation(e.target.checked)}/>
+         {ro?'Salvează coordonatele afișate pe server pentru administratorii Pruvs, împreună cu acest bon.':'Save the displayed coordinates on the server with this receipt for Pruvs admins.'}
+       </label>}
      <small role="status">{scanPosition.state.loading?t("Finding location…"):scanPosition.state.failed?t("Location unavailable."):scanPosition.state.gps&&[scanPosition.state.latitude,scanPosition.state.longitude].join(', ')}</small>
    </div>}
    {detecting?<p role="status">{ro?'Detectăm marginile bonului…':'Finding receipt edges…'}</p>:file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<>{file===autoFile&&<p role="status">{ro?'Bon decupat automat. Verifică primul produs, prețurile din dreapta și totalul.':'Auto-cropped. Check the first item, right-hand prices and total.'}</p>}<CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
@@ -423,7 +440,7 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}</Panel></>;
 
 }
 export function Receipt() {
