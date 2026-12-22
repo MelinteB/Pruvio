@@ -9,6 +9,9 @@ from app.react_app.expense_logo import PREFIX
 from app.react_app.expense_language import ReportLanguage
 from reportlab.platypus import Image as ReportImage
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from pypdf.generic import ArrayObject, NameObject
+from app.services.receipt_storage import is_cloud, read_paid
 from xml.sax.saxutils import escape
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -76,11 +79,14 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
     width = doc.width - 12
     company, details, items = snapshot['company'], snapshot['details'], snapshot['items']
     ref = snapshot.get('reference_conversion')
-    def p(value, size=8, bold=False, ink=navy, align=0):
+    def p(value, size=8, bold=False, ink=navy, align=0, href=None):
         style = ParagraphStyle('cell', fontName='PruvsBold' if bold else 'Pruvs',
                                fontSize=size, leading=size*1.38, textColor=colors.HexColor(ink),
                                alignment=align, splitLongWords=True)
-        return Paragraph(safe(value), style)
+        text = safe(value)
+        if href:
+            text = f'<link href="{href}" color="{blue}"><u>{text}</u></link>'
+        return Paragraph(text, style)
 
     def table(labels, rows, ratios, numeric=(), highlight=False):
         head = [p(tr(label), 7, True, '#ffffff', 2 if n in numeric else 0)
@@ -164,7 +170,9 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
     section('Itemized expenses')
     rows = []
     for n,item in enumerate(items,1):
-        supplier = [p(item.get('merchant') or item.get('filename') or tr('Receipt'),8,True)]
+        # Only the report owner can resolve a link outside the PDF. Never embed a storage URL.
+        href = f'{CORE_URL}expenses/{report_id}?receipt={n}'
+        supplier = [p(item.get('merchant') or tr('Receipt'),8,True,href=href)]
         for label,key in [('Ref','invoice_number'),('Purpose','business_reason'),('Notes','notes')]:
             if item.get(key):
                 supplier.append(p(f'{tr(label)} · {item[key]}',7,False,muted))
@@ -174,6 +182,10 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
         claim = [cash(item['claimed_amount'],True),p(code,7,False,muted,2)]
         if ref and code != ref['currency'] and item.get('converted_amount'):
             claim.append(p(f"{tr.money(item['converted_amount'])} {ref['currency']}",6.8,False,blue,2))
+            if item.get('fx_date'):
+                claim.append(p(f"{(item.get('fx_provider') or (ref or {}).get('provider') or 'ECB').upper()} {tr.day(item['fx_date'])}",6.5,False,muted,2))
+            elif item.get('fx_manual'):
+                claim.append(p(tr('Manual rate'),6.5,False,muted,2))
         rows.append([p(n,7,True,blue),[p(tr.day(item.get('expense_date','')),7),
                      p(tr('Split share' if item.get('kind')=='bill' else 'Receipt'),7,False,muted)],
                      supplier,category,claim,cash(item.get('vat_amount') or 0)])
@@ -185,6 +197,10 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
                  for i in items if i.get('fx_rate') and i['currency'] != ref['currency'])
         if rates:
             section('Reference rates')
+            if ref.get('date_mode') == 'fixed':
+                line('Exchange rate date',tr.day(ref['rate_date']))
+            elif ref.get('date_mode') == 'expense':
+                line('Exchange rate date',tr('Each expense date'))
             for code,rate,provider,day in rates:
                 rate_text = str(rate).replace('.', ',') if tr.ro else rate
                 line(provider,f"1 {code} = {rate_text} {ref['currency']}",tr.day(day))
@@ -200,9 +216,14 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
         line('Summary only',tr('Source documents are excluded from this copy.'))
     else:
         section('Source documents')
-        for n,(_,status,_) in enumerate(annexes,1):
-            item = items[n-1]
-            line(f'#{n}', item.get('filename') or item.get('merchant') or tr('Receipt'), status)
+        attached = [n for n,(path,_,_) in enumerate(annexes,1) if path]
+        if attached or any(status=='local' for _,status,_ in annexes):
+            story.append(p(tr('Select a supplier to open the attached receipt.'),8,False,blue))
+            for idx,n in enumerate(attached,1):
+                line(f"{tr('Attachment')} {idx}",f"#{n}",items[n-1].get('merchant') or tr('Receipt'))
+        if len(attached)+sum(status=='local' for _,status,_ in annexes)<len(items):
+            story.append(p(tr('Source unavailable or held by another account.')+' '+
+                           tr('Select a supplier to open the private report and add a missing photo.'),8,False,muted))
     doc.build(story,onFirstPage=page_number,onLaterPages=page_number)
     output.seek(0)
     return output
@@ -243,7 +264,12 @@ def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
     return output
 
 
-def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en'):
+def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en', *, manual_rows=()):
+    with TemporaryDirectory(prefix='pruvs-expenses-') as folder:
+        return _assemble(db,uid,report_id,snapshot,created_at,lang,Path(folder),manual_rows)
+
+
+def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
     """Use the immutable report snapshot; never attach another user's private scan."""
     tr = ReportLanguage(lang)
     annexes=[]
@@ -251,15 +277,27 @@ def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en'):
     case_ids = {item['case_id'] for item in snapshot['items']}
     owned = {row.id for row in db.query(Case.id).filter(Case.user_id == uid, Case.id.in_(case_ids))}
     attachment_number=0
-    for item in snapshot['items']:
+    for index,item in enumerate(snapshot['items']):
         case_id = item['case_id']
         if case_id not in owned:
             annexes.append((None,tr('Source unavailable or held by another account.'),None))
             continue
+        if index in manual_rows:
+            annexes.append((None,'local',None))
+            continue
         doc=(db.query(Document).filter_by(id=item['document_id'],case_id=case_id).first()
              if item.get('document_id') else
              db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first())
-        path=resolve_document_path(doc)
+        # A restore may have replaced the missing original with a new document for the same case.
+        if item.get('document_id') and not is_cloud(doc) and resolve_document_path(doc) is None:
+            doc=db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first()
+        if is_cloud(doc):
+            data=read_paid(doc,user_id=uid,case_id=case_id)
+            path=folder / (str(len(annexes))+('.pdf' if data.startswith(b'%PDF-') else '.img'))
+            path.write_bytes(data)
+            del data
+        else:
+            path=resolve_document_path(doc)
         if path is None:
             annexes.append((None,tr('Original file unavailable; restore it from the receipt page.'),None))
             continue
@@ -272,13 +310,27 @@ def render_expense_pdf(db, uid, report_id, snapshot, created_at, lang='en'):
     writer=PdfWriter()
     writer.add_metadata({'/Title': f"{tr('Expense report')} {report_id} | {snapshot['title']}", '/Author':'Pruvs'})
     writer.append(PdfReader(summary_pdf(report_id,snapshot,created_at,annexes,lang)))
+    # Collect links only from our summary, never from a merchant PDF.
+    links={}
+    for page in writer.pages:
+        for ref in page.get('/Annots',[]):
+            annotation=ref.get_object()
+            action=annotation.get('/A')
+            if action:
+                links.setdefault(str(action.get_object().get('/URI','')),[]).append(annotation)
     for number,(item,(path,status,extension)) in enumerate(zip(snapshot['items'],annexes),1):
         if path is None:continue
         try:
             document=PdfReader(str(path),strict=False) if extension=='.pdf' else PdfReader(image_pdf(path,report_id,number,item,lang))
             if document.is_encrypted or len(document.pages)>100:
                 raise ValueError('Encrypted or oversized PDF source.')
+            first=len(writer.pages)
+            if not len(document.pages):
+                raise ValueError('Empty receipt')
             writer.append(document, outline_item=f'{tr("Expense")} {number} | {tr.day(item.get("expense_date", ""))}')
+            for annotation in links.get(f'{CORE_URL}expenses/{report_id}?receipt={number}',[]):
+                del annotation['/A']
+                annotation[NameObject('/Dest')]=ArrayObject([writer.pages[first].indirect_reference,NameObject('/Fit')])
         except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError,PdfReadError) as exc:
             # A damaged source should not silently produce a partial PDF.
             raise ValueError(f"Cannot attach scan #{number}. Restore or replace its source document.") from exc

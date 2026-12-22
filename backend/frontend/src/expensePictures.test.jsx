@@ -4,10 +4,10 @@ import {cleanup,render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {Context} from './common';
 import {setLanguage} from './i18n';
-import {ExpenseView} from './Expenses';
-import {request} from './api';
+import {ExpenseView,ExpenseNew} from './Expenses';
+import {request,send} from './api';
 
-vi.mock('./api',()=>({headers:()=>({'X-Pruvs-User':'9'}),request:vi.fn(),money:(a,c)=>a+' '+c}));
+vi.mock('./api',()=>({headers:()=>({'X-Pruvs-User':'9'}),request:vi.fn(),send:vi.fn(),money:(a,c)=>a+' '+c}));
 vi.mock('./localReceipts',()=>({getLocalReceipt:async()=>null}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();setLanguage('en');vi.restoreAllMocks()});
 it('shows only owned images and requests both PDFs in the selected language',async()=>{
@@ -45,4 +45,67 @@ it('explains Free storage and accepts a local picture without requesting an orig
   fireEvent.click(screen.getByText('Elimină fotografia'));
   expect(screen.queryByAltText('Imagine bon 1')).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('guides corrections and transfers a device photo to the sorted report without uploading it',async()=>{
+  setLanguage('en');
+  const OldURL=globalThis.URL;
+  vi.stubGlobal('URL',class extends OldURL{static createObjectURL(){return 'blob:draft'} static revokeObjectURL(){}});
+  const receipt={kind:'receipt',source_id:7,case_id:7,eligible:true,currency:'EUR',available_amount:'10',merchant:'Cafe',date:'2026-12-06',can_view_scan:true,has_original:false,source_url:'/receipt/7'};
+  const item={...receipt,expense_date:'2026-12-03',claimed_amount:'10',category:'other'};
+  request.mockImplementation(async url=>{
+    if(url==='/expenses/companies')return [{id:1,name:'Acme'}];
+    if(url==='/expenses/trip-profiles')return [{id:2,company_id:1,name:'Trip',defaults:{departure_date:'2026-12-01',return_date:'2026-12-11'},enabled_fields:['purpose','departure_date','return_date'],required_fields:['purpose']}];
+    if(url.startsWith('/expenses/sources/tree?'))return {rows:[{case_id:7,title:'Cafe',receipt,bills:[]}],has_more:false};
+    if(url==='/expenses/reports/11')return {id:11,title:'Test',company:{name:'Acme'},items:[item],totals:{},details:{},created_at:'2026-12-10'};
+    throw Error(url);
+  });
+  send.mockResolvedValue({id:11,total:'50',quotes:{}});
+  render(<MemoryRouter initialEntries={['/expenses/new']}><Context.Provider value={{user:{id:9},membership:{plan:'free'}}}><Routes>
+    <Route path="/expenses/new" element={<ExpenseNew/>}/><Route path="/expenses/:id" element={<ExpenseView/>}/>
+  </Routes></Context.Provider></MemoryRouter>);
+  const trip=await screen.findByLabelText('Company trip profile');
+  await waitFor(()=>expect(trip.disabled).toBe(false));
+  const change=(name,value)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
+  change('Company trip profile','2');
+  expect(screen.getByLabelText('From date').value).toBe('2026-12-01');
+  expect(screen.getByLabelText('To date').value).toBe('2026-12-11');
+  const generate=screen.getByText('Generate expense report');
+  await waitFor(()=>expect(generate.disabled).toBe(false));
+  fireEvent.click(generate);
+  expect(document.activeElement.id).toBe('trip-purpose');
+  expect(document.getElementById('expense-issue').textContent).toContain('Business purpose');
+  change('Business purpose','Meeting');
+  change('Report title','Test');
+  fireEvent.click(screen.getByRole('checkbox',{name:/Entire receipt/}));
+  change('Expense date','');
+  fireEvent.click(generate);
+  expect(document.activeElement.id).toBe('date-receipt:7');
+  expect(send).not.toHaveBeenCalled();
+  change('Expense date','2026-12-03');
+  fireEvent.change(screen.getByLabelText('Add photo #1'),{target:{files:[new File(['test'],'bon.png',{type:'image/png'})]}});
+  fireEvent.click(screen.getByText('Currency setup'));
+  fireEvent.click(screen.getByText('Preview rates'));
+  await waitFor(()=>expect(send.mock.calls[0][1].items[0].expense_date).toBe('2026-12-03'));
+  change('Exchange rate date','fixed');
+  change('Select a rate date','2025-12-01');
+  fireEvent.click(screen.getByText('Done'));
+  fireEvent.click(generate);
+  await screen.findByText('Receipt images');
+  expect(send.mock.calls[1][1].fx_settings.rate_date).toBe('2025-12-01');
+  expect(send.mock.calls[1][1].items[0].expense_date).toBe('2026-12-03');
+  expect(JSON.stringify(send.mock.calls)).not.toContain('bon.png');
+  expect((await screen.findByAltText('Receipt image 1')).getAttribute('src')).toBe('blob:draft');
+  fireEvent.click(screen.getAllByRole('button',{name:'Cafe'})[0]);
+  expect(document.activeElement.id).toBe('report-photo-1');
+});
+
+it('opens a missing paid receipt directly beyond the first eight images',async()=>{
+  setLanguage('ro');
+  const items=Array.from({length:12},(_,i)=>({case_id:i+1,merchant:'Cafe '+i,kind:'receipt',expense_date:'2026-12-10',currency:'RON',claimed_amount:'10',category:'other',source_url:'/receipt/'+(i+1),can_view_scan:true,has_original:false}));
+  request.mockResolvedValue({id:12,title:'Test',company:{name:'Acme'},items,totals:{},details:{},created_at:'2026-12-10'});
+  render(<MemoryRouter initialEntries={["/expenses/12?receipt=11"]}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan:'pro'}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
+  await screen.findByLabelText('Adaugă fotografia #11');
+  expect(document.activeElement.id).toBe('report-photo-11');
+  expect(screen.queryByLabelText('Adaugă fotografia #10')).toBeNull();
 });

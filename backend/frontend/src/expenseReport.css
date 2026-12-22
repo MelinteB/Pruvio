@@ -22,3 +22,14 @@
 .expense-print .report-logo {display:block;width:auto;max-width:min(100%,220px);max-height:84px;object-fit:contain}
 .expense-picture input[type=file] {display:block;max-width:100%;margin-block:.75rem}
 #expense-pictures {scroll-margin-top:6rem}
+
+button.supplier-link {
+  padding:0; border:0; background:none; box-shadow:none; min-height:0;
+  text-align:left; font:inherit; font-weight:600; color:var(--primary, #2465bc);
+  text-decoration:underline; text-underline-offset:.2em; overflow-wrap:anywhere;
+}
+.expense-pictures [id^="report-photo-"]:focus, #expense-tree:focus,
+.field [aria-describedby="expense-issue"] {
+  outline:2px solid currentColor; outline-offset:3px; border-radius:8px;
+}
+#expense-issue {margin:.5rem 0; font-weight:600}
