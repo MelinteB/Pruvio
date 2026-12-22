@@ -1,0 +1,4 @@
+.pdf-toast {position:fixed;bottom:calc(6.6rem + env(safe-area-inset-bottom,0px));right:1rem;width:min(calc(100vw - 2rem),28rem);z-index:1150;display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;padding:1rem;border-radius:1rem;background:#11284b;color:white;box-shadow:0 6px 24px #0e234632;line-height:1.45}
+.pdf-toast>div{flex:1 1 11rem}
+.pdf-toast button,.pdf-toast a{color:#10274a;background:#cbe1ff;min-height:44px;padding:.6rem .8rem;border-radius:.8rem}
+@media(min-width:900px){.pdf-toast{bottom:1.5rem}}
