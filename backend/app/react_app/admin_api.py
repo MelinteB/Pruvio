@@ -282,27 +282,50 @@ def management_overview(days: Literal['7', '30', '90'] = '30', identity=Depends(
 
 @router.post('/receipts/{case_id}/location')
 def assign_receipt_location(case_id:int, body:dict, identity=Depends(admin), db=Depends(get_db)):
-    """Attach an admin-entered position once. Never infer a scan GPS fix."""
+    """Insert a missing location or explicitly correct the version shown to the admin."""
+    from uuid import uuid4
     from app.models.case import Case
-    from app.react_app.receipt_location import locations, parse_location
+    from app.react_app.receipt_location import locations, parse_location, corrections_enabled
+    from sqlalchemy import text
     from sqlalchemy.exc import IntegrityError
-    if set(body) != {'latitude', 'longitude'}:
+    editing = 'previous' in body
+    if editing and not corrections_enabled():
+        raise HTTPException(403, 'Location corrections are disabled.')
+    coords = {k:v for k,v in body.items() if k != 'previous'}
+    if set(coords) != {'latitude', 'longitude'}:
         raise HTTPException(422, 'Enter both coordinates.')
     try:
-        values = parse_location(json.dumps({**body, 'source':'manual'}))
+        values = parse_location(json.dumps({**coords, 'source':'manual'}))
     except ValueError:
         raise HTTPException(422, 'Invalid receipt coordinates.') from None
     case = db.query(Case).filter(Case.id == case_id, Case.module == 'split_bill').with_for_update().first()
     if not case:
         raise HTTPException(404, 'Receipt not found.')
-    if db.execute(locations.select().where(locations.c.case_id == case_id)).first():
-        raise HTTPException(409, 'This receipt already has a location.')
+    current = db.execute(locations.select().where(locations.c.case_id == case_id).with_for_update()).first()
     values['source'] = 'admin'
-    try:
-        db.execute(locations.insert().values(case_id=case_id, **values))
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, 'This receipt already has a location.') from None
-    d.add_audit(db, identity[0].id, 'react', 'set_location', 'cases', case_id, ['latitude','longitude'])
+    conflict = 'Location changed. Reopen this receipt before saving.'
+    if editing:
+        if not current or body['previous'] != dict(latitude=current.latitude, longitude=current.longitude, source=current.source):
+            raise HTTPException(409, conflict)
+        if (current.latitude,current.longitude) == (values['latitude'],values['longitude']):
+            raise HTTPException(422, 'Change at least one coordinate.')
+        db.execute(text("""
+            INSERT INTO pruvs_location_history
+                (id, case_id, actor_id, old_latitude, old_longitude, old_source, new_latitude, new_longitude)
+            VALUES (:id, :cid, :actor, :lat, :lon, :source, :new_lat, :new_lon)
+        """),dict(id=uuid4().hex,cid=case_id,actor=identity[0].id,
+                 lat=current.latitude,lon=current.longitude,source=current.source,
+                 new_lat=values['latitude'],new_lon=values['longitude']))
+        db.execute(locations.update().where(locations.c.case_id == case_id).values(**values))
+    else:
+        if current:
+            raise HTTPException(409, conflict)
+        try:
+            db.execute(locations.insert().values(case_id=case_id, **values))
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, conflict) from None
+    action = 'correct_location' if editing else 'set_location'
+    d.add_audit(db, identity[0].id, 'react', action, 'cases', case_id, ['latitude','longitude'])
     db.commit()
     return {'latitude':values['latitude'], 'longitude':values['longitude'], 'location_source':'admin'}
