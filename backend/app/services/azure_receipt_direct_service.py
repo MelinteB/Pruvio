@@ -869,7 +869,8 @@ def _validation_status(
 
 def process_document_with_azure_receipt_direct(
     db: Session,
-    document_id: int
+    document_id: int,
+    *, review_data: bytes | None = None,
 ) -> dict:
     document = (
         db.query(Document)
@@ -993,6 +994,12 @@ def process_document_with_azure_receipt_direct(
         for attempt in range(2):
             try:
                 if attempt:
+                    if review_data and result.provider == 'azure_receipt':
+                        from app.services.receipt_vision import can_verify
+                        if can_verify(review_data, target):
+                            # offer_review checks printed evidence before any Vision request.
+                            logger.info('Core receipt deferred to independent review')
+                            break
                     candidate = provider.process_document(document=document, request=external_request, retry=True)
                     if cents(candidate.receipt_total) != cents(target) or candidate.currency != result.currency:
                         break
@@ -1061,20 +1068,23 @@ def process_document_with_azure_receipt_direct(
 
         saved_items = []
 
-        translation = translate_receipt_item_names(
-            [net_item["name"] for net_item in net_items]
-        )
-
-        if translation.error:
-            print(f"Receipt translation skipped: {translation.error}")
+        receipt_total = round(float(result.receipt_total or 0), 2)
+        is_valid = not conflict and consistent(net_items, receipt_total)
+        translation = None
+        if is_valid and net_items:
+            translation = translate_receipt_item_names(list(dict.fromkeys(
+                item["name"] for item in net_items
+            )))
+            if translation.error:
+                logger.info('Receipt translation unavailable')
 
         for net_item in net_items:
             item = ReceiptItem(
                 case_id=document.case_id,
                 document_id=document.id,
                 name=net_item["name"],
-                translated_name=translation.translated_names.get(net_item["name"]),
-                source_language=translation.source_language,
+                translated_name=translation.translated_names.get(net_item["name"]) if translation else None,
+                source_language=translation.source_language if translation else None,
                 quantity=net_item["quantity"],
                 unit_price=net_item["unit_price"],
                 total_price=net_item["total_price"],
@@ -1084,11 +1094,6 @@ def process_document_with_azure_receipt_direct(
 
             db.add(item)
             saved_items.append(item)
-
-        receipt_total = round(
-            float(result.receipt_total or 0),
-            2,
-        )
 
         items_total = round(
             sum(
@@ -1107,8 +1112,6 @@ def process_document_with_azure_receipt_direct(
             abs(signed_difference),
             2,
         )
-
-        is_valid = not conflict and consistent(net_items, receipt_total)
 
         validation_status = _validation_status(
             items_total=items_total,

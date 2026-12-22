@@ -312,6 +312,16 @@ def _detail(data,band):
         return data
 
 
+def can_verify(data, target):
+    """Only bypass an enhanced Azure retry for a supported Core review."""
+    if (not data or len(data)>10*1024*1024 or not target or cents(target)<=0
+            or not os.getenv('OPENAI_API_KEY','').strip()
+            or os.getenv('OPENAI_RECEIPT_VERIFY_ENABLED','true').strip().lower() not in ('1','true','yes','on')):
+        return False
+    return (data.startswith((b'%PDF-',b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n'))
+            or (data.startswith(b'RIFF') and data[8:12]==b'WEBP'))
+
+
 def second_read(data, result):
     if (result.get('provider') != 'azure_receipt' or result.get('is_valid') is not False
             or not data or len(data)>10*1024*1024

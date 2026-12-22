@@ -134,6 +134,7 @@ def create_standalone_receipt_case(
         else:
             ocr_result = process_document_with_azure_receipt_direct(
                 db=db, document_id=document.id,
+                review_data=file_bytes if user_id is not None else None,
             )
 
         from app.services.receipt_cleanup import delete_case
