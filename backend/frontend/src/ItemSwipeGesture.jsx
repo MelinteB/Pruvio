@@ -1,85 +1,87 @@
-import { t } from './i18n';
-import React, {useRef, useState} from 'react';
+import { t, getLanguage } from './i18n';
+import React, {useRef, useState, useLayoutEffect} from 'react';
 import {itemSharePreviewGradient} from './participant-colors';
 
-/**
- * Optional pointer gesture surface, always preserving the visible keyboard controls.
- * Swipe left/right across the item to reduce/increase own assigned quantity.
- * Long press 650ms = half; keep holding until 1500ms = all.
- * Double tap (twice) halves the selected amount; another double tap clears it.
- * No network write occurs until the pointer is released.
- */
 export default function ItemSwipeGesture({
   item, own, max, step, disabled, onSelect, participantId, colors, className, style, children
 }){
   const active=useRef(null);
   const tap=useRef(null);
-  const doublePhase=useRef(0);
   const [preview,setPreview]=useState(null);
-  const [hint,setHint]=useState('');
-  const round=v=>step>=1?Math.round(v):Number(v.toFixed(3));
-  const clamp=v=>Math.min(max,Math.max(0,round(v)));
-  const half=()=>clamp(step>=1?Math.ceil(max/2):max/2);
-  function clear(){
-    if(active.current){clearTimeout(active.current.halfTimer);clearTimeout(active.current.allTimer);}
-    active.current=null;
+  const ro=getLanguage()==='ro';
+  const limit=Number(max.toFixed(3));
+  const clamp=v=>Math.min(limit,Math.max(0,Number(v.toFixed(3))));
+  const latest=useRef(onSelect);
+  useLayoutEffect(()=>{latest.current=onSelect});
+  function stop(){
+    clearTimeout(active.current?.timer);
+    clearTimeout(tap.current?.timer);
+    active.current=tap.current=null;
+  }
+  function cancel(){
+    stop();
     setPreview(null);
-    setHint('');
+  }
+  // Release cannot overwrite a live change to this item's availability.
+  useLayoutEffect(()=>{
+    cancel();
+    window.addEventListener('blur',cancel);
+    document.addEventListener('visibilitychange',cancel);
+    return ()=>{
+      stop();
+      window.removeEventListener('blur',cancel);
+      document.removeEventListener('visibilitychange',cancel);
+    };
+  },[own,limit,disabled,item.item_id,participantId]);
+  function commit(value){
+    cancel();
+    const next=clamp(value);
+    if(!disabled&&Math.abs(next-own)>.0001)latest.current(next);
   }
   function pointerDown(e){
-    if(disabled||e.button>0||e.target.closest('button,input,select,a,textarea,[role="button"]'))return;
-    clear();
-    const rect=e.currentTarget.getBoundingClientRect();
-    const entry={id:e.pointerId,startX:e.clientX,startY:e.clientY,rect,
-      started:Date.now(),moved:false,target:own,held:false,halfTimer:null,allTimer:null};
+    if(disabled||limit<=0||e.button>0||(e.pointerType==='touch'&&e.isPrimary===false)||e.target.closest('button,input,select,a,textarea,[role="button"],[contenteditable]'))return;
+    const second=tap.current&&Math.hypot(e.clientX-tap.current.x,e.clientY-tap.current.y)<28;
+    cancel();
+    const entry={id:e.pointerId,x:e.clientX,y:e.clientY,width:e.currentTarget.getBoundingClientRect().width||300,
+      second,swipe:false,held:false,target:own};
     active.current=entry;
-    entry.halfTimer=setTimeout(()=>{
-      if(active.current!==entry||entry.moved)return;
-      entry.held=true;entry.target=half();setPreview(entry.target);setHint('Half selected · keep holding for all');
-    },650);
-    entry.allTimer=setTimeout(()=>{
-      if(active.current!==entry||entry.moved)return;
-      entry.held=true;entry.target=max;setPreview(max);setHint('All items selected');
-    },1500);
+    function repeat(){
+      if(active.current!==entry||entry.swipe)return;
+      entry.held=true;
+      entry.target=clamp(Math.floor(entry.target)+1);
+      setPreview(entry.target);
+      if(entry.target<limit)entry.timer=setTimeout(repeat,220);
+    }
+    entry.timer=setTimeout(repeat,440);
     try{e.currentTarget.setPointerCapture?.(e.pointerId)}catch{}
   }
   function pointerMove(e){
-    const entry=active.current;if(!entry||entry.id!==e.pointerId)return;
-    const dx=e.clientX-entry.startX,dy=e.clientY-entry.startY;
-    if(!entry.moved&&Math.abs(dy)>14&&Math.abs(dy)>Math.abs(dx)){
-      clear();return;
+    const entry=active.current;
+    if(!entry||entry.id!==e.pointerId||entry.held)return;
+    const dx=e.clientX-entry.x,dy=e.clientY-entry.y;
+    if(!entry.swipe){
+      if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx))return cancel();
+      if(Math.abs(dx)<16||Math.abs(dx)<Math.abs(dy)*1.25)return;
+      entry.swipe=true;
+      clearTimeout(entry.timer);
     }
-    if(!entry.moved&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*.8){
-      entry.moved=true;clearTimeout(entry.halfTimer);clearTimeout(entry.allTimer);doublePhase.current=0;
-    }
-    if(entry.moved){
-      const width=Math.max(1,entry.rect.width);
-      const fraction=Math.max(0,Math.min(1,(e.clientX-entry.rect.left)/width));
-      entry.target=clamp(fraction*max);
-      setPreview(entry.target);
-      setHint('Swipe to adjust · release to save');
-    }
+    // Distance relative to the starting quantity, independent of where the finger landed.
+    const units=Math.max(1,Math.ceil(limit));
+    const stride=Math.max(28,Math.min(100,entry.width/units));
+    const delta=Math.abs(dx)<12?0:Math.sign(dx)*Math.max(1,Math.round(Math.abs(dx)/stride));
+    entry.target=clamp(own+delta);
+    setPreview(entry.target);
   }
   function pointerUp(e){
-    const entry=active.current;if(!entry||entry.id!==e.pointerId)return;
-    const didSwipe=entry.moved,held=entry.held,target=entry.target;
-    clear();
-    if(disabled)return;
-    if(didSwipe||held){
-      tap.current=null;doublePhase.current=0;
-      if(Math.abs(target-own)>0.0001)onSelect(target);
-      return;
-    }
-    const now=Date.now();
-    if(tap.current&&now-tap.current.at<430
-      &&Math.abs(tap.current.x-e.clientX)<25&&Math.abs(tap.current.y-e.clientY)<25){
-      tap.current=null;
-      const next=doublePhase.current===1?0:clamp(own/2);
-      doublePhase.current=doublePhase.current===1?0:1;
-      if(Math.abs(next-own)>0.0001)onSelect(next);
-      return;
-    }
-    tap.current={at:now,x:e.clientX,y:e.clientY};
+    const entry=active.current;
+    if(!entry||entry.id!==e.pointerId)return;
+    clearTimeout(entry.timer);
+    active.current=null;
+    if(entry.swipe||entry.held)return commit(entry.target);
+    if(entry.second)return commit(Math.abs(own-.5)<.0001?1:.5);
+    // Wait out the double tap before sending a single selection request.
+    setPreview(clamp(1));
+    tap.current={x:e.clientX,y:e.clientY,timer:setTimeout(()=>commit(1),310)};
   }
   // Apply the same participant shares and colors as the saved item.
   // Swiping never covers other participants' allocations with an unrelated overlay.
@@ -91,10 +93,10 @@ export default function ItemSwipeGesture({
   }
   return <div className={className+' pruvs-v7151-swipe-card'+(disabled?' gesture-disabled':'')} style={shareStyle}
     onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
-    onPointerCancel={clear} onLostPointerCapture={clear}
-    onContextMenu={e=>{if(active.current?.held)e.preventDefault()}}
-    aria-label={item.name+' · Swipe right for more items, left for fewer. Hold for half then all. Double tap to reduce.'}>
+    onPointerCancel={cancel} onLostPointerCapture={e=>{if(active.current?.id===e.pointerId)cancel()}}
+    onContextMenu={e=>{if(active.current)e.preventDefault()}}
+    aria-label={item.name+' · '+(ro?'Atinge pentru o unitate. Atinge de două ori pentru jumătate sau o unitate. Glisează dreapta pentru a adăuga, stânga pentru a scădea. Ține apăsat pentru mai multe.':'Tap for one. Double tap for half or one. Swipe right to add, left to remove. Hold to add more.')}>
       {children}
-      {preview!==null&&<span className="pruvs-v7151-gesture-hint" role="status">{hint} · {preview} {t("of")} {max}</span>}
+      {preview!==null&&<span className="pruvs-v7151-gesture-hint" role="status">{ro?'Tu':'You'} · {preview===.5?'½':preview} {t("of")} {limit}</span>}
     </div>;
 }
