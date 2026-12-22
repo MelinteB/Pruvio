@@ -52,3 +52,30 @@ button.expense-float {
 button.expense-float strong {flex-shrink:0;text-decoration:underline}
 @media(min-width:900px){button.expense-float{bottom:1.75rem}}
 .expense-photo-scroll img:not(.zoomed) {object-fit:contain;max-height:68vh;aspect-ratio:210/297;background:white}
+
+/* Keep the report title independent of the width of localized actions. */
+@media screen {
+  #main-content .expense-print > .page-title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  #main-content .expense-print > .page-title .motion-heading h1 {
+    min-width: 0;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+  #main-content .expense-print > .page-title .motion-heading .cutout {
+    width: clamp(2.5rem, 16%, 5rem);
+  }
+  #main-content .expense-print > .page-title > .row.wrap {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  #main-content .expense-print > .page-title > .row.wrap > :is(button, a) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
