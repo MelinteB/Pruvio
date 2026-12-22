@@ -167,3 +167,21 @@ class DatedRates(TestCase):
         content=' '.join(page.extract_text() for page in pdf.pages)
         for word in ('Data cursului valutar','13.12.2026','11.12.2026','10.12.2026'):
             self.assertIn(word,content)
+
+class ReceiptLinks(TestCase):
+    def test_cloud_link_and_manual_or_unowned_fallback(self):
+        from io import BytesIO
+        image=BytesIO()
+        Image.new('RGB',(90,100),'white').save(image,format='PNG')
+        db=MagicMock()
+        for owned,manual in [(True,()),(True,(0,)),(False,())]:
+            db.query.return_value.filter.return_value.__iter__.return_value=[SimpleNamespace(id=9)] if owned else []
+            with patch.object(expense_pdf,'is_cloud',return_value=True),patch.object(expense_pdf,'read_paid',return_value=image.getvalue()) as read:
+                pdf=PdfReader(expense_pdf.render_expense_pdf(db,7,25,sample(),datetime(2026,12,16),manual_rows=manual))
+                links=[a.get_object() for page in pdf.pages for a in page.get('/Annots',[])]
+                if owned and not manual:
+                    read.assert_called_once_with(db.query.return_value.filter_by.return_value.first.return_value,user_id=7,case_id=9)
+                    self.assertTrue(any('/Dest' in a and a['/Dest'][0].idnum==pdf.pages[-1].indirect_reference.idnum for a in links))
+                else:
+                    read.assert_not_called()
+                    self.assertIn('https://pruvs.io/expenses/25?receipt=1',[a.get('/A',{}).get('/URI') for a in links])

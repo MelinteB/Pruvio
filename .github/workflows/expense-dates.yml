@@ -4,6 +4,7 @@ on:
     paths:
       - 'backend/frontend/src/expense*'
       - 'backend/frontend/src/Expenses.jsx'
+      - 'backend/frontend/src/ExpensePictures.jsx'
       - 'backend/app/react_app/expense*'
       - 'backend/app/services/expense_rates.py'
       - 'backend/tests/test_expense*'

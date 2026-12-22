@@ -3,6 +3,8 @@ from datetime import date
 from decimal import Decimal
 
 RO = {
+    'Select a supplier to open the attached receipt.':'Selectați furnizorul pentru a deschide bonul atașat.',
+    'Select a supplier to open the private report and add a missing photo.':'Selectați furnizorul pentru a deschide decontul privat și a adăuga fotografia lipsă.',
     'Exchange rate date':'Data cursului valutar','Each expense date':'Data fiecărei cheltuieli',
     'Expense report':'Decont de cheltuieli', 'Expense':'Cheltuială', 'Powered by Pruvs':'Generat cu Pruvs',
     'Expense period':'Perioada cheltuielilor', 'Settlement by currency':'Decontare pe monede',

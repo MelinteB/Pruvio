@@ -168,6 +168,12 @@ def period(value,label):
     except ValueError:raise HTTPException(400,f'Invalid {label}; use YYYY-MM-DD.') from None
 
 
+def has_original(doc):
+    from app.services.document_service import resolve_document_path
+    from app.services.receipt_storage import is_cloud
+    return is_cloud(doc) or resolve_document_path(doc) is not None
+
+
 def source(db, uid, kind, source_id, *, include_unavailable=False):
     if kind == 'receipt':
         case = db.query(Case).filter_by(id=source_id, user_id=uid).first()
@@ -180,6 +186,7 @@ def source(db, uid, kind, source_id, *, include_unavailable=False):
         doc = db.query(Document).filter_by(case_id=case.id).order_by(Document.id.desc()).first()
         return {'kind': kind, 'source_id': case.id, 'case_id': case.id,
                 'source_url': f'/receipt/{case.id}', 'document_id': doc.id if doc else None,
+                'can_view_scan':True, 'has_original':has_original(doc),
                 'filename': doc.original_filename if doc else '', 'date': case.created_at.date().isoformat(),
                 'merchant': receipt['merchant_name'], 'currency': currency,
                 'available_amount': str(amount(receipt['receipt_total'])), 'eligible': True, 'reason': ''}
@@ -233,6 +240,7 @@ def source_tree(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=10
                 .distinct().all())
     removed = {(row.kind, row.source_id) for row in db.query(HistoryVisibility)
                .filter_by(user_id=uid, state='removed').all()}
+    owned_ids = {row.id for row in cases}
     grouped = {}
     for case in cases:
         if ('receipt', case.id) not in removed and in_period(case.created_at):
@@ -257,7 +265,12 @@ def source_tree(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=10
         bills = []
         for session_id in sorted(group['session_ids']):
             try:
-                bills.append(source(db, uid, 'bill', session_id, include_unavailable=True))
+                bill = source(db, uid, 'bill', session_id, include_unavailable=True)
+                bill['can_view_scan'] = case_id in owned_ids
+                if bill['can_view_scan']:
+                    bill['has_original'] = receipt['has_original'] if receipt else has_original(
+                        db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first())
+                bills.append(bill)
             except ValueError:
                 continue
         if receipt or bills:
@@ -532,14 +545,19 @@ def report(report_id: int, identity=Depends(current), db=Depends(get_db)):
     snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
     ids = {i.get('case_id') for i in snapshot['items'] if i.get('case_id')}
     owned = {c.id for c in db.query(Case.id).filter(Case.user_id == identity[0].id,Case.id.in_(ids))}
+    latest = {}
+    if owned:
+        for doc in db.query(Document).filter(Document.case_id.in_(owned)).order_by(Document.id.desc()):
+            latest.setdefault(doc.case_id,doc)
     for item in snapshot['items']:
         item['can_view_scan'] = item.get('case_id') in owned
+        item['has_original'] = item['can_view_scan'] and has_original(latest.get(item['case_id']))
     snapshot.pop('request_id',None)
     return {'id': row.id, 'created_at': row.created_at.isoformat(), **snapshot}
 
 
 @router.get('/reports/{report_id}/pdf')
-def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True, lang: str = 'en', local: bool = False):
+def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True, lang: str = 'en', local: bool = False, manual_rows: str = ''):
     row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
     if not row:
         raise HTTPException(404, 'Expense report not found.')
@@ -551,7 +569,14 @@ def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), sc
     try:
         snapshot = json.loads(row.snapshot_json)
         snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
-        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at, lang)
+        manual=set()
+        if manual_rows:
+            if not scans or len(manual_rows)>4000 or not re.fullmatch(r'[0-9]{1,3}(?:,[0-9]{1,3})*',manual_rows):
+                raise HTTPException(400,'Invalid local photo selection.')
+            manual={int(i) for i in manual_rows.split(',')}
+            if any(i>=len(snapshot['items']) for i in manual):
+                raise HTTPException(400,'Invalid local photo selection.')
+        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at, lang,manual_rows=manual)
                   if scans else summary_pdf(row.id, snapshot, row.created_at, None, lang, local=local))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
