@@ -15,7 +15,7 @@ export function effectiveCampaignStatus(p,now=Date.now()){
     return 'expired';
   // Older/stale API payloads must never make a published row appear live
   // when its current program, location or receipt approval cannot be checked.
-  if(p.status==='published'&&p.is_live!==true)
+  if(p.status==='published'&&(p.is_live!==true||!Number.isFinite(Date.parse(p.expires_at))||Date.parse(p.published_at)>now))
     return 'unavailable';
   return p.status||'draft';
 }
@@ -70,6 +70,11 @@ export default function CampaignLibrary({
   const [filter,setFilter]=useState('unpublished');
   const [query,setQuery]=useState('');
   const [preview,setPreview]=useState(null);
+  const [,tick]=useState(0);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(value=>value+1),30000);
+    return ()=>clearInterval(timer);
+  },[]);
   const now=Date.now();
   const current=campaigns.map(p=>({...p,effectiveStatus:effectiveCampaignStatus(p,now)}));
   useEffect(()=>{
@@ -87,12 +92,13 @@ export default function CampaignLibrary({
     ...Object.fromEntries(['draft','paused','published','expired','archived','unavailable']
       .map(status=>[status,current.filter(p=>p.effectiveStatus===status).length])),
   };
-  const q=query.trim().toLocaleLowerCase();
+  const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  const q=normalize(query.trim());
   const visible=current.filter(p=>{
     if(filter==='unpublished'&&!['draft','paused'].includes(p.effectiveStatus))return false;
     if(filter!=='unpublished'&&filter!=='all'&&p.effectiveStatus!==filter)return false;
-    return !q||[p.headline,p.message,p.program_title,p.merchant_name]
-      .some(value=>String(value||'').toLocaleLowerCase().includes(q));
+    return !q||[p.headline,p.message,p.program_title,p.merchant_name,p.store_name,p.store_address]
+      .some(value=>normalize(value).includes(q));
   });
   const canCreate=canManage&&typeof onCreate==='function';
   return <section className="pruvs-campaign-library" aria-label={t('Campaign management')}>

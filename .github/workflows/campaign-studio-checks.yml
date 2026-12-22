@@ -22,8 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: pip install 'fastapi>=0.115,<1' 'pydantic>=2.8,<3'
-      - run: python -m unittest discover -s business/tests -p test_campaign_provider.py
+      - run: pip install 'fastapi>=0.115,<1' 'pydantic>=2.8,<3' pillow imageio-ffmpeg
+      - run: which ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: python -m unittest discover -s business/tests -p test_campaign_provider.py && python -m unittest discover -s business/tests -p test_campaign_story.py
         working-directory: backend
       - run: npm ci && npm run build && npm test
         working-directory: backend/business_frontend
