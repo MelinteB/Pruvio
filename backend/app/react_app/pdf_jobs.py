@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -84,14 +85,14 @@ def submit(body:dict,identity=Depends(current),db=Depends(get_db)):
     revision=json.loads(row.snapshot_json).get('revision',0)
     if body.get('revision',0)!=revision:
         raise HTTPException(409,'Report changed. Reopen it before exporting.')
-    previous=db.query(Job).filter_by(user_id=uid,report_id=rid,revision=revision,scans=scans,
-        lang=lang,state='ready').filter(Job.deadline>datetime.utcnow()+timedelta(seconds=30)).first()
-    if previous:
-        return info(previous)
     if scans:
         from app.react_app.commerce import account_plan
         if account_plan(db,uid) not in ('plus','business','pro'):
             raise HTTPException(403,'Add device photos locally.')
+    previous=db.query(Job).filter_by(user_id=uid,report_id=rid,revision=revision,scans=scans,
+        lang=lang,state='ready').filter(Job.deadline>datetime.utcnow()+timedelta(seconds=30)).first()
+    if previous:
+        return info(previous)
     if db.query(Job).filter(Job.state.in_(ACTIVE)).limit(100).count()>=100:
         raise HTTPException(503,'PDF queue is full. Retry shortly.',headers={'Retry-After':'30'})
     job=Job(id=uuid4().hex,user_id=uid,report_id=rid,revision=revision,lang=lang,scans=scans,
@@ -177,9 +178,10 @@ def claim(db):
 def notify(db,job):
     from app.services.push_service import enqueue
     ro=job.lang=='ro'
-    enqueue(db,job.user_id,'receipt_pdf_ready','Decontul PDF este gata' if ro else 'Expense PDF ready',
+    event=enqueue(db,job.user_id,'receipt_pdf_ready','Decontul PDF este gata' if ro else 'Expense PDF ready',
             'Deschide decontul pentru descărcare.' if ro else 'Open your report to download the PDF.',
             f'/expenses/{job.report_id}?pdf={job.id}')
+    event.expires_at=job.deadline
 
 
 def render(db,job,output):
@@ -228,7 +230,11 @@ def process(pair):
                     raise ValueError('Empty PDF')
                 job.state='ready'
                 job.deadline=datetime.utcnow()+TTL
-                notify(db,job)
+                try:
+                    with db.begin_nested():
+                        notify(db,job)
+                except Exception as exc:
+                    log.warning('pdf_push_error type=%s',type(exc).__name__)
                 db.commit()
                 log.info('pdf_ready duration_ms=%d attempt=%d',int((time.monotonic()-clock)*1000),attempt)
     except Exception as exc:
@@ -265,6 +271,8 @@ def tick(clean=False):
 async def loop(stop):
     pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='pdf-export')
     last=0
+    if os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION')=='true':
+        asyncio.get_running_loop().run_in_executor(None,verify_live_offers)
     try:
         while not stop.is_set():
             delay=2
@@ -285,3 +293,21 @@ async def loop(stop):
                     pass
     finally:
         pool.shutdown(wait=False,cancel_futures=True)
+
+
+def verify_live_offers():
+    """Read-only production readiness signal. Never log prices, credentials or customer data."""
+    from app.react_app.billing import stripe_sdk
+    from app.react_app.plan_catalog import plan_catalog
+    from app.react_app.staging_stripe_catalog import verify_price
+    try:
+        with SessionLocal() as db:
+            plans=plan_catalog(db)
+        stripe=stripe_sdk(timeout=5)
+        for key in ('plus','business'):
+            offer=plans[key]
+            verify_price(stripe,offer['stripe_price_id'],'core',key,offer['price_minor'],
+                         offer['interval'],offer['interval_count'],offer['currency'],live=True)
+        log.info('stripe_live_offers verified plus=true pro=true')
+    except Exception as exc:
+        log.warning('stripe_live_offers unavailable type=%s',type(exc).__name__)

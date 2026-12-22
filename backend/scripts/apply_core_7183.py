@@ -23,6 +23,14 @@ def migrate(connection, expected_database):
         for filename in (*FILES, "c1_expense_logo_7190.sql", "c1_bill_chat_7201.sql", "c1_pdf_jobs.sql"):
             connection.execute((MIGRATIONS / filename).read_text(encoding="utf-8"))
         connection.execute("SELECT id, user_id, provider, subject, display_name, connected_at, last_used_at FROM pruvs_social_accounts LIMIT 0")
+        # Some deployments separate the migration owner and service role.
+        if os.getenv('CORE_MIGRATION_DATABASE_URL') and os.getenv('DATABASE_URL'):
+            from sqlalchemy.engine import make_url
+            runtime=make_url(os.environ['DATABASE_URL'])
+            if runtime.database==database and runtime.username and runtime.username!=connection.info.user:
+                connection.execute(psycopg.sql.SQL(
+                    'GRANT SELECT, INSERT, UPDATE, DELETE ON public.pruvs_pdf_jobs, public.pruvs_pdf_parts TO {}'
+                ).format(psycopg.sql.Identifier(runtime.username)))
         connection.execute("SELECT user_id, attempt_key, request_json, mode, session_id, created_at FROM pruvs_checkout_attempts LIMIT 0")
         connection.execute("SELECT id,session_id,user_id,body,created_at FROM public.bill_chat_messages_v7201 LIMIT 0")
 
