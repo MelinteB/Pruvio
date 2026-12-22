@@ -72,7 +72,7 @@ class OCRCapacity:
             self._gate.release()
 
 
-ocr_capacity = OCRCapacity(bounded_integer('PRUVS_OCR_MAX_INFLIGHT', 2, 1, 8))
+ocr_capacity = OCRCapacity(bounded_integer('PRUVS_OCR_MAX_INFLIGHT', 1, 1, 8))
 
 
 # v7.1.20 - Reliable production build identification and readiness.

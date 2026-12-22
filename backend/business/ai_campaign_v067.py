@@ -151,7 +151,8 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
     }
     from .subscription_entitlements import ai_generation
     with ai_generation(db,staff.merchant_id,'text'):
-        result,fallback=generate_copy(body,secret,payload.format,facts['requested_watermark'],
+        from app.workload_limits import campaign
+        result,fallback=campaign.call(generate_copy,body,secret,payload.format,facts['requested_watermark'],
                                       urlopen,45 if source_image else 18)
     return {'draft':result.model_dump(),'criteria':facts,'fallback_used':fallback,
             'source_image_used':bool(source_image),'review_required':True,'published':False,

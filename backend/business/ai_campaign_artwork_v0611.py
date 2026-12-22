@@ -128,7 +128,8 @@ def generate_artwork(payload: ArtworkBrief, staff: Staff = Depends(merchant_acto
     client, cfg = storage()
     from .subscription_entitlements import ai_generation
     with ai_generation(db,staff.merchant_id,'artwork'):
-        raw = request_image(image_prompt(merchant, store, program, payload), secret)
+        from app.workload_limits import campaign
+        raw = campaign.call(request_image, image_prompt(merchant, store, program, payload), secret)
         key = f'campaigns/{staff.merchant_id}/sources/{uuid4().hex}.jpg'
         from .media_assets_v0725 import register_media
         register_media(db,staff.merchant_id,key,'source',commit=False)

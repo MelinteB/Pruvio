@@ -575,7 +575,8 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
             token=reserve(uid,'ocr',plan_catalog(db),plan,
                           use_credits=request.headers.get('X-Pruvs-Use-Credits','false').lower()=='true')
             try:
-                result=receipts.create_standalone_receipt_case(db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review)
+                from app.workload_limits import ocr
+                result=ocr.call(receipts.create_standalone_receipt_case,db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review)
             except HTTPException as exc:
                 finish(token,False)
                 detail=exc.detail if isinstance(exc.detail,dict) else {}
