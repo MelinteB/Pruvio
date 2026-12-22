@@ -9,7 +9,7 @@ import {request,send} from './api';
 
 vi.mock('./api',()=>({headers:()=>({'X-Pruvs-User':'9'}),request:vi.fn(),send:vi.fn(),money:(a,c)=>a+' '+c}));
 vi.mock('./localReceipts',()=>({getLocalReceipt:async()=>null}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();setLanguage('en');vi.restoreAllMocks()});
+afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllGlobals();setLanguage('en');vi.restoreAllMocks()});
 it('shows only owned images and requests both PDFs in the selected language',async()=>{
   setLanguage('ro');
   const item={case_id:7,merchant:'Demo',kind:'receipt',expense_date:'2026-12-10',currency:'RON',claimed_amount:'10',category:'other',source_url:'/receipt/7',can_view_scan:true};
@@ -70,20 +70,31 @@ it('guides corrections and transfers a device photo to the sorted report without
   change('Company trip profile','2');
   expect(screen.getByLabelText('From date').value).toBe('2026-12-01');
   expect(screen.getByLabelText('To date').value).toBe('2026-12-11');
+  fireEvent.click(screen.getByText('3. Review'));
   const generate=screen.getByText('Generate expense report');
   await waitFor(()=>expect(generate.disabled).toBe(false));
-  fireEvent.click(generate);
+  fireEvent.click(screen.getByRole('button',{name:/Fill in .*Business purpose.*Go to field/}));
   expect(document.activeElement.id).toBe('trip-purpose');
   expect(document.getElementById('expense-issue').textContent).toContain('Business purpose');
+  const purpose=screen.getByLabelText('Business purpose');
+  expect(purpose.value).toBe('');
+  fireEvent.keyDown(purpose,{key:'Tab'});
+  expect(purpose.value).toBe('Meet the client to review the project');
   change('Business purpose','Meeting');
+  const title=screen.getByLabelText('Report title');
+  fireEvent.touchEnd(title);fireEvent.touchEnd(title);
+  expect(title.value).toContain('Meeting');
   change('Report title','Test');
+  fireEvent.click(screen.getByText('2. Receipts'));
   fireEvent.click(screen.getByRole('checkbox',{name:/Entire receipt/}));
   change('Expense date','');
+  fireEvent.click(screen.getByText('3. Review'));
   fireEvent.click(generate);
   expect(document.activeElement.id).toBe('date-receipt:7');
   expect(send).not.toHaveBeenCalled();
   change('Expense date','2026-12-03');
   fireEvent.change(screen.getByLabelText('Add photo #1'),{target:{files:[new File(['test'],'bon.png',{type:'image/png'})]}});
+  fireEvent.click(screen.getByText('3. Review'));
   fireEvent.click(screen.getByText('Currency setup'));
   fireEvent.click(screen.getByText('Preview rates'));
   await waitFor(()=>expect(send.mock.calls[0][1].items[0].expense_date).toBe('2026-12-03'));
@@ -108,4 +119,34 @@ it('opens a missing paid receipt directly beyond the first eight images',async()
   await screen.findByLabelText('Adaugă fotografia #11');
   expect(document.activeElement.id).toBe('report-photo-11');
   expect(screen.queryByLabelText('Adaugă fotografia #10')).toBeNull();
+});
+
+it('edits an existing report outside the scan filter with no remaining allowance',async()=>{
+  setLanguage('en');
+  const item={case_id:7,source_id:7,merchant:'Cafe',kind:'receipt',expense_date:'2026-10-10',currency:'RON',available_amount:'10',claimed_amount:'10',vat_amount:'0',paid_by:'employee',eligible:true,category:'other',source_url:'/receipt/7',can_view_scan:true,has_original:false};
+  const saved={id:22,title:'Trip A',company:{id:5,name:'Acme'},items:[item],totals:{RON:'10'},details:{purpose:'Client',departure_date:'2026-12-01',return_date:'2026-12-05'},created_at:'2026-12-10',revision:3};
+  request.mockImplementation(async url=>{
+    if(url==='/expenses/companies')return [saved.company];
+    if(url==='/expenses/trip-profiles')return [];
+    if(url.startsWith('/expenses/sources/tree?'))return {rows:[],has_more:false};
+    return {...saved};
+  });
+  send.mockImplementation(async (url,payload)=>{saved.title=payload.title;return {id:22}});
+  render(<MemoryRouter initialEntries={['/expenses/22']}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan:'free',usage:{expense_report:{remaining:0}}}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByText('Edit report'));
+  const title=await screen.findByLabelText('Report title');
+  expect(title.value).toBe('Trip A');
+  fireEvent.change(title,{target:{value:'Trip B'}});
+  fireEvent.change(screen.getByLabelText('Departure date'),{target:{value:'2026-12-02'}});
+  fireEvent.change(screen.getByLabelText('Return date'),{target:{value:'2026-12-09'}});
+  fireEvent.click(screen.getByText('2. Receipts'));
+  expect(screen.getByLabelText('From date').value).toBe('2026-12-02');
+  expect(screen.getByLabelText('To date').value).toBe('2026-12-09');
+  expect(screen.getByLabelText('Expense date').value).toBe('2026-10-10');
+  fireEvent.click(screen.getByText('3. Review'));
+  const save=screen.getByText('Save changes');
+  await waitFor(()=>expect(save.disabled).toBe(false));
+  fireEvent.click(save);
+  await screen.findByText('Trip B');
+  expect(send).toHaveBeenCalledWith('/expenses/reports/22',expect.objectContaining({title:'Trip B',revision:3,items:[expect.objectContaining({source_id:7})]}),'PUT');
 });

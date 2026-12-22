@@ -15,7 +15,7 @@ from app.services.receipt_storage import is_cloud, read_paid
 from xml.sax.saxutils import escape
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
 from pypdf.errors import PdfReadError
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -65,6 +65,13 @@ def page_number(c, doc):
     c.drawRightString(right-size-1*mm, 23*mm, doc.label('Powered by Pruvs'))
     c.linkURL(CORE_URL, (right-size-28*mm, 6*mm, right, 31*mm), relative=0)
     c.restoreState()
+
+
+def receipt_link(report_id, snapshot, number):
+    # Before the first edit, older links use the original ordinal.
+    if snapshot.get('revision'):
+        return f"{CORE_URL}expenses/{report_id}?case={snapshot['items'][number-1]['case_id']}"
+    return f'{CORE_URL}expenses/{report_id}?receipt={number}'
 
 
 def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=False):
@@ -171,7 +178,7 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
     rows = []
     for n,item in enumerate(items,1):
         # Only the report owner can resolve a link outside the PDF. Never embed a storage URL.
-        href = f'{CORE_URL}expenses/{report_id}?receipt={n}'
+        href = receipt_link(report_id,snapshot,n)
         supplier = [p(item.get('merchant') or tr('Receipt'),8,True,href=href)]
         for label,key in [('Ref','invoice_number'),('Purpose','business_reason'),('Notes','notes')]:
             if item.get(key):
@@ -230,7 +237,7 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
 
 
 def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
-    """Keep a tall receipt legible by placing consecutive strips on separate A4 pages."""
+    """Fit the complete photograph within a single A4 page without cropping."""
     output = BytesIO()
     c = canvas.Canvas(output, pagesize=A4)
     with Image.open(path) as opened:
@@ -239,27 +246,21 @@ def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
         image = ImageOps.exif_transpose(opened).convert('RGB')
         width,height=image.size
         tr = ReportLanguage(lang)
-        strip = max(1,int(width*1.34))
-        if height > strip * 100:
-            raise ValueError('Receipt image exceeds 100 pages.')
-        for top in range(0,height,strip):
-            part=image.crop((0,top,width,min(height,top+strip)))
-            available_w,available_h=A4[0]-34*mm,A4[1]-50*mm
-            if item:
-                c.setFont('PruvsBold',10)
-                c.setFillColor(NAVY)
-                label = f"{tr('Expense report')} #{report_id}    /    {tr('Expense')} #{number}"
-                c.drawString(17*mm,A4[1]-14*mm,label)
-                c.setFont('Pruvs',9)
-                c.drawRightString(A4[0]-17*mm,A4[1]-14*mm,
-                                  f"{tr.day(item.get('expense_date',''))}    /    {tr.money(item['claimed_amount'])} {item['currency']}")
-                c.setStrokeColor(colors.HexColor('#dce4ef'))
-                c.line(17*mm,A4[1]-18*mm,A4[0]-17*mm,A4[1]-18*mm)
-                c.drawRightString(A4[0]-17*mm,12*mm,f"{top//strip+1} / {(height+strip-1)//strip}")
-            scale=min(available_w/part.width,available_h/part.height)
-            w,h=part.width*scale,part.height*scale
-            c.drawImage(ImageReader(part),(A4[0]-w)/2,(A4[1]-h)/2,width=w,height=h)
-            c.showPage()
+        available_w,available_h=A4[0]-34*mm,A4[1]-50*mm
+        if item:
+            c.setFont('PruvsBold',10)
+            c.setFillColor(NAVY)
+            label = f"{tr('Expense report')} #{report_id}    /    {tr('Expense')} #{number}"
+            c.drawString(17*mm,A4[1]-14*mm,label)
+            c.setFont('Pruvs',9)
+            c.drawRightString(A4[0]-17*mm,A4[1]-14*mm,
+                              f"{tr.day(item.get('expense_date',''))}    /    {tr.money(item['claimed_amount'])} {item['currency']}")
+            c.setStrokeColor(colors.HexColor('#dce4ef'))
+            c.line(17*mm,A4[1]-18*mm,A4[0]-17*mm,A4[1]-18*mm)
+        scale=min(available_w/image.width,available_h/image.height)
+        w,h=image.width*scale,image.height*scale
+        c.drawImage(ImageReader(image),(A4[0]-w)/2,(A4[1]-h)/2,width=w,height=h)
+        c.showPage()
     c.save();output.seek(0)
     return output
 
@@ -327,8 +328,26 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
             first=len(writer.pages)
             if not len(document.pages):
                 raise ValueError('Empty receipt')
+            if extension == '.pdf':
+                # Preserve each original PDF page, including its rotation and box offset.
+                for page in document.pages:
+                    if page.rotation:
+                        page.transfer_rotation_to_content()
+                    box = page.cropbox
+                    w,h = float(box.width),float(box.height)
+                    if min(w,h)<=0:
+                        raise ValueError('Invalid receipt page.')
+                    scale = min(A4[0]/w, A4[1]/h)
+                    page.add_transformation(Transformation().translate(-float(box.left),-float(box.bottom))
+                        .scale(scale).translate((A4[0]-w*scale)/2,(A4[1]-h*scale)/2))
+                    page.mediabox.lower_left = (0,0)
+                    page.mediabox.upper_right = A4
+                    page.cropbox = page.mediabox
+                    # Uploaded links and actions must not overlay the report.
+                    page.pop('/Annots',None)
+                    page.pop('/AA',None)
             writer.append(document, outline_item=f'{tr("Expense")} {number} | {tr.day(item.get("expense_date", ""))}')
-            for annotation in links.get(f'{CORE_URL}expenses/{report_id}?receipt={number}',[]):
+            for annotation in links.get(receipt_link(report_id,snapshot,number),[]):
                 del annotation['/A']
                 annotation[NameObject('/Dest')]=ArrayObject([writer.pages[first].indirect_reference,NameObject('/Fit')])
         except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError,PdfReadError) as exc:

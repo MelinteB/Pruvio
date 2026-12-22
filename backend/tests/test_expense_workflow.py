@@ -88,7 +88,7 @@ class ExpenseWorkflow(TestCase):
             Image.new('RGB',(200,500),'white').save(scan)
             with patch.object(expense_pdf,'resolve_document_path',return_value=scan):
                 pdf=PdfReader(expense_pdf.render_expense_pdf(db,7,25,sample(),datetime(2026,12,16)))
-                self.assertEqual(len(pdf.pages),3)
+                self.assertEqual(len(pdf.pages),2)
                 self.assertIn('Expense 1',pdf.outline[0].title)
                 scan.write_bytes(b'broken')
                 with self.assertRaisesRegex(ValueError,'Cannot attach scan #1'):

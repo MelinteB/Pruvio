@@ -397,13 +397,32 @@ def prior_report(db, uid, company_id, request_id):
 
 @router.post('/reports')
 def create_report(request: Request, body: dict, identity=Depends(current), db=Depends(get_db)):
+    return save_report(request, body, identity, db)
+
+
+@router.put('/reports/{report_id}')
+def update_report(report_id: int, request: Request, body: dict, identity=Depends(current), db=Depends(get_db)):
+    row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
+    if not row:
+        raise HTTPException(404, 'Expense report not found.')
+    return save_report(request, body, identity, db, row)
+
+
+def save_report(request, body, identity, db, existing=None):
     uid = identity[0].id
+    if existing is not None:
+        original = existing.snapshot_json
+        previous_snapshot = json.loads(original)
+        if body.get('revision') != previous_snapshot.get('revision', 0):
+            raise HTTPException(409, 'Report changed. Reopen it before editing.')
+        if body.get('company_id') != existing.company_id:
+            raise ValueError('Keep the original company for this report.')
     if type(body.get('company_id')) is not int:
         raise ValueError('Choose a company profile from your account.')
     profile = db.query(ExpenseCompany).filter_by(id=body.get('company_id'), user_id=uid).first()
     if not profile:
         raise ValueError('Choose a company profile from your account.')
-    request_id = body.get('request_id')
+    request_id = body.get('request_id') if existing is None else None
     if request_id is not None:
         if not isinstance(request_id,str) or not re.fullmatch('[a-f0-9]{32}',request_id):
             raise ValueError('Invalid expense request identifier.')
@@ -484,7 +503,7 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
     dates = sorted({row['fx_date'] for row in rows if row['fx_date']})
     links = sorted({BNR.format(day[:4]) if provider=='bnr' else ECB for day in dates})
     snapshot = {'title': title, 'employee': identity[0].name, 'company': format_company(profile),
-                'trip_profile':trip.name if trip else None,
+                'trip_profile':trip.name if trip else None, 'trip_profile_id':trip.id if trip else None,
                 'details': details, 'items': rows, 'totals': {k: str(v) for k, v in totals.items()},
                 'reference_conversion': {'currency': report_currency, 'total': str(converted), 'provider':provider,
                                          'manual':bool(overrides), 'overrides':overrides,
@@ -495,6 +514,22 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
                 'employee_paid': {k: str(v) for k, v in reimburse.items()},
                 'reimbursement': {k: str(v - (Decimal(details['advance_amount']) if k == details['advance_currency'] else 0))
                                   for k, v in reimburse.items()}}
+    if existing is not None:
+        # Keep the create retry key first for prior_report. Revalidate every source
+        # and conversion above, then atomically replace only the revision we read.
+        snapshot['revision'] = previous_snapshot.get('revision', 0) + 1
+        snapshot['original_order'] = previous_snapshot.get('original_order') or [
+            i['case_id'] for i in sorted(previous_snapshot['items'], key=lambda i: (i['expense_date'], i['case_id']))]
+        if previous_snapshot.get('request_id'):
+            snapshot = {'request_id':previous_snapshot['request_id'], **snapshot}
+        report_id = existing.id
+        changed = db.query(ExpenseReport).filter_by(id=report_id, user_id=uid, snapshot_json=original).update(
+            {'title':title, 'snapshot_json':json.dumps(snapshot, ensure_ascii=False)}, synchronize_session=False)
+        if changed != 1:
+            db.rollback()
+            raise HTTPException(409, 'Report changed. Reopen it before editing.')
+        db.commit()
+        return {'id':report_id, 'revision':snapshot['revision']}
     if request_id:
         # Serialize retries for this profile after rate fetching and before metering.
         locked = db.query(ExpenseCompany.id).filter_by(id=profile.id,user_id=uid).with_for_update().first()
