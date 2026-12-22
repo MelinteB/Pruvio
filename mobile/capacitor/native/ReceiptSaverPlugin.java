@@ -60,4 +60,121 @@ public class ReceiptSaverPlugin extends Plugin {
             call.resolve(response);
         }, "ReceiptSaver").start();
     }
+
+    private OutputStream output;
+    private String token;
+    private Uri destination;
+    private boolean picking;
+
+    @PluginMethod
+    public synchronized void openReport(PluginCall call) {
+        String type = call.getString("type", "");
+        String name = call.getString("filename", "");
+        if (picking || output != null ||
+            !(("application/pdf".equals(type) && name.matches("pruvs-expense-[0-9]+(-summary)?[.]pdf"))
+            || ("text/csv".equals(type) && name.matches("pruvs-expense-[0-9]+[.]csv")))) {
+            call.reject("Cannot start report export");
+            return;
+        }
+        picking = true;
+        try {
+            startActivityForResult(call, new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(type)
+                .putExtra(Intent.EXTRA_TITLE, name), "pickReport");
+        } catch (RuntimeException e) {
+            picking = false;
+            call.reject("Cannot open file picker", e);
+        }
+    }
+
+    @ActivityCallback
+    private synchronized void pickReport(PluginCall call, ActivityResult result) {
+        picking = false;
+        if (call == null) return;
+        if (result.getResultCode() == Activity.RESULT_CANCELED) {
+            call.resolve(new JSObject());
+            return;
+        }
+        Uri uri = result.getData() == null ? null : result.getData().getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null || !"content".equals(uri.getScheme())) {
+            call.reject("No report destination");
+            return;
+        }
+        try {
+            output = getContext().getContentResolver().openOutputStream(uri, "wt");
+            if (output == null) throw new IOException("Cannot open report destination");
+            destination = uri;
+            token = java.util.UUID.randomUUID().toString();
+            JSObject response = new JSObject();
+            response.put("token", token);
+            call.resolve(response);
+        } catch (IOException | RuntimeException e) {
+            call.reject("Cannot open report destination", e);
+        }
+    }
+
+    @PluginMethod
+    public synchronized void writeReport(PluginCall call) {
+        String data = call.getString("data", "");
+        if (token == null || !token.equals(call.getString("token")) || data.isEmpty() || data.length() > 262144) {
+            call.reject("Invalid report data");
+            return;
+        }
+        try {
+            output.write(Base64.decode(data, Base64.NO_WRAP));
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            call.reject("Cannot write report", e);
+        }
+    }
+
+    private void releaseReport(boolean abort) throws IOException {
+        try {
+            if (output != null) output.close();
+        } finally {
+            output = null;
+            token = null;
+            Uri uri = destination;
+            destination = null;
+            if (abort && uri != null) {
+                try { android.provider.DocumentsContract.deleteDocument(getContext().getContentResolver(), uri); }
+                catch (Exception ignored) { /* Some storage providers disallow removal. */ }
+            }
+        }
+    }
+
+    @PluginMethod
+    public synchronized void closeReport(PluginCall call) {
+        if (token == null || !token.equals(call.getString("token"))) {
+            call.reject("Invalid report destination");
+            return;
+        }
+        try {
+            releaseReport(Boolean.TRUE.equals(call.getBoolean("abort", false)));
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            call.reject("Cannot finish report", e);
+        }
+    }
+
+    @Override
+    protected synchronized void handleOnDestroy() {
+        try { releaseReport(true); } catch (Exception ignored) {}
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void printReport(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                android.print.PrintManager manager = (android.print.PrintManager)
+                    getActivity().getSystemService(android.content.Context.PRINT_SERVICE);
+                String title = "Pruvs";
+                manager.print(title, getBridge().getWebView().createPrintDocumentAdapter(title), null);
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("Cannot open print dialog", e);
+            }
+        });
+    }
 }

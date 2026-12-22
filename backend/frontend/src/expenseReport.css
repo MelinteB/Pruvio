@@ -1,0 +1,16 @@
+.expense-print {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.expense-print .report-balances section {border-inline-start:4px solid #3971de}
+.expense-print .table-scroll {max-width:100%;overflow:auto}
+.expense-print .table-scroll th {text-align:start}
+.expense-print .table-scroll :is(td,th) {vertical-align:top;padding:.65rem}
+.expense-print .table-scroll td:nth-last-child(2) {white-space:nowrap}
+.expense-print .row.wrap {gap:.6rem;flex-wrap:wrap}
+.expense-warning button {display:block;margin-block:.6rem}
+@media print {
+  .expense-print .table-scroll {overflow:visible}
+  .expense-print .table-scroll table {width:100%;min-width:0;table-layout:fixed;font-size:8pt}
+  .expense-print .table-scroll :is(td,th) {white-space:normal!important;padding:4pt;overflow-wrap:anywhere}
+  .expense-print thead {display:table-header-group}
+  .expense-print tr,.expense-print .signatures {break-inside:avoid}
+  .expense-print h2 {break-after:avoid}
+}
