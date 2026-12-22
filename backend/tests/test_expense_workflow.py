@@ -1,5 +1,5 @@
 """Offline regression checks for expense calculation, export and retry behavior."""
-from datetime import datetime
+from datetime import datetime, date
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import TestCase
@@ -37,13 +37,13 @@ class ExpenseWorkflow(TestCase):
 
     def test_mixed_uses_one_published_table(self):
         rates=('2026-12-15',{'RON':Decimal(1),'EUR':Decimal('5.1')})
-        with patch('app.services.reference_fx.bnr_rates',return_value=rates) as fetch:
-            result=expenses.preview_report(dict(items=[dict(currency=c,claimed_amount='1.00')
+        with patch('app.services.expense_rates.archive',return_value={date(2026,12,15):rates[1]}) as fetch:
+            result=expenses.preview_report(dict(items=[dict(currency=c,claimed_amount='1.00',expense_date='2026-12-15')
                 for c in ('EUR','EUR','USD','RON')],fx_settings={'overrides':{'USD':'4.25'}}))
             fetch.assert_called_once()
             self.assertEqual(result['total'],'15.45')
-            self.assertFalse(result['quotes']['EUR']['manual'])
-            self.assertEqual(result['quotes']['EUR']['date'],rates[0])
+            self.assertFalse(result['quotes']['EUR:2026-12-15']['manual'])
+            self.assertEqual(result['quotes']['EUR:2026-12-15']['date'],rates[0])
 
     def test_invalid_claims_and_overrides(self):
         for value in ('0','-1','1.111','NaN','Infinity','1000000001'):
@@ -122,3 +122,48 @@ class ExpenseWorkflow(TestCase):
             self.assertIn(phrase,text)
             self.assertNotIn('Summary only',text)
             self.assertNotIn('Rezumat',text)
+
+class DatedRates(TestCase):
+    def setUp(self):
+        self.items=[dict(currency='EUR',claimed_amount='10',expense_date=d,date='2026-12-21')
+                    for d in ('2026-12-11','2026-12-14','2026-12-13')]
+        self.archive={date(2026,12,11):{'EUR':Decimal('5.1'),'RON':Decimal(1)},
+                      date(2026,12,14):{'EUR':Decimal('5.2'),'RON':Decimal(1)}}
+
+    def test_expense_day_not_scan_day_or_generation_day(self):
+        with patch('app.services.expense_rates.archive',return_value=self.archive) as fetch:
+            preview=expenses.preview_report({'items':self.items})
+            fetch.assert_called_once_with('bnr',2026)
+            total,_,_,published,quotes=expenses.convert_rows(self.items,'RON',{})
+        self.assertEqual(preview['total'],'154.00')
+        self.assertEqual(str(total),preview['total'])
+        self.assertIsNone(published)
+        self.assertEqual(len(quotes),3)
+        self.assertEqual(self.items[-1]['fx_requested_date'],'2026-12-13')
+        self.assertEqual(self.items[-1]['fx_date'],'2026-12-11')
+        self.assertEqual([i['fx_date'] for i in self.items],[i['fx_date'] for i in preview['lines']])
+
+    def test_single_rate_date_and_no_mutation(self):
+        with patch('app.services.expense_rates.archive',return_value=self.archive):
+            preview=expenses.preview_report({'items':self.items,'fx_settings':
+                         {'date_mode':'fixed','rate_date':'2026-12-14'}})
+        self.assertEqual(preview['total'],'156.00')
+        self.assertEqual(len(preview['quotes']),1)
+        self.assertEqual(preview['lines'][0]['expense_date'],'2026-12-11')
+        self.assertEqual(preview['lines'][0]['fx_date'],'2026-12-14')
+
+    def test_rejects_bad_dates_without_using_latest(self):
+        with patch('app.services.expense_rates.archive',return_value=self.archive),patch('app.services.reference_fx.bnr_rates') as latest:
+            for value in (None, '', '2026-02-29','2026-12-10','2026-12-22','2999-01-01',42):
+                with self.subTest(value=value),self.assertRaises(ValueError):
+                    expenses.preview_report({'items':self.items,'fx_settings':{'date_mode':'fixed','rate_date':value}})
+            latest.assert_not_called()
+
+    def test_pdf_rate_date(self):
+        report=sample()
+        report['reference_conversion']=dict(currency='EUR',total='2.16',date_mode='fixed',rate_date='2026-12-13')
+        report['items'][0].update(converted_amount='2.16',fx_provider='bnr',fx_date='2026-12-11',fx_rate='0.2')
+        pdf=PdfReader(expense_pdf.summary_pdf(25,report,datetime(2026,12,18),None,lang='ro'))
+        content=' '.join(page.extract_text() for page in pdf.pages)
+        for word in ('Data cursului valutar','13.12.2026','11.12.2026','10.12.2026'):
+            self.assertIn(word,content)

@@ -312,9 +312,8 @@ def details_input(body):
 
 
 def convert_rows(rows, report_currency, body):
-    # Round each claim separately using one published table, both here and at save.
-    from app.services.reference_fx import reference_quote, bnr_rates
-    from app.services.ecb_fx import rates as ecb_rates
+    from app.services.reference_fx import reference_quote
+    from app.services.expense_rates import rate_day, tables_for
     fx_settings = body.get('fx_settings') or {}
     if not isinstance(fx_settings, dict):
         raise ValueError('Invalid currency setup.')
@@ -329,20 +328,35 @@ def convert_rows(rows, report_currency, body):
     used = {row['currency'] for row in rows if row['currency'] != report_currency}
     if set(overrides) - used:
         raise ValueError('A manual rate does not match a selected expense currency.')
-    table = (bnr_rates() if provider == 'bnr' else ecb_rates()) if used-set(overrides) else None
+    mode = fx_settings.get('date_mode', 'expense')
+    if mode not in ('expense','fixed'):
+        raise ValueError('Invalid exchange rate date mode.')
+    fixed = rate_day(fx_settings.get('rate_date')) if mode == 'fixed' else None
+    automatic = used - set(overrides)
+    days = [(fixed or rate_day(row.get('expense_date'))) if row['currency'] in automatic else None
+            for row in rows]
+    tables = tables_for(provider, {d for d in days if d})
     converted = Decimal('0')
     quotes = {}
-    for row in rows:
-        conversion = reference_quote(row['claimed_amount'], row['currency'], report_currency,
-                                     provider, overrides.get(row['currency']), table=table)
-        quotes[row['currency']] = {k: conversion[k] for k in ('rate','manual','date','provider')}
+    published = set()
+    for row, day in zip(rows, days):
+        currency = row['currency']
+        conversion = reference_quote(row['claimed_amount'], currency, report_currency,
+                                     provider, overrides.get(currency), table=tables[day] if day else None)
+        requested = day.isoformat() if day else None
+        row['fx_requested_date'] = requested
+        if conversion['date']:
+            published.add(conversion['date'])
+        key = currency + ':' + requested if requested else currency
+        quotes[key] = {**{k:conversion[k] for k in ('rate','manual','date','provider')},
+                       'currency':currency,'requested_date':requested}
         row['converted_amount'] = conversion['converted']
         row['fx_rate'] = conversion['rate']
         row['fx_date'] = conversion['date']
         row['fx_manual'] = conversion['manual']
         row['fx_provider'] = conversion['provider']
         converted += Decimal(conversion['converted'])
-    return converted, provider, overrides, table[0] if table else None, quotes
+    return converted, provider, overrides, next(iter(published)) if len(published)==1 else None, quotes
 
 
 @router.post('/preview')
@@ -355,9 +369,9 @@ def preview_report(body: dict, identity=Depends(current)):
     for item in items:
         if not isinstance(item,dict) or not re.fullmatch('[A-Z]{3}',str(item.get('currency',''))):
             raise ValueError('Invalid expense currency.')
-        rows.append({'currency':item['currency'], 'claimed_amount':str(amount(item.get('claimed_amount')))})
+        rows.append({'currency':item['currency'], 'expense_date':item.get('expense_date'), 'claimed_amount':str(amount(item.get('claimed_amount')))})
     total, _, _, _, quotes = convert_rows(rows, target, body)
-    return {'total':str(total), 'quotes':quotes}
+    return {'total':str(total), 'quotes':quotes, 'lines':rows}
 
 
 def prior_report(db, uid, company_id, request_id):
@@ -451,14 +465,20 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
             raise ValueError('Advance currency must match an employee-paid expense currency.')
     rows.sort(key=lambda item: (item['expense_date'], item['case_id'], item['source_id']))
     converted, provider, overrides, published, _ = convert_rows(rows, report_currency, body)
+    from app.services.expense_rates import BNR, ECB
+    settings = body.get('fx_settings') or {}
+    mode = settings.get('date_mode','expense')
+    dates = sorted({row['fx_date'] for row in rows if row['fx_date']})
+    links = sorted({BNR.format(day[:4]) if provider=='bnr' else ECB for day in dates})
     snapshot = {'title': title, 'employee': identity[0].name, 'company': format_company(profile),
                 'trip_profile':trip.name if trip else None,
                 'details': details, 'items': rows, 'totals': {k: str(v) for k, v in totals.items()},
                 'reference_conversion': {'currency': report_currency, 'total': str(converted), 'provider':provider,
                                          'manual':bool(overrides), 'overrides':overrides,
-                                         'date': published,
-                                         'source': ('BNR' if provider=='bnr' else 'ECB') if published else ('Manual rates' if overrides else 'Same currency'),
-                                         'source_url': ('https://curs.bnr.ro/nbrfxrates.xml' if provider=='bnr' else 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml') if published else None},
+                                         'date':published, 'dates':dates, 'date_mode':mode,
+                                         'rate_date':settings.get('rate_date') if mode=='fixed' else None,
+                                         'source':provider.upper() if dates else ('Manual rates' if overrides else 'Same currency'),
+                                         'source_urls':links,'source_url':links[0] if len(links)==1 else None},
                 'employee_paid': {k: str(v) for k, v in reimburse.items()},
                 'reimbursement': {k: str(v - (Decimal(details['advance_amount']) if k == details['advance_currency'] else 0))
                                   for k, v in reimburse.items()}}

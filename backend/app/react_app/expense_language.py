@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 RO = {
+    'Exchange rate date':'Data cursului valutar','Each expense date':'Data fiecărei cheltuieli',
     'Expense report':'Decont de cheltuieli', 'Expense':'Cheltuială', 'Powered by Pruvs':'Generat cu Pruvs',
     'Expense period':'Perioada cheltuielilor', 'Settlement by currency':'Decontare pe monede',
     'Unit':'Valută','Claim':'Total solicitat','VAT included':'TVA inclusă','Company paid':'Plătit de firmă',

@@ -174,6 +174,10 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
         claim = [cash(item['claimed_amount'],True),p(code,7,False,muted,2)]
         if ref and code != ref['currency'] and item.get('converted_amount'):
             claim.append(p(f"{tr.money(item['converted_amount'])} {ref['currency']}",6.8,False,blue,2))
+            if item.get('fx_date'):
+                claim.append(p(f"{item['fx_provider'].upper()} {tr.day(item['fx_date'])}",6.5,False,muted,2))
+            elif item.get('fx_manual'):
+                claim.append(p(tr('Manual rate'),6.5,False,muted,2))
         rows.append([p(n,7,True,blue),[p(tr.day(item.get('expense_date','')),7),
                      p(tr('Split share' if item.get('kind')=='bill' else 'Receipt'),7,False,muted)],
                      supplier,category,claim,cash(item.get('vat_amount') or 0)])
@@ -185,6 +189,10 @@ def summary_pdf(report_id, snapshot, created_at, annexes, lang='en', *, local=Fa
                  for i in items if i.get('fx_rate') and i['currency'] != ref['currency'])
         if rates:
             section('Reference rates')
+            if ref.get('date_mode') == 'fixed':
+                line('Exchange rate date',tr.day(ref['rate_date']))
+            elif ref.get('date_mode') == 'expense':
+                line('Exchange rate date',tr('Each expense date'))
             for code,rate,provider,day in rates:
                 rate_text = str(rate).replace('.', ',') if tr.ro else rate
                 line(provider,f"1 {code} = {rate_text} {ref['currency']}",tr.day(day))
