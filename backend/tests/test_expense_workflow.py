@@ -187,6 +187,7 @@ class ReceiptLinks(TestCase):
                     self.assertIn('https://pruvs.io/expenses/25?receipt=1',[a.get('/A',{}).get('/URI') for a in links])
 
 class ReportEditing(TestCase):
+    @patch.dict('sys.modules', {'app.react_app.commerce':SimpleNamespace(account_plan=lambda db,uid:'plus')})
     def test_owner_revision_and_metering(self):
         import json
         db=MagicMock()
@@ -242,3 +243,21 @@ class ReportEditing(TestCase):
             self.assertIn('Original receipt',page.extract_text())
             self.assertAlmostEqual(float(page.mediabox.width),595.28,places=1)
             self.assertAlmostEqual(float(page.mediabox.height),841.89,places=1)
+
+    def test_edit_requires_paid_account_even_with_credits_or_forged_plan(self):
+        db=MagicMock()
+        db.query.return_value.filter_by.return_value.first.return_value=SimpleNamespace(id=35)
+        identity=[SimpleNamespace(id=9)]
+        for plan in ('free',None,'unknown','plus','business','pro'):
+            account_plan=MagicMock(return_value=plan)
+            with patch.dict('sys.modules',{'app.react_app.commerce':SimpleNamespace(account_plan=account_plan)}), patch.object(expenses,'save_report') as save:
+                body={'plan':'pro','credits':999}
+                if plan in ('plus','business','pro'):
+                    expenses.update_report(35,None,body,identity,db)
+                    save.assert_called_once()
+                else:
+                    with self.assertRaises(expenses.HTTPException) as denied:
+                        expenses.update_report(35,None,body,identity,db)
+                    self.assertEqual(denied.exception.status_code,403)
+                    save.assert_not_called()
+                account_plan.assert_called_once_with(db,9)

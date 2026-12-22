@@ -348,6 +348,10 @@ export function ExpenseNew({initial,localFiles={},onCancel,onSaved}){
       Promise.resolve().then(()=>refreshMembership?.()).catch(()=>{});
     }catch(e){
       if(e.status===402)Promise.resolve().then(()=>refreshMembership?.()).catch(()=>{});
+      if(edit&&e.code==='expense_edit_plan'){
+        setSaveError(ro?'Pentru a edita deconturile salvate ai nevoie de Plus sau Pro.':'Editing saved expense reports requires Plus or Pro.');
+        return;
+      }
       if(edit&&e.status===409){setSaveError(ro?'Decontul a fost modificat. Redeschide-l înainte de editare.':'Report changed. Reopen it before editing.');return}
       setSaveError(e.status?t(e.message):t('Retry after checking your reports for an existing copy.'));
     }finally{submitting.current=false;setBusy(false)}
@@ -531,7 +535,8 @@ export function ExpenseView(){
     }catch{setPdfError(t('Could not save the report.'))}
   }
   if(report.loading)return <Spinner/>;if(report.error)return <Message error={report.error}/>;if(!r)return null;
-  if(editing)return <ExpenseNew key={r.id} initial={r}
+  const canEdit=['plus','business','pro'].includes(membership?.plan);
+  if(editing&&canEdit)return <ExpenseNew key={r.id} initial={r}
     localFiles={Object.fromEntries(Object.entries(files).map(([n,file])=>[r.items[n].case_id,file]))}
     onCancel={()=>setEditing(false)} onSaved={async()=>{
       setPhotos({scope,files:{}});setFocus(null);setPdfReady(false);setPdfError('');
@@ -546,7 +551,7 @@ export function ExpenseView(){
   const vatTotals=new Map();
   for(const item of r.items)vatTotals.set(item.currency,(vatTotals.get(item.currency)||0)+Math.round(Number(item.vat_amount||0)*100));
   const travel=Object.entries(detailLabels).filter(([key])=>!['purpose','origin','destination','departure_date','return_date','project','cost_center','approver','advance_amount','advance_currency'].includes(key)&&r.details[key]);
-  return <div className="expense-print">{!r.company.logo_data&&<p className="muted no-print">{t('No logo was saved with this report.')}</p>}{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row wrap no-print"><button disabled={csvBusy||pdfBusy} onClick={()=>setEditing(true)}>{ro?'Editează decontul':'Edit report'}</button><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(true)}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(false)}>{t('Download summary PDF')}</button><button disabled={csvBusy||pdfBusy} onClick={printReport}>{t('Print summary')}</button><button disabled={csvBusy||pdfBusy} onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{free&&eligible>0&&<div className="no-print"><FreeReceiptNotice/><a href="#expense-pictures" onClick={e=>{e.preventDefault();document.getElementById('expense-pictures')?.scrollIntoView?.({block:'start'})}}>{ro?'Imagini ale bonurilor':'Receipt images'} · {Object.keys(files).length} / {eligible}</a></div>}{pdfBusy&&<div className="pdf-assembly no-print" role="status"><Mark kind="report"/>{t('Preparing PDF…')}</div>}{pdfReady&&<div className="no-print"><Message>{t('PDF ready')}</Message></div>}{pdfError&&<Message error={pdfError}/>}
+  return <div className="expense-print">{!r.company.logo_data&&<p className="muted no-print">{t('No logo was saved with this report.')}</p>}{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row wrap no-print">{canEdit?<button disabled={csvBusy||pdfBusy} onClick={()=>setEditing(true)}>{ro?'Editează decontul':'Edit report'}</button>:free?<Link className="secondary" to="/subscription">{ro?'Editează deconturile cu Plus sau Pro':'Edit reports with Plus or Pro'}</Link>:null}<button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(true)}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(false)}>{t('Download summary PDF')}</button><button disabled={csvBusy||pdfBusy} onClick={printReport}>{t('Print summary')}</button><button disabled={csvBusy||pdfBusy} onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{free&&eligible>0&&<div className="no-print"><FreeReceiptNotice/><a href="#expense-pictures" onClick={e=>{e.preventDefault();document.getElementById('expense-pictures')?.scrollIntoView?.({block:'start'})}}>{ro?'Imagini ale bonurilor':'Receipt images'} · {Object.keys(files).length} / {eligible}</a></div>}{pdfBusy&&<div className="pdf-assembly no-print" role="status"><Mark kind="report"/>{t('Preparing PDF…')}</div>}{pdfReady&&<div className="no-print"><Message>{t('PDF ready')}</Message></div>}{pdfError&&<Message error={pdfError}/>}
     <div className="report-balances no-print">{Object.entries(r.totals||{}).map(([currency,total])=><section key={currency}>
       <small>{t('Expense total')}</small><strong>{money(total,currency)}</strong>
       {<span>{t(Number(r.reimbursement?.[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement?.[currency]||0)),currency)}</span>}

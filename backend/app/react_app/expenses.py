@@ -405,6 +405,11 @@ def update_report(report_id: int, request: Request, body: dict, identity=Depends
     row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
     if not row:
         raise HTTPException(404, 'Expense report not found.')
+    from app.react_app.commerce import account_plan
+    # Core stores the Pro entitlement under its legacy business key.
+    if account_plan(db, identity[0].id) not in ('plus', 'business', 'pro'):
+        raise HTTPException(403, detail={'code':'expense_edit_plan',
+            'message':'Editing saved expense reports requires Plus or Pro.'})
     return save_report(request, body, identity, db, row)
 
 

@@ -39,6 +39,9 @@ it('explains Free storage and accepts a local picture without requesting an orig
   vi.stubGlobal('URL',class extends OldURL{static createObjectURL(){return 'blob:device'} static revokeObjectURL(){}});
   render(<MemoryRouter initialEntries={["/expenses/11"]}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan:'free'}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
   const input=await screen.findByLabelText('Adaugă fotografia #1');
+  expect(screen.queryByText('Editează decontul')).toBeNull();
+  expect(screen.getByText('Editează deconturile cu Plus sau Pro').getAttribute('href')).toBe('/subscription');
+  expect(screen.getByText('Descarcă rezumatul PDF').disabled).toBe(false);
   expect(screen.getAllByText(/nu se păstrează în cloud/).length).toBeGreaterThan(0);
   fireEvent.change(input,{target:{files:[new File(['test'],'bon.png',{type:'image/png'})]}});
   expect((await screen.findByAltText('Imagine bon 1')).getAttribute('src')).toBe('blob:device');
@@ -121,7 +124,7 @@ it('opens a missing paid receipt directly beyond the first eight images',async()
   expect(screen.queryByLabelText('Adaugă fotografia #10')).toBeNull();
 });
 
-it('edits an existing report outside the scan filter with no remaining allowance',async()=>{
+it.each(['plus','business','pro'])('edits on %s outside the scan filter with no remaining allowance',async plan=>{
   setLanguage('en');
   const item={case_id:7,source_id:7,merchant:'Cafe',kind:'receipt',expense_date:'2026-10-10',currency:'RON',available_amount:'10',claimed_amount:'10',vat_amount:'0',paid_by:'employee',eligible:true,category:'other',source_url:'/receipt/7',can_view_scan:true,has_original:false};
   const saved={id:22,title:'Trip A',company:{id:5,name:'Acme'},items:[item],totals:{RON:'10'},details:{purpose:'Client',departure_date:'2026-12-01',return_date:'2026-12-05'},created_at:'2026-12-10',revision:3};
@@ -132,7 +135,7 @@ it('edits an existing report outside the scan filter with no remaining allowance
     return {...saved};
   });
   send.mockImplementation(async (url,payload)=>{saved.title=payload.title;return {id:22}});
-  render(<MemoryRouter initialEntries={['/expenses/22']}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan:'free',usage:{expense_report:{remaining:0}}}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/expenses/22']}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan,usage:{expense_report:{remaining:0}}}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
   fireEvent.click(await screen.findByText('Edit report'));
   const title=await screen.findByLabelText('Report title');
   expect(title.value).toBe('Trip A');

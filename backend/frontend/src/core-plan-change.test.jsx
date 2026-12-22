@@ -45,3 +45,11 @@ it('offers a zero-due, cancellable downgrade preview',async()=>{
   fireEvent.click(button('Back'));
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('compares saved expense report editing across all three plans',()=>{
+  mount();
+  for(const key of ['plus','business']){
+    expect(document.querySelector('[data-plan="'+key+'"]').textContent).toContain('Edit saved expense reports without using another report credit');
+  }
+  expect(document.querySelector('[data-plan="free"]').textContent).toContain('Editing requires Plus or Pro.');
+});
