@@ -1,6 +1,7 @@
 """Opt-in receipt coordinates. Deliberately separate from public receipt and split views."""
 import json
 import math
+import os
 from sqlalchemy import Column, Float, ForeignKey, Integer, String, Table, select
 from app.db.database import Base
 
@@ -31,6 +32,10 @@ def parse_location(raw):
     return data
 
 
+def corrections_enabled():
+    return os.getenv('PRUVS_ADMIN_LOCATION_CORRECTIONS', 'true').strip().lower() == 'true'
+
+
 def attach_locations(db, rows, key='id'):
     """Only call after admin authorization and pagination. One lookup per page."""
     if not rows:
@@ -39,7 +44,7 @@ def attach_locations(db, rows, key='id'):
     found = {r.case_id: r for r in db.execute(select(locations).where(locations.c.case_id.in_(keys)))}
     for row in rows:
         location = found.get(row[key])
-        row.update(latitude=location.latitude if location else None,
+        row.update(can_correct_location=corrections_enabled(), latitude=location.latitude if location else None,
                    longitude=location.longitude if location else None,
                    location_source=location.source if location else None)
     return rows

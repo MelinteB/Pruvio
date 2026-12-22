@@ -35,7 +35,7 @@ it('omits coordinates by default and sends only the selected point when enabled'
   }finally{vi.unstubAllGlobals()}
 });
 
-it('accepts Romanian coordinates only for missing locations and makes saved points read-only',async()=>{
+it('accepts Romanian coordinates and hides correction controls without permission',async()=>{
   const {fireEvent}=await import('@testing-library/react');
   const onAssign=vi.fn(),row={id:7,module:'split_bill'};
   const ui=render(<AdminReceiptLocation row={row} onAssign={onAssign}/>);
@@ -48,8 +48,26 @@ it('accepts Romanian coordinates only for missing locations and makes saved poin
   fireEvent.change(ui.getByLabelText('Latitude'),{target:{value:'0'}});
   fireEvent.click(save);
   expect(onAssign).toHaveBeenCalledWith(7,{latitude:0,longitude:-26.1});
+  fireEvent.click(ui.getByText('Cancel'));
   ui.rerender(<AdminReceiptLocation row={{...row,latitude:0,longitude:-26.1,location_source:'admin'}} onAssign={onAssign}/>);
   expect(ui.getByText(/Added later by an admin/)).toBeTruthy();
   expect(ui.queryByRole('button')).toBeNull();
+  ui.unmount();
+});
+
+it.each(['device','manual','admin'])('prefills %s coordinates and submits a guarded correction',async source=>{
+  const {fireEvent}=await import('@testing-library/react');
+  const onAssign=vi.fn();
+  const row={id:8,module:'split_bill',can_correct_location:true,latitude:0,longitude:11,location_source:source};
+  const ui=render(<AdminReceiptLocation row={row} onAssign={onAssign}/>);
+  fireEvent.click(ui.getByText('Edit location'));
+  expect(ui.getByLabelText('Latitude').value).toBe('0.000000');
+  const save=ui.getByText('Save location');
+  expect(save.disabled).toBe(true);
+  fireEvent.change(ui.getByLabelText('Longitude'),{target:{value:'181'}});
+  expect(save.disabled).toBe(true);
+  fireEvent.change(ui.getByLabelText('Longitude'),{target:{value:'26,1025'}});
+  fireEvent.click(save);
+  expect(onAssign).toHaveBeenCalledWith(8,{latitude:0,longitude:26.1025,previous:{latitude:0,longitude:11,source}});
   ui.unmount();
 });
