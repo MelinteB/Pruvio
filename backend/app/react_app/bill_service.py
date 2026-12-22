@@ -18,7 +18,9 @@ from app.models.split_bill_item_assignment import SplitBillItemAssignment
 from app.services.receipt_translation_service import translate_receipt_item_names
 
 
-MONEY_TOLERANCE = 0.05
+from app.react_app.bill_cents import balanced_amounts, minor
+
+MONEY_TOLERANCE = 0.0
 QUANTITY_TOLERANCE = 1e-6
 
 
@@ -600,6 +602,15 @@ def participant_tip(session, item_total, count, role):
     return tip_share
 
 
+def _persist_balanced_amounts(db, session, items):
+    db.flush()
+    assignments = get_session_assignments(db, session)
+    amounts = balanced_amounts(items, assignments, open_bill=session.status == "open")
+    for a in assignments:
+        if amounts[a.id] != minor(a.amount):
+            a.amount = amounts[a.id] / 100
+
+
 def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, ensure_translations: bool = True) -> dict:
     items = get_session_items(db, session)
     if ensure_translations:
@@ -615,9 +626,12 @@ def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, en
         assignments_by_item[assignment.receipt_item_id].append(assignment)
         assignments_by_participant[assignment.participant_id].append(assignment)
 
-    bill_total = round(sum(float(item.total_price or 0) for item in items), 2)
-    assigned_total = round(sum(float(assignment.amount or 0) for assignment in assignments), 2)
-    remaining_total = round(max(0.0, bill_total - assigned_total), 2)
+    amounts = balanced_amounts(items, assignments, open_bill=session.status == "open")
+    bill_cents = sum(minor(item.total_price) for item in items)
+    assigned_cents = sum(amounts.values())
+    bill_total = bill_cents / 100
+    assigned_total = assigned_cents / 100
+    remaining_total = max(0, bill_cents - assigned_cents) / 100
 
     item_rows = []
     for index, item in enumerate(items, start=1):
@@ -634,7 +648,7 @@ def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, en
                 "participant_id": assignment.participant_id,
                 "assigned_to": participant.display_name if participant else "Participant",
                 "quantity": round(quantity, 3),
-                "amount": round(float(assignment.amount or 0), 2),
+                "amount": amounts[assignment.id] / 100,
             })
         assigned_quantity = min(total_quantity, assigned_quantity)
         remaining_quantity = max(0.0, total_quantity - assigned_quantity)
@@ -676,7 +690,7 @@ def get_split_bill_session_summary(db: Session, session: SplitBillSession, *, en
     participant_rows = []
     for participant in participants:
         participant_assignments = assignments_by_participant.get(participant.id, [])
-        item_total = round(sum(float(a.amount or 0) for a in participant_assignments), 2)
+        item_total = sum(amounts[a.id] for a in participant_assignments) / 100
         units_count = 0.0
         for assignment in participant_assignments:
             item = item_by_id.get(assignment.receipt_item_id)
@@ -861,6 +875,8 @@ def save_participant_selection(
             )
         )
 
+    _persist_balanced_amounts(db, session, valid_items)
+
     # A changed allocation requires the participant to explicitly confirm again.
     participant.selection_confirmed_at = None
     # Bump the session revision in the SAME transaction as assignment changes;
@@ -911,6 +927,7 @@ def close_split_bill_session(
     if not summary["can_close"]:
         raise ValueError(summary["close_block_reason"])
 
+    _persist_balanced_amounts(db, session, get_session_items(db, session))
     session.status = "settled"
     session.settled_at = datetime.utcnow()
     session.closed_at = session.settled_at
