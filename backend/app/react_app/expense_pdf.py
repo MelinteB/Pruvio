@@ -244,7 +244,6 @@ def image_pdf(path, report_id=None, number=None, item=None, lang='en'):
         if opened.width * opened.height > 40_000_000:
             raise ValueError('Image dimensions exceed the safe PDF limit.')
         image = ImageOps.exif_transpose(opened).convert('RGB')
-        width,height=image.size
         tr = ReportLanguage(lang)
         available_w,available_h=A4[0]-34*mm,A4[1]-50*mm
         if item:
@@ -328,9 +327,10 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
             first=len(writer.pages)
             if not len(document.pages):
                 raise ValueError('Empty receipt')
+            writer.append(document, outline_item=f'{tr("Expense")} {number} | {tr.day(item.get("expense_date", ""))}')
             if extension == '.pdf':
                 # Preserve each original PDF page, including its rotation and box offset.
-                for page in document.pages:
+                for page in writer.pages[first:]:
                     if page.rotation:
                         page.transfer_rotation_to_content()
                     box = page.cropbox
@@ -346,7 +346,6 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
                     # Uploaded links and actions must not overlay the report.
                     page.pop('/Annots',None)
                     page.pop('/AA',None)
-            writer.append(document, outline_item=f'{tr("Expense")} {number} | {tr.day(item.get("expense_date", ""))}')
             for annotation in links.get(receipt_link(report_id,snapshot,number),[]):
                 del annotation['/A']
                 annotation[NameObject('/Dest')]=ArrayObject([writer.pages[first].indirect_reference,NameObject('/Fit')])

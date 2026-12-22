@@ -185,3 +185,60 @@ class ReceiptLinks(TestCase):
                 else:
                     read.assert_not_called()
                     self.assertIn('https://pruvs.io/expenses/25?receipt=1',[a.get('/A',{}).get('/URI') for a in links])
+
+class ReportEditing(TestCase):
+    def test_owner_revision_and_metering(self):
+        import json
+        db=MagicMock()
+        identity=[SimpleNamespace(id=9,name='Alex')]
+        query=db.query.return_value.filter_by.return_value
+        query.first.return_value=None
+        with self.assertRaises(expenses.HTTPException) as error:
+            expenses.update_report(35,None,{},identity,db)
+        self.assertEqual(error.exception.status_code,404)
+        db.query.return_value.filter_by.assert_called_once_with(id=35,user_id=9)
+        prior=sample()
+        prior['request_id']='a'*32
+        row=SimpleNamespace(id=35,company_id=8,snapshot_json=json.dumps(prior))
+        body=dict(title='Updated',details={'purpose':'Travel'},company_id=8,revision=0,
+                  items=[dict(prior['items'][0],source_id=9,claimed_amount='7.50')])
+        company=SimpleNamespace(id=8,logo_data=None,**{field:'Example' for field in expenses.COMPANY})
+        query.first.side_effect=[row,company,row,company,row]
+        query.update.side_effect=[1,0]
+        with patch.object(expenses,'source',return_value=dict(prior['items'][0],source_id=9,available_amount='10.80')):
+            self.assertEqual(expenses.update_report(35,None,body,identity,db),{'id':35,'revision':1})
+            saved=query.update.call_args.args[0]['snapshot_json']
+            self.assertTrue(saved.startswith('{"request_id":'))
+            self.assertEqual(json.loads(saved)['totals'],{'RON':'7.50'})
+            self.assertEqual(json.loads(saved)['original_order'],[9])
+            db.add.assert_not_called()
+            db.commit.assert_called_once()
+            with self.assertRaises(expenses.HTTPException) as conflict:
+                expenses.update_report(35,None,body,identity,db)
+            self.assertEqual(conflict.exception.status_code,409)
+            db.rollback.assert_called_once()
+            with self.assertRaises(expenses.HTTPException) as stale:
+                expenses.update_report(35,None,dict(body,revision=4),identity,db)
+            self.assertEqual(stale.exception.status_code,409)
+
+    def test_fit_receipts_to_a4(self):
+        from reportlab.pdfgen import canvas
+        db=MagicMock()
+        db.query.return_value.filter.return_value.__iter__.return_value=[SimpleNamespace(id=9)]
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'long.png'
+            Image.new('RGB',(180,1800),'white').save(path)
+            pdf=PdfReader(expense_pdf.image_pdf(path))
+            self.assertEqual(len(pdf.pages),1)
+            self.assertEqual(pdf.pages[0].images[0].image.size,(180,1800))
+            path=Path(folder)/'source.pdf'
+            c=canvas.Canvas(str(path),pagesize=(800,400))
+            c.drawString(10,20,'Original receipt')
+            c.showPage()
+            c.save()
+            with patch.object(expense_pdf,'is_cloud',return_value=False),patch.object(expense_pdf,'resolve_document_path',return_value=path):
+                exported=PdfReader(expense_pdf.render_expense_pdf(db,7,25,dict(sample(),revision=1),datetime(2026,12,16)))
+            page=exported.pages[-1]
+            self.assertIn('Original receipt',page.extract_text())
+            self.assertAlmostEqual(float(page.mediabox.width),595.28,places=1)
+            self.assertAlmostEqual(float(page.mediabox.height),841.89,places=1)

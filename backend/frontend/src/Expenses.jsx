@@ -122,13 +122,13 @@ export function ExpenseNew({initial,localFiles={},onCancel,onSaved}){
   const edit=!!initial;
   const fx=initial?.reference_conversion;
   const [step,setStep]=useState(0);
-  const [attempted,setAttempted]=useState(false);
+  const [attempted,setAttempted]=useState(edit);
   const top=useRef(null);
   const touch=useRef(null);
   const cache=useRef(new Map((initial?.items||[]).map(i=>[sourceKey(i),i])));
   const steps=ro?['Deplasare','Bonuri','Verificare']:['Trip','Receipts','Review'];
   function go(index){
-    setStep(index);
+    setProblem(null);setStep(index);
     top.current?.scrollIntoView?.({block:'start'});
   }
   function example(key,accept){
@@ -318,7 +318,7 @@ export function ExpenseNew({initial,localFiles={},onCancel,onSaved}){
     if(issue){
       if(issue[0]==='row')return focusExpense();
       setStep(issue[0].startsWith('rate-')?2:issue[0]==='expense-tree'?1:0);
-      if(issue[0]==='expense-tree')setOnlySelected(false);
+      if(issue[0]==='expense-tree'){setOnlySelected(false);setSearch('');setPage(0)}
       if(issue[0].startsWith('rate-'))setFxOpen(true);
       setProblem({id:issue[0],message:issue[2]||t(missing)});
       return;
@@ -330,16 +330,16 @@ export function ExpenseNew({initial,localFiles={},onCancel,onSaved}){
       const payload={company_id:Number(company),trip_profile_id:trip?Number(trip):null,
         title,details,report_currency:reportCurrency,fx_settings:fxSettings,
         items:chosen.map(({case_id,...item})=>({...item,vat_amount:item.vat_amount||'0'}))};
-      const fingerprint=JSON.stringify(payload);
-      if(retryKey.current?.fingerprint!==fingerprint){
-        const bytes=crypto.getRandomValues(new Uint8Array(16));
-        retryKey.current={fingerprint,id:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
-      }
       if(edit){
         await send('/expenses/reports/'+initial.id,{...payload,revision:initial.revision||0},'PUT');
         transferPhotos(user?.id,initial.id,chosen,draftFiles);
         await onSaved();
         return;
+      }
+      const fingerprint=JSON.stringify(payload);
+      if(retryKey.current?.fingerprint!==fingerprint){
+        const bytes=crypto.getRandomValues(new Uint8Array(16));
+        retryKey.current={fingerprint,id:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
       }
       const result=await send('/expenses/reports',{...payload,request_id:retryKey.current.id},'POST',
         {headers:{'X-Pruvs-Use-Credits':exhausted&&useCredits&&canSpend?'true':'false'}});
@@ -384,7 +384,7 @@ export function ExpenseNew({initial,localFiles={},onCancel,onSaved}){
     <nav className="expense-steps" aria-label={ro?'Etapele decontului':'Report steps'}>
       {steps.map((label,n)=><button type="button" disabled={busy||addingCompany} key={n} aria-current={step===n?'step':undefined} onClick={()=>go(n)}>{n+1}. {label}</button>)}
     </nav>
-    {issue&&(attempted||step===2||step===1&&issue[0]!=='expense-tree')&&!fxOpen&&!addingCompany&&createPortal(
+    {issue&&(attempted||step===2||step===1&&issue[0]!=='expense-tree'||step===0&&!!selectedCompany&&issue[0].startsWith('trip-'))&&!fxOpen&&!addingCompany&&createPortal(
       <button type="button" className="expense-float" disabled={loading||busy} onClick={generate}>
         <span aria-live="polite">{guidance}</span><strong>{ro?'Completează':'Go to field'} ↗</strong>
       </button>,document.body)}
@@ -579,7 +579,7 @@ export function ExpenseView(){
         {(r.reference_conversion.source_urls||[r.reference_conversion.source_url]).filter(Boolean).map(url=>
           <a key={url} href={url} target={globalThis.pruvsReceiptSaver?undefined:"_blank"} rel="noreferrer">{t('Reference source')} · {r.reference_conversion.provider?.toUpperCase()} {url.match(/rates(\d{4})/)?.[1]} </a>)}
         <div>{r.items.filter(i=>i.fx_rate&&i.currency!==r.reference_conversion.currency).map((i,n)=><small key={n}>{i.expense_date} · {money(i.claimed_amount,i.currency)} → {money(i.converted_amount,r.reference_conversion.currency)} · 1 {i.currency} = {i.fx_rate} {r.reference_conversion.currency} ({i.fx_manual?t('Manual rate'):((i.fx_provider||'ecb').toUpperCase()+' '+(i.fx_date||''))})<br/></small>)}</div></Panel>}
-    <Panel title={t('Totals by currency')}><div className="table-scroll"><table><thead><tr>{['Currency','Expense total','VAT included','Company paid','Employee paid','Company advance','Balance'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{Object.entries(r.totals).map(([currency,total])=><tr key={currency}><td>{currency}</td><td>{money(total,currency)}</td><td>{money((vatTotals.get(currency)||0)/100,currency)}</td><td>{money(Number(total)-Number(r.employee_paid[currency]||0),currency)}</td><td>{money(r.employee_paid[currency]||0,currency)}</td><td>{r.details.advance_currency===currency?money(r.details.advance_amount,currency):'—'}</td><td>{t(Number(r.reimbursement[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement[currency]||0)),currency)}</td></tr>)}</tbody></table></div><p className="muted">{t('Prepared from saved Pruvs data and your entries. Check original receipts, company policy, VAT treatment, and required signatures before submission.')}</p><div className="signatures"><span>{t('Prepared by')} ____________________</span><span>{t('Approved by')} ____________________</span><span>{t('Date')} ____________________</span></div></Panel>
+    <Panel title={t('Totals by currency')}><div className="table-scroll"><table><thead><tr>{['Currency','Expense total','VAT included','Company paid','Employee paid','Company advance','Balance'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{Object.entries(r.totals).map(([currency,total])=><tr key={currency}><td>{currency}</td><td>{money(total,currency)}</td><td>{money((vatTotals.get(currency)||0)/100,currency)}</td><td>{money(Number(total)-Number(r.employee_paid?.[currency]||0),currency)}</td><td>{money(r.employee_paid?.[currency]||0,currency)}</td><td>{r.details.advance_currency===currency?money(r.details.advance_amount,currency):'—'}</td><td>{t(Number(r.reimbursement?.[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement?.[currency]||0)),currency)}</td></tr>)}</tbody></table></div><p className="muted">{t('Prepared from saved Pruvs data and your entries. Check original receipts, company policy, VAT treatment, and required signatures before submission.')}</p><div className="signatures"><span>{t('Prepared by')} ____________________</span><span>{t('Approved by')} ____________________</span><span>{t('Date')} ____________________</span></div></Panel>
     <ExpensePictures key={scope} report={r} free={free} files={files} focus={focus} disabled={pdfBusy} onChange={changePhoto}/>
     <a className="report-brand" href="https://pruvs.io/" target={globalThis.pruvsReceiptSaver?undefined:"_blank"} rel="noopener noreferrer" aria-label={t('Open Pruvs Core')}>
       <span>Powered by Pruvs<img src="/static/pruvs-logo.png" alt="Pruvs"/></span>
