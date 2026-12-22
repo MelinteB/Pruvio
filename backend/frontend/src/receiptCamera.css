@@ -20,4 +20,12 @@ dialog.receipt-lens[open] {
   stroke-linejoin:round;fill:none;filter:drop-shadow(0 1px 2px #07102255);
 }
 .receipt-lens button.lens-shutter:disabled{background:#243148;color:#bac4d4;opacity:.65}
-.receipt-lens button.lens-shutter:enabled{background:#52e9ab;color:#071022}
+.receipt-lens button.lens-shutter:enabled[data-ready=true]{background:#52e9ab;color:#071022}
+
+.receipt-lens .lens-guide[data-ready=false]{stroke:white;opacity:.78}
+.receipt-lens .lens-manual{
+  position:absolute;bottom:2%;left:50%;transform:translateX(-50%);width:max-content;
+  max-width:90%;text-align:center;font-size:.84rem;padding:.4rem .75rem;
+  color:white;background:#071022dc;border-radius:1rem;pointer-events:none
+}
+.receipt-lens footer button{min-width:0;white-space:normal;overflow-wrap:anywhere}
