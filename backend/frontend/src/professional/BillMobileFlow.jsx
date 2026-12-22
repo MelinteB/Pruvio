@@ -53,14 +53,20 @@ export const itemIsComplete=item=>Number(item.quantity)>0&&Number(item.remaining
 export const filterUnassigned=(items,enabled)=>items.filter(i=>!enabled||!itemIsComplete(i)).slice().sort((a,b)=>Number(itemIsComplete(a))-Number(itemIsComplete(b)));
 export function UnassignedSwitch({checked,count,onChange}) {return <button type="button" className="mobile-unassigned-switch" role="switch" aria-checked={checked} aria-label={t('Only unassigned')} onClick={()=>onChange(!checked)}><Filter size={18} aria-hidden="true"/><strong>{t('Only unassigned')}</strong><small>{count}</small><span className="mobile-switch-track" aria-hidden="true"><span/></span></button>;}
 export function allocationGroups(items, pid, onlyUnassigned, equal, ro){
-  const groups=[[],[],[]];
+  const unassigned=[], partial=[], mine=[], shared=[], others=[];
   const visible=onlyUnassigned&&!equal?items.filter(i=>!itemIsComplete(i)):items;
   for(const item of groupLines(visible)){
     const people=new Set((item.assignments||[]).filter(a=>Number(a.quantity)>0).map(a=>String(a.participant_id)));
-    const shared=equal||item.shared_item||people.size>1;
-    groups[shared?1:people.has(String(pid))?0:2].push(item);
+    if(!equal&&!itemIsComplete(item)){
+      (people.size?partial:unassigned).push(item);
+    }else if(equal||item.shared_item||people.size>1){
+      shared.push(item);
+    }else{
+      (people.has(String(pid))?mine:others).push(item);
+    }
   }
-  const labels=ro?['Alese de mine','Împărțite','Restul produselor']:['My items','Shared','Other items'];
+  const groups=[[...unassigned,...partial],mine,shared,others];
+  const labels=ro?['De împărțit','Alese de mine','Împărțite','Restul produselor']:['Left to split','My items','Shared','Other items'];
   const show=groups.filter(g=>g.length).length>1;
   return groups.flatMap((group,i)=>group.map((item,k)=>({item,heading:show&&k===0?labels[i]:null})));
 }
@@ -118,6 +124,21 @@ export function AllocationItemName({name,fullyAllocated,item,colors,currency,byA
       <span style={owners.length>1&&line?{backgroundImage:'var(--share-ink, var(--share-text))',backgroundClip:'text',WebkitBackgroundClip:'text',color:'transparent'}:undefined}>{name}</span>
     </strong>
   </span>;
+}
+
+export function GroupBreakdown({complete,name,render}){
+  const [expanded,setExpanded]=React.useState(false);
+  const stop=e=>e.stopPropagation();
+  return <>
+    {!complete&&<button type="button" className="allocation-expand allocation-toggle"
+      aria-label={t('Edit')+' '+name} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      <ChevronDown size={16}/>
+    </button>}
+    {(complete||expanded)&&<div className="allocation-originals" onPointerDown={stop}
+      onPointerUp={stop} onPointerMove={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
+      {render()}
+    </div>}
+  </>;
 }
 
 export function AllocationItemCard({item,currency,fullyAllocated,colors,editableSelection,children,byAmount}){

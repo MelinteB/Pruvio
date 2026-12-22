@@ -20,7 +20,7 @@ def migrate(connection, expected_database):
         connection.execute("SET LOCAL search_path TO public, pg_catalog")
         connection.execute("SET LOCAL lock_timeout TO '5s'")
         connection.execute("SET LOCAL statement_timeout TO '30s'")
-        for filename in (*FILES, "c1_expense_logo_7190.sql", "c1_bill_chat_7201.sql", "c1_pdf_jobs.sql", "c1_receipt_location.sql"):
+        for filename in (*FILES, "c1_expense_logo_7190.sql", "c1_bill_chat_7201.sql", "c1_pdf_jobs.sql", "c1_receipt_location.sql", "c1_admin_receipt_location.sql"):
             connection.execute((MIGRATIONS / filename).read_text(encoding="utf-8"))
         connection.execute("SELECT id, user_id, provider, subject, display_name, connected_at, last_used_at FROM pruvs_social_accounts LIMIT 0")
         # Some deployments separate the migration owner and service role.
