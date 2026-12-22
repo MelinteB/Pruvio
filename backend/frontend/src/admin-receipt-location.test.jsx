@@ -34,3 +34,22 @@ it('omits coordinates by default and sends only the selected point when enabled'
     expect(sent[1].has('review')).toBe(true);
   }finally{vi.unstubAllGlobals()}
 });
+
+it('accepts Romanian coordinates only for missing locations and makes saved points read-only',async()=>{
+  const {fireEvent}=await import('@testing-library/react');
+  const onAssign=vi.fn(),row={id:7,module:'split_bill'};
+  const ui=render(<AdminReceiptLocation row={row} onAssign={onAssign}/>);
+  fireEvent.click(ui.getByText('Add location'));
+  const save=ui.getByText('Save location');
+  expect(save.disabled).toBe(true);
+  fireEvent.change(ui.getByLabelText('Latitude'),{target:{value:'91'}});
+  fireEvent.change(ui.getByLabelText('Longitude'),{target:{value:'-26,1'}});
+  expect(save.disabled).toBe(true);
+  fireEvent.change(ui.getByLabelText('Latitude'),{target:{value:'0'}});
+  fireEvent.click(save);
+  expect(onAssign).toHaveBeenCalledWith(7,{latitude:0,longitude:-26.1});
+  ui.rerender(<AdminReceiptLocation row={{...row,latitude:0,longitude:-26.1,location_source:'admin'}} onAssign={onAssign}/>);
+  expect(ui.getByText(/Added later by an admin/)).toBeTruthy();
+  expect(ui.queryByRole('button')).toBeNull();
+  ui.unmount();
+});
