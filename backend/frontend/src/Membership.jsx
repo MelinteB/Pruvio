@@ -41,6 +41,7 @@ export default function Membership(){
   const billing=membership?.billing||{},plans=membership?.plans||{};
   const plan=membership?.plan==='pro'?'business':membership?.plan||'free';
   const language=getLanguage();
+  const copy=(en,ro)=>language==='ro'?ro:en;
   const displayName=key=>(language==='ro'?plans[key]?.name_ro:plans[key]?.name)||planName(key);
   const current=plans[plan];
   const available=membership?.payment_available===true;
@@ -108,7 +109,11 @@ export default function Membership(){
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>
           <p className="psub-muted">{(language==='ro'?item?.description_ro:item?.description)||t('Plan description not configured for this language.')}</p>
           <div className="psub-quota-grid"><div className="psub-quota"><ScanLine size={17}/><strong>{item?.ocr_allowance??'—'}</strong><small>{t('Receipts / month')}</small></div><div className="psub-quota"><FileText size={17}/><strong>{item?.expense_reports??'—'}</strong><small>{t('Reports / month')}</small></div></div>
-          <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
+          <ul className="psub-features">
+            <li><Check size={15}/><span>{paid
+              ?copy('Edit saved expense reports without using another report credit','Editezi deconturile salvate fără să consumi încă un raport din plan')
+              :copy('View and download saved expense reports. Editing requires Plus or Pro.','Poți vizualiza și descărca deconturile salvate. Editarea necesită Plus sau Pro.')}</span></li>
+            <li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
           <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?t('Schedule downgrade'):isPaying&&plan==='plus'&&key==='business'?t('Upgrade now'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>
             {reason&&<small className="psub-muted">{reason}</small>}
             {paid&&!active&&!isPaying&&(!available||!item?.stripe_ready)&&<button type="button" className="secondary psub-secondary-action" disabled={saving||membership?.upgrade_request?.plan===key} onClick={()=>requestPlan(key)}>{membership?.upgrade_request?.plan===key?t('Upgrade request pending'):t('Request admin upgrade')}</button>}

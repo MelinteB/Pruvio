@@ -33,3 +33,22 @@ button.supplier-link {
   outline:2px solid currentColor; outline-offset:3px; border-radius:8px;
 }
 #expense-issue {margin:.5rem 0; font-weight:600}
+
+.expense-editor {scroll-margin-top:6rem;padding-bottom:9rem}
+.expense-editor > [hidden] {display:none!important}
+.expense-editor .expense-steps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;margin:1rem 0}
+.expense-editor .expense-steps button {min-width:0;padding:.6rem .25rem;font-size:clamp(.76rem,3.2vw,.95rem);min-height:44px}
+.expense-editor .expense-steps [aria-current] {background:#205cc4;color:white;border-color:#205cc4}
+.expense-navigation {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
+.expense-editor .expense-example::placeholder {color:#98a3b5;opacity:1;font-weight:400}
+.expense-editor .expense-example {touch-action:manipulation}
+button.expense-float {
+  position:fixed;z-index:1100;bottom:calc(6.6rem + env(safe-area-inset-bottom,0px));
+  right:max(1rem,env(safe-area-inset-right,0px));width:min(26rem,calc(100vw - 2rem));
+  display:flex;align-items:center;justify-content:space-between;gap:.8rem;text-align:left;
+  white-space:normal;overflow-wrap:anywhere;padding:.9rem 1rem;border-radius:1rem;
+  background:#fff5da;border:1px solid #e7ba59;color:#663c08;box-shadow:0 6px 22px #172b491f
+}
+button.expense-float strong {flex-shrink:0;text-decoration:underline}
+@media(min-width:900px){button.expense-float{bottom:1.75rem}}
+.expense-photo-scroll img:not(.zoomed) {object-fit:contain;max-height:68vh;aspect-ratio:210/297;background:white}
