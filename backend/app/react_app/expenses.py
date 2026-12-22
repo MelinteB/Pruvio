@@ -510,25 +510,33 @@ def report(report_id: int, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(404, 'Expense report not found.')
     snapshot = json.loads(row.snapshot_json)
     snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
+    ids = {i.get('case_id') for i in snapshot['items'] if i.get('case_id')}
+    owned = {c.id for c in db.query(Case.id).filter(Case.user_id == identity[0].id,Case.id.in_(ids))}
+    for item in snapshot['items']:
+        item['can_view_scan'] = item.get('case_id') in owned
     snapshot.pop('request_id',None)
     return {'id': row.id, 'created_at': row.created_at.isoformat(), **snapshot}
 
 
 @router.get('/reports/{report_id}/pdf')
-def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True):
+def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True, lang: str = 'en', local: bool = False):
     row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
     if not row:
         raise HTTPException(404, 'Expense report not found.')
+    if local and scans:
+        raise HTTPException(400,'Choose either device photos or server scans.')
+    if lang not in ('ro','en'):
+        raise HTTPException(400,'Unsupported expense report language.')
     from app.react_app.expense_pdf import render_expense_pdf, summary_pdf
     try:
         snapshot = json.loads(row.snapshot_json)
         snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
-        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at)
-                  if scans else summary_pdf(row.id, snapshot, row.created_at, None))
+        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at, lang)
+                  if scans else summary_pdf(row.id, snapshot, row.created_at, None, lang, local=local))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    suffix = '' if scans else '-summary'
+    suffix = '' if scans or local else '-summary'
     return StreamingResponse(output, media_type='application/pdf', headers={
         'Content-Disposition': f'attachment; filename="pruvs-expense-{row.id}{suffix}.pdf"',
-        'Cache-Control': 'private, no-store',
+        'Content-Language': lang, 'Cache-Control': 'private, no-store',
     })

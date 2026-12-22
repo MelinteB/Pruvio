@@ -1,5 +1,5 @@
 import {test, expect} from 'vitest';
-import {bulkSelection,expenseCsv} from './expenseTools';
+import {bulkSelection,expenseCsv,saveExpense} from './expenseTools';
 import {reviewExpenses} from './expenseReview';
 
 const receipt={case_id:1,source_id:1,kind:'receipt',eligible:true,available_amount:'10.00',currency:'RON'};
@@ -24,7 +24,7 @@ test('CSV keeps attribution without exporting split tokens or spreadsheet formul
   expect(csv.includes('/bill/secret')).toBe(false);
   expect(csv.includes("'  =bad")).toBe(true);
   expect(csv.includes('""A"", B')).toBe(true);
-  expect(csv.includes('bill #4')).toBe(true);
+  expect(csv.includes('Personal split share #4')).toBe(true);
   expect(csv.includes('Ops')).toBe(true);
 });
 test('VAT, cap and advance validation identify invalid claims',()=>{
@@ -33,4 +33,16 @@ test('VAT, cap and advance validation identify invalid claims',()=>{
   expect(!!reviewExpenses([item],groups,{advance_amount:'1',advance_currency:'EUR'}).error).toBe(true);
   expect(reviewExpenses([item],groups,{advance_amount:'5',advance_currency:'RON'}).rows)
     .toEqual([{currency:'RON',total:350,employee:350,vat:60,advance:500}]);
+});
+
+test('Android picker cancellation writes no bytes',async()=>{
+  expect(await saveExpense(new Blob(['x']),'test.csv',{openReport:async()=>({})})).toBe(false);
+});
+test('Android exports bytes in order and closes the destination',async()=>{
+  const text='a'.repeat(220000)+'text';
+  let output='',closed=false;
+  const saver={openReport:async()=>({token:'abc'}),writeReport:async({data})=>{output+=atob(data)},
+    closeReport:async({token})=>{closed=token==='abc'}};
+  expect(await saveExpense(new Blob([text]),'test.pdf',saver)).toBe(true);
+  expect(output===text&&closed).toBe(true);
 });

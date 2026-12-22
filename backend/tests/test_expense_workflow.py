@@ -93,3 +93,32 @@ class ExpenseWorkflow(TestCase):
                 scan.write_bytes(b'broken')
                 with self.assertRaisesRegex(ValueError,'Cannot attach scan #1'):
                     expense_pdf.render_expense_pdf(db,7,25,sample(),datetime(2026,12,16))
+
+    def test_romanian_picture_logo_and_local_numbers(self):
+        import base64
+        from io import BytesIO
+        db=MagicMock()
+        db.query.return_value.filter.return_value.__iter__.return_value=[SimpleNamespace(id=9)]
+        data=sample()
+        buf=BytesIO()
+        Image.new('RGB',(75,30),'green').save(buf,format='PNG')
+        data['company']['logo_data']='data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+        with TemporaryDirectory() as folder:
+            scan=Path(folder)/'scan.png'
+            Image.new('RGB',(200,240),'white').save(scan)
+            with patch.object(expense_pdf,'resolve_document_path',return_value=scan):
+                pdf=PdfReader(expense_pdf.render_expense_pdf(db,7,25,data,datetime(2026,12,16),'ro'))
+                text=' '.join(page.extract_text() for page in pdf.pages)
+                for label in ('DECONT DE CHELTUIELI','De restituit firmei','9,20','10.12.2026','Cheltuială #1','Anexă 1','Aprobat de'):
+                    self.assertIn(label,text)
+                self.assertNotIn('Expense report',text)
+                self.assertGreaterEqual(len(pdf.pages[0].images),2)
+                self.assertEqual(len(pdf.pages[-1].images),1)
+
+    def test_device_copy_notice_only_for_local_assembly(self):
+        for lang,phrase in [('ro','nu se păstrează în cloud'),('en','do not store receipt photos')]:
+            pdf=PdfReader(expense_pdf.summary_pdf(25,sample(),datetime(2026,12,16),None,lang,local=True))
+            text=' '.join(' '.join(p.extract_text() for p in pdf.pages).split())
+            self.assertIn(phrase,text)
+            self.assertNotIn('Summary only',text)
+            self.assertNotIn('Rezumat',text)
