@@ -28,6 +28,7 @@ from app.api.push_notifications import router as push_router,authenticate as pus
 from app.api.users import router as users_router,require_admin_api_key
 from app.api.openai_api import router as openai_router
 from app.react_app.push_worker import loop as push_loop
+from app.react_app import pdf_jobs
 from app.react_app.inbox import router as inbox_router
 from app.react_app.commerce import router as commerce_router
 from app.react_app.billing import router as billing_router, webhook_router as stripe_webhook_router
@@ -73,13 +74,20 @@ async def lifespan(app):
         db.commit()
     stop=asyncio.Event();worker=None
     if os.getenv('PRUVS_PUSH_WORKER_ENABLED','true').lower()=='true':worker=asyncio.create_task(push_loop(stop))
+    pdf_worker = None
+    if os.getenv('PRUVS_PDF_WORKER_ENABLED','true').lower()=='true':
+        pdf_worker=asyncio.create_task(pdf_jobs.loop(stop))
     yield
     stop.set()
+    if pdf_worker:
+        try:await asyncio.wait_for(pdf_worker,timeout=20)
+        except asyncio.TimeoutError:pdf_worker.cancel()
     if worker:
         try:await asyncio.wait_for(worker,timeout=25)
         except asyncio.TimeoutError:worker.cancel()
 
 app=FastAPI(title='Pruvs Core',version=RELEASE,lifespan=lifespan)
+app.include_router(pdf_jobs.router)
 app.include_router(mobile_return_router)
 app.include_router(meta_privacy_router);app.include_router(phone_router);app.include_router(social_auth_router);app.include_router(inbox_router);app.include_router(router);app.include_router(receipt_groups_router);app.include_router(bill_projects_router);app.include_router(loyalty_router);app.include_router(expense_router);app.include_router(history_manage_router);app.include_router(admin_router);app.include_router(legacy_router)
 app.include_router(commerce_router);app.include_router(billing_router);app.include_router(stripe_webhook_router)
