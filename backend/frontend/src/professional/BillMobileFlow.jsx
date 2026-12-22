@@ -1,7 +1,7 @@
 import React from 'react';
 import { t } from '../i18n';
 import {money} from '../api';
-import {participantColors,participantStyle} from '../participant-colors';
+import {participantColors,participantStyle,allocationStrike} from '../participant-colors';
 import {initials} from './RoundTable';
 import {Users,ClipboardList,ClipboardCheck,LockKeyhole,Wallet,CheckCircle2,Clock,Crown,Bell,RotateCcw,Filter,Coins,ExternalLink} from 'lucide-react';
 
@@ -48,9 +48,41 @@ export function OwnerToolbar({settled,busy,active,onSelect}) {
 export const itemIsComplete=item=>Number(item.quantity)>0&&Number(item.remaining_quantity)<=.0001;
 export const filterUnassigned=(items,enabled)=>items.filter(i=>!enabled||!itemIsComplete(i)).slice().sort((a,b)=>Number(itemIsComplete(a))-Number(itemIsComplete(b)));
 export function UnassignedSwitch({checked,count,onChange}) {return <button type="button" className="mobile-unassigned-switch" role="switch" aria-checked={checked} aria-label={t('Only unassigned')} onClick={()=>onChange(!checked)}><Filter size={18} aria-hidden="true"/><strong>{t('Only unassigned')}</strong><small>{count}</small><span className="mobile-switch-track" aria-hidden="true"><span/></span></button>;}
-export function AllocationItemName({name,fullyAllocated}) {return <strong className={fullyAllocated?'mobile-allocated-name':''}>{name}</strong>;}
+export function AllocationItemName({name,fullyAllocated,item,colors}) {
+  const strike=fullyAllocated&&item&&colors&&allocationStrike(item,colors);
+  const style=strike?{textDecoration:'none',backgroundImage:strike,backgroundPosition:'center',
+    backgroundSize:'100% 2px',backgroundRepeat:'no-repeat',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}:undefined;
+  const assigned=Array.from(new Map((item?.assignments||[]).filter(a=>Number(a.quantity)>0)
+    .map(a=>[a.participant_id,a])).values());
+  return <>{strike&&assigned.map(a=>{
+    const label=a.assigned_to?.trim()||'?';
+    return <span key={a.participant_id} title={label} aria-label={label} role="img"
+      style={{...participantStyle(colors,a.participant_id),display:'inline-grid',placeItems:'center',
+        verticalAlign:'middle',width:'1.55rem',height:'1.55rem',marginInlineEnd:4,
+        background:'var(--participant-soft)',color:'var(--participant-text)',border:'2px solid var(--participant-edge)',
+        borderRadius:'50%',fontSize:13,fontWeight:750,lineHeight:1}}>
+      {Array.from(label)[0].toLocaleUpperCase()}
+    </span>;
+  })}<strong className={fullyAllocated?'mobile-allocated-name':''} style={style}>{name}</strong></>;
+}
 
-export function AllocationItemCard({item,currency,fullyAllocated,firstCompleted,children}) {return <div data-allocation-item={item.item_id} data-completed={String(fullyAllocated)} className={fullyAllocated?'mobile-completed-item':'mobile-pending-item'}>{fullyAllocated?<>{firstCompleted&&<div className="mobile-completed-heading"><CheckCircle2 size={16} aria-hidden="true"/>{t('Completed items')}<small>{t('Tap to edit')}</small></div>}<details key={item.item_id} className="mobile-completed-details"><summary><CheckCircle2 size={16} aria-hidden="true"/><AllocationItemName name={item.name} fullyAllocated/><span>{money(item.total_price,currency)}</span><small>{t('Edit')}</small></summary>{children}</details></>:children}</div>;}
+export function AllocationItemCard({item,currency,fullyAllocated,firstCompleted,colors,editableSelection,children}) {
+  return <div data-allocation-item={item.item_id} data-completed={String(fullyAllocated)} className={fullyAllocated?'mobile-completed-item':'mobile-pending-item'}>
+    {fullyAllocated&&firstCompleted&&<div className="mobile-completed-heading"><CheckCircle2 size={16} aria-hidden="true"/>{t('Completed items')}</div>}
+    {fullyAllocated&&!editableSelection?<details key={item.item_id} className="mobile-completed-details">
+      <summary><CheckCircle2 size={16} aria-hidden="true"/>
+        <div style={{minWidth:0,overflowWrap:'anywhere'}}>
+          <AllocationItemName name={item.name} item={item} colors={colors} fullyAllocated/>
+          <div className="assignment-tags" style={{display:'flex',flexWrap:'wrap',gap:4}}>
+            {colors&&item.assignments?.map(a=><span className="badge participant-assignment"
+              key={a.assignment_id??a.participant_id} style={participantStyle(colors,a.participant_id)}>{a.assigned_to}</span>)}
+          </div>
+        </div>
+        <span>{money(item.total_price,currency)}</span><small>{t('Edit')}</small>
+      </summary>{children}
+    </details>:children}
+  </div>;
+}
 
 // Animate reordering using the last committed positions; no animation changes item data.
 export function AllocationItemList({children}) {

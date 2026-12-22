@@ -1,10 +1,10 @@
 import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import {itemShareGradient,itemSharePreviewGradient,participantColors} from './participant-colors';
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {allocationStrike,itemShareGradient,itemSharePreviewGradient,participantColors} from './participant-colors';
 import ItemSwipeGesture from './ItemSwipeGesture';
 
-afterEach(()=>cleanup());
+afterEach(()=>{cleanup();vi.useRealTimers()});
 
 const colors=participantColors([
   {participant_id:1,display_name:'Owner'},
@@ -62,4 +62,67 @@ describe('Pruvs item gesture participant-color continuity',()=>{
     expect(onSelect).toHaveBeenCalledWith(2);
     expect(card.style.getPropertyValue('--item-share-background')).toContain(colors['2'].soft);
   });
+});
+
+function gesture(own=0,max=3){
+  vi.useFakeTimers();
+  const select=vi.fn();
+  const view=render(<ItemSwipeGesture item={item} own={own} max={max} step={1} participantId={1}
+    colors={colors} className="item" onSelect={select}><button>+</button></ItemSwipeGesture>);
+  const card=view.container.firstChild;
+  const point=(x,y=20)=>({pointerId:1,button:0,clientX:x,clientY:y});
+  const down=()=>fireEvent.pointerDown(card,point(150));
+  const move=(x,y)=>fireEvent.pointerMove(card,point(x,y));
+  const up=()=>fireEvent.pointerUp(card,point(150));
+  return {down,move,up,tap:()=>{down();up()},select,card,view};
+}
+it('selects one on tap and alternates half and one without a second write',()=>{
+  for(const [own,taps,expected] of [[0,1,1],[0,2,.5],[1,2,.5],[.5,2,1],[0,1,.5]]){
+    const g=gesture(own,expected===.5&&taps===1 ? .5 : 3);
+    for(let i=0;i<taps;i++)g.tap();
+    act(()=>vi.advanceTimersByTime(400));
+    expect(g.select.mock.calls).toEqual([[expected]]);
+    g.view.unmount();
+  }
+});
+it('changes relative to the starting quantity and clears on a left swipe',()=>{
+  for(const [own,x,next] of [[0,180,1],[2,120,1],[1,120,0],[.5,120,0],[2,420,3]]){
+    const g=gesture(own);
+    g.down();g.move(x);g.up();
+    expect(g.select.mock.calls).toEqual([[next]]);
+    g.view.unmount();
+  }
+});
+it('previews progressive hold and saves only on release',()=>{
+  const g=gesture(0,2.5);
+  g.down();
+  act(()=>vi.advanceTimersByTime(450));
+  expect(g.card.textContent).toContain('1 of 2.5');
+  act(()=>vi.advanceTimersByTime(1200));
+  expect(g.select).not.toHaveBeenCalled();
+  g.up();
+  expect(g.select.mock.calls).toEqual([[2.5]]);
+});
+it('cancels scrolling, interrupted holds, and pending taps on unmount',()=>{
+  const g=gesture();
+  g.down();g.move(152,70);g.up();g.down();fireEvent.pointerCancel(g.card);
+  g.tap();g.view.unmount();
+  act(()=>vi.advanceTimersByTime(1200));
+  expect(g.select).not.toHaveBeenCalled();
+});
+it('uses distinct participant strokes in proportion to assigned units',()=>{
+  const line=allocationStrike({...item,assignments:[...item.assignments,{participant_id:1,quantity:3}]},colors);
+  expect(line).toContain(colors[2].edge+' 0.00% 25.00%');
+  expect(line).toContain(colors[1].edge+' 25.00% 100.00%');
+  const group=participantColors(Array.from({length:15},(_,participant_id)=>({participant_id})));
+  expect(new Set(Object.values(group).map(c=>c.edge)).size).toBe(15);
+});
+
+it('cancels a pending tap if a live update reduces availability',()=>{
+  const g=gesture();
+  g.tap();
+  g.view.rerender(<ItemSwipeGesture item={item} own={0} max={0} step={1} participantId={1}
+    colors={colors} className="item" onSelect={g.select}/>);
+  act(()=>vi.advanceTimersByTime(450));
+  expect(g.select).not.toHaveBeenCalled();
 });
