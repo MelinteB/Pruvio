@@ -18,9 +18,11 @@ export default function ScanProgress({upload, saving, ro, cancel}) {
     const modal = ref.current;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    modal.showModal();
+    if (typeof modal.showModal === 'function') modal.showModal();
+    else modal.setAttribute('open','');
     return () => {
-      modal.close();
+      if (typeof modal.close === 'function') modal.close();
+      else modal.removeAttribute('open');
       document.body.style.overflow = previous;
     };
   },[]);
