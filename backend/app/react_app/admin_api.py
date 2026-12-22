@@ -278,3 +278,31 @@ def management_overview(days: Literal['7', '30', '90'] = '30', identity=Depends(
     from app.models.split_bill_session import SplitBillSession
 
     return activity_summary(db, (User, Case, SplitBillSession, ExpenseReport, PushEvent), int(days))
+
+
+@router.post('/receipts/{case_id}/location')
+def assign_receipt_location(case_id:int, body:dict, identity=Depends(admin), db=Depends(get_db)):
+    """Attach an admin-entered position once. Never infer a scan GPS fix."""
+    from app.models.case import Case
+    from app.react_app.receipt_location import locations, parse_location
+    from sqlalchemy.exc import IntegrityError
+    if set(body) != {'latitude', 'longitude'}:
+        raise HTTPException(422, 'Enter both coordinates.')
+    try:
+        values = parse_location(json.dumps({**body, 'source':'manual'}))
+    except ValueError:
+        raise HTTPException(422, 'Invalid receipt coordinates.') from None
+    case = db.query(Case).filter(Case.id == case_id, Case.module == 'split_bill').with_for_update().first()
+    if not case:
+        raise HTTPException(404, 'Receipt not found.')
+    if db.execute(locations.select().where(locations.c.case_id == case_id)).first():
+        raise HTTPException(409, 'This receipt already has a location.')
+    values['source'] = 'admin'
+    try:
+        db.execute(locations.insert().values(case_id=case_id, **values))
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, 'This receipt already has a location.') from None
+    d.add_audit(db, identity[0].id, 'react', 'set_location', 'cases', case_id, ['latitude','longitude'])
+    db.commit()
+    return {'latitude':values['latitude'], 'longitude':values['longitude'], 'location_source':'admin'}
