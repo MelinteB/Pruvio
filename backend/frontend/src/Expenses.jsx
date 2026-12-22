@@ -5,7 +5,7 @@ import {reviewExpenses} from './expenseReview';
 import { t as translate, getLanguage } from './i18n';
 import { bulkSelection, expenseCsv, saveExpense } from './expenseTools';
 import './expenseReport.css';
-import ExpensePictures from './ExpensePictures';
+import ExpensePictures,{FreeReceiptNotice} from './ExpensePictures';
 
 import {FileText} from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
@@ -240,6 +240,7 @@ export function ExpenseNew(){
     <button type="button" aria-expanded={addingCompany} onClick={()=>(!addingCompany&&company&&Object.values(details).some(v=>v&&v!=='0')&&!window.confirm(t('Changing the profile resets the trip details. Continue?'))?null:setAddingCompany(v=>!v))}>{t(addingCompany?'Cancel':'Add company')}</button>{addingCompany&&createCompany}
     <Field label={t('Company trip profile')}><select value={trip} disabled={!company} onChange={e=>{if((trip||Object.entries(details).some(([k,v])=>v&&v!=='0'&&!(k==='cost_center'&&v===selectedCompany?.cost_center)))&&!window.confirm(t('Changing the profile resets the trip details. Continue?')))return;setTrip(e.target.value);const p=tripOptions.find(x=>x.id===Number(e.target.value));const companyRow=companies.data?.find(x=>x.id===Number(company));setDetails({...initialDetails,cost_center:companyRow?.cost_center||'',...Object.fromEntries(Object.entries(p?.defaults||{}).filter(([key])=>p.enabled_fields.includes(key)))})}}><option value="">{t('Enter trip details manually')}</option>{tripOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
     <div className="row wrap"><Link to="/account/companies">{t('Manage company profiles and trip templates')}</Link><button ref={tripButton} type="button" disabled={!company} onClick={()=>setShowTripEditor(true)}>{t('Create or edit trip profile here')}</button></div><div className="form-grid">{Object.entries(detailLabels).filter(([key])=>requiredFields.includes(key)||key==='purpose').map(([key,label])=><Field key={key} label={t(label)} type={key.endsWith('_date')?'date':key==='advance_amount'?'number':'text'} step={key==='advance_amount'?'0.01':undefined} min={key==='advance_amount'?'0':undefined} maxLength={({other_notes:1000,advance_currency:3,origin:180,destination:180,project:150,cost_center:120,approver:150,purpose:500})[key]||300} required={requiredFields.includes(key)} value={details[key]||''} onChange={e=>setDetails({...details,[key]:key==='advance_currency'?e.target.value.toUpperCase():e.target.value})}/>)}</div><details className="extra-fields"><summary>{t('Optional trip details')}</summary><div className="form-grid">{Object.entries(detailLabels).filter(([key])=>key!=='purpose'&&!requiredFields.includes(key)&&(!selectedTrip||selectedTrip.enabled_fields.includes(key)||(key==='advance_currency'&&Number(details.advance_amount)>0))).map(([key,label])=><Field key={key} label={t(label)} type={key.endsWith('_date')?'date':key==='advance_amount'?'number':'text'} step={key==='advance_amount'?'0.01':undefined} min={key==='advance_amount'?'0':undefined} maxLength={({other_notes:1000,advance_currency:3,origin:180,destination:180,project:150,cost_center:120,approver:150,purpose:500})[key]||300} required={requiredFields.includes(key)} value={details[key]||''} onChange={e=>setDetails({...details,[key]:key==='advance_currency'?e.target.value.toUpperCase():e.target.value})}/>)}</div></details><Field label={t('Report title')} required maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} /></Panel>{showTripEditor&&<TripProfilesDialog key={company} companies={companies.data||[]} defaultCompanyId={Number(company)} onUpdated={trips.reload} onClose={()=>setShowTripEditor(false)} returnFocusTo={tripButton}/>}
+    {membership?.plan==='free'&&<FreeReceiptNotice/>}
     <Panel title={t('2. Choose receipts and split shares')}><p className="muted">{t('Choose the receipt or your share. A new choice replaces the previous one.')}</p><div className="row wrap"><Field label={t('From date')} type="date" value={periodStart} disabled={loading||busy} onChange={e=>changeDates(e.target.value,periodEnd)}/><Field label={t('To date')} type="date" value={periodEnd} disabled={loading||busy} onChange={e=>changeDates(periodStart,e.target.value)}/><button disabled={loading||busy||(!periodStart&&!periodEnd)} onClick={()=>changeDates('','')}>{t('Clear dates')}</button></div><p className="muted">{t('The date filter applies to displayed sources and Select all. Changing the period clears your selections.')}</p><div className="row wrap"><button disabled={loading||busy||!!term||onlySelected||!!(periodStart&&periodEnd&&periodEnd<periodStart)} onClick={()=>selectAll('receipt')}>{t('Select all owned receipts')}</button><button disabled={loading||busy||!!term||onlySelected||!!(periodStart&&periodEnd&&periodEnd<periodStart)} onClick={()=>selectAll('bill')}>{t('Select all my settled split shares')}</button><button type="button" disabled={busy||loading||!chosen.length} onClick={()=>{if(window.confirm(t('Clear all selected expenses?'))){setItems({});setOnlySelected(false)}}}>{t('Clear selection')}</button><button type="button" aria-pressed={onlySelected} disabled={loading||busy} onClick={()=>{setPage(0);setSearch('');setOnlySelected(x=>!x)}}>{t(onlySelected?'Show all sources':'Show selected only')} · {chosen.length}</button></div><p className="muted">{t('Review the dates. Receipt dates default to the scan date and split shares use the settlement or creation date.')}</p>
       {!onlySelected&&<Field type="search" label={t('Search loaded receipts')} value={search} onChange={e=>{setPage(0);setSearch(e.target.value)}}/>}
       <div id="expense-tree" className="expense-tree">
@@ -274,14 +275,43 @@ export function ExpenseNew(){
 }
 export function ExpenseView(){
   const {id}=useParams();const report=useLoad(()=>request('/expenses/reports/'+id),[id]);const r=report.data;
+  const {user,membership}=useApp()||{};
+  const free=membership?.plan==='free',ro=getLanguage()==='ro';
+  const scope=String(user?.id)+'/'+id;
+  const [photos,setPhotos]=useState({scope,files:{}});
+  const files=photos.scope===scope?photos.files:{};
+  useEffect(()=>{setPhotos({scope,files:{}})},[scope]);
+  function changePhoto(index,file){
+    const next={...files};
+    if(file)next[index]=file;else delete next[index];
+    setPhotos({scope,files:next});setPdfReady(false);setPdfError('');
+  }
+  const eligible=(r?.items||[]).filter(i=>i.case_id&&(i.can_view_scan??(i.kind==='receipt'))).length;
   const [pdfReady,setPdfReady]=useState(false);
   const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
   async function downloadPdf(scans=true){setPdfReady(false);setPdfBusy(true);setPdfError('');try{
-    const params=new URLSearchParams({lang:getLanguage(),scans:String(scans)});
+    const params=new URLSearchParams({lang:getLanguage(),scans:String(scans&&!free)});
+    if(free&&scans){
+      const count=Object.keys(files).length;
+      if(eligible&&!count){
+        document.getElementById('expense-pictures')?.scrollIntoView?.({block:'start'});
+        setPdfError(ro?'Adaugă manual fotografiile bonurilor sau descarcă rezumatul.':'Add your receipt photos manually or download the summary.');return;
+      }
+      if(count<eligible&&!window.confirm(ro?'Lipsesc fotografii. Continui doar cu cele selectate?':'Some photos are missing. Continue with the selected photos only?'))return;
+      if(count)params.set('local','true');
+    }
     const response=await fetch('/api/v1/expenses/reports/'+id+'/pdf?'+params,{credentials:'same-origin',cache:'no-store',headers:headers()});
     if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.detail||t('Could not generate expense PDF.'))}
-    const blob=await response.blob();
+    let blob=await response.blob();
     if(!blob.size||!blob.type.startsWith('application/pdf'))throw new Error(t('Could not generate expense PDF.'));
+    if(scans&&free&&Object.keys(files).length){
+      try{
+        const {appendPictures}=await import('./expenseLocalPdf');
+        blob=await appendPictures(blob,files,r,ro);
+      }catch{
+        setPdfError(ro?'Nu s-au putut atașa imaginile. Verifică fotografiile sau alege imagini mai mici.':'Could not attach the photos. Check the images or choose smaller files.');return;
+      }
+    }
     setPdfReady(await saveExpense(blob,'pruvs-expense-'+id+(scans?'.pdf':'-summary.pdf')));
   }catch(error){setPdfError(error.message||t('Could not save the report.'))}finally{setPdfBusy(false)}}
   const [csvBusy,setCsvBusy]=useState(false);
@@ -302,7 +332,7 @@ export function ExpenseView(){
   const vatTotals=new Map();
   for(const item of r.items)vatTotals.set(item.currency,(vatTotals.get(item.currency)||0)+Math.round(Number(item.vat_amount||0)*100));
   const travel=Object.entries(detailLabels).filter(([key])=>!['purpose','origin','destination','departure_date','return_date','project','cost_center','approver','advance_amount','advance_currency'].includes(key)&&r.details[key]);
-  return <div className="expense-print">{!r.company.logo_data&&<p className="muted no-print">{t('No logo was saved with this report.')}</p>}{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row wrap no-print"><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(true)}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(false)}>{t('Download summary PDF')}</button><button disabled={csvBusy||pdfBusy} onClick={printReport}>{t('Print summary')}</button><button disabled={csvBusy||pdfBusy} onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{pdfBusy&&<div className="pdf-assembly no-print" role="status"><Mark kind="report"/>{t('Preparing PDF…')}</div>}{pdfReady&&<div className="no-print"><Message>{t('PDF ready')}</Message></div>}{pdfError&&<Message error={pdfError}/>}
+  return <div className="expense-print">{!r.company.logo_data&&<p className="muted no-print">{t('No logo was saved with this report.')}</p>}{r.company.logo_data&&<img className="report-logo" alt={t("Company logo")} src={r.company.logo_data}/>}<Title eyebrow={t("EXPENSE REPORT" )} title={r.title} action={<div className="row wrap no-print"><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(true)}>{t(pdfBusy?'Preparing PDF…':'Download PDF with scans')}</button><button disabled={csvBusy||pdfBusy} onClick={()=>downloadPdf(false)}>{t('Download summary PDF')}</button><button disabled={csvBusy||pdfBusy} onClick={printReport}>{t('Print summary')}</button><button disabled={csvBusy||pdfBusy} onClick={download}>{t('Export CSV')}</button></div>}>#{r.id} · {new Date(r.created_at+'Z').toLocaleDateString(document.documentElement.lang||undefined)}{r.trip_profile?' · '+r.trip_profile:''}</Title>{free&&eligible>0&&<div className="no-print"><FreeReceiptNotice/><a href="#expense-pictures" onClick={e=>{e.preventDefault();document.getElementById('expense-pictures')?.scrollIntoView?.({block:'start'})}}>{ro?'Imagini ale bonurilor':'Receipt images'} · {Object.keys(files).length} / {eligible}</a></div>}{pdfBusy&&<div className="pdf-assembly no-print" role="status"><Mark kind="report"/>{t('Preparing PDF…')}</div>}{pdfReady&&<div className="no-print"><Message>{t('PDF ready')}</Message></div>}{pdfError&&<Message error={pdfError}/>}
     <div className="report-balances no-print">{Object.entries(r.totals||{}).map(([currency,total])=><section key={currency}>
       <small>{t('Expense total')}</small><strong>{money(total,currency)}</strong>
       {<span>{t(Number(r.reimbursement?.[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement?.[currency]||0)),currency)}</span>}
@@ -331,7 +361,7 @@ export function ExpenseView(){
       </details>)}</div><div className="table-scroll"><table><thead><tr>{['Date','Source type','Category','Supplier / source','Receipt / invoice','Business reason','Claim','VAT entered','Paid by'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{r.items.map((i,n)=><tr key={n}><td>{i.expense_date}</td><td>{t(i.kind==='bill'?'Personal split share':'Receipt')}</td><td>{t(categories[i.category]||i.category)}</td><td>{i.merchant}<small className="no-print"><Link to={i.source_url}>{t('View source')}</Link></small></td><td>{i.invoice_number||i.filename||'—'}</td><td>{[i.business_reason,i.notes].filter(Boolean).join(' · ')||'—'}</td><td>{money(i.claimed_amount,i.currency)}</td><td>{money(i.vat_amount,i.currency)}</td><td>{t(i.paid_by==='employee'?'Employee':'Company')}</td></tr>)}</tbody></table></div></Panel>
     {r.reference_conversion&&Object.keys(r.totals).some(c=>c!==r.reference_conversion.currency)&&<Panel title={t('Reference currency conversion')}><strong>{money(r.reference_conversion.total,r.reference_conversion.currency)}</strong><p className="muted">{t('Indicative reference at report creation; the original claim amounts remain authoritative.')} {r.reference_conversion.manual&&!r.reference_conversion.date?'':r.reference_conversion.provider?.toUpperCase()||'ECB'} {r.reference_conversion.manual&&t('Includes manual rates.')} {r.reference_conversion.date||''}</p>{r.reference_conversion.source_url&&<a href={r.reference_conversion.source_url} target={globalThis.pruvsReceiptSaver?undefined:"_blank"} rel="noreferrer">{t('Reference source')}</a>}<div>{r.items.filter(i=>i.fx_rate&&i.currency!==r.reference_conversion.currency).map((i,n)=><small key={n}>{i.expense_date} · {money(i.claimed_amount,i.currency)} → {money(i.converted_amount,r.reference_conversion.currency)} · 1 {i.currency} = {i.fx_rate} {r.reference_conversion.currency} ({i.fx_manual?t('Manual rate'):((i.fx_provider||'ecb').toUpperCase()+' '+(i.fx_date||''))})<br/></small>)}</div></Panel>}
     <Panel title={t('Totals by currency')}><div className="table-scroll"><table><thead><tr>{['Currency','Expense total','VAT included','Company paid','Employee paid','Company advance','Balance'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{Object.entries(r.totals).map(([currency,total])=><tr key={currency}><td>{currency}</td><td>{money(total,currency)}</td><td>{money((vatTotals.get(currency)||0)/100,currency)}</td><td>{money(Number(total)-Number(r.employee_paid[currency]||0),currency)}</td><td>{money(r.employee_paid[currency]||0,currency)}</td><td>{r.details.advance_currency===currency?money(r.details.advance_amount,currency):'—'}</td><td>{t(Number(r.reimbursement[currency])<0?'Return to company':'Reimbursement balance')} · {money(Math.abs(Number(r.reimbursement[currency]||0)),currency)}</td></tr>)}</tbody></table></div><p className="muted">{t('Prepared from saved Pruvs data and your entries. Check original receipts, company policy, VAT treatment, and required signatures before submission.')}</p><div className="signatures"><span>{t('Prepared by')} ____________________</span><span>{t('Approved by')} ____________________</span><span>{t('Date')} ____________________</span></div></Panel>
-    <ExpensePictures report={r}/>
+    <ExpensePictures key={scope} report={r} free={free} files={files} onChange={changePhoto}/>
     <a className="report-brand" href="https://pruvs.io/" target={globalThis.pruvsReceiptSaver?undefined:"_blank"} rel="noopener noreferrer" aria-label={t('Open Pruvs Core')}>
       <span>Powered by Pruvs<img src="/static/pruvs-logo.png" alt="Pruvs"/></span>
       <QRCodeSVG value="https://pruvs.io/" level="M" marginSize={4} size={104} title={t('Open Pruvs Core')}/>
