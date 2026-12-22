@@ -45,6 +45,10 @@ def require_receipt_location(proof,store):
     check_distance(location,store)
     if 'gps' in location:
         check_distance(location['gps'],store)
+    # Only signed Core evidence can carry this source. An administrator
+    # supplies a location, not a second device reading. Distance was checked above.
+    elif location.get('source') == 'admin':
+        return
     elif os.getenv('PRUVS_LOCATION_TEST_MODE','false').lower()!='true':
         raise HTTPException(422,'A device GPS reading is required for this campaign')
 
