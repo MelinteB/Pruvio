@@ -8,11 +8,11 @@ import {Link} from 'react-router-dom';
 
 export function FreeReceiptNotice(){
   return <p className="expense-warning no-print">{getLanguage()==='ro'?
-    'În planul Free, fotografiile bonurilor nu se păstrează în cloud. Pentru a le include în PDF, adaugă manual fiecare fotografie în secțiunea „Imagini ale bonurilor”. Fotografiile rămân pe dispozitiv și trebuie selectate din nou dacă redeschizi decontul.':
-    'On the Free plan, receipt photos are not stored in the cloud. To include them in the PDF, manually add each photo under Receipt images. Photos stay on this device. Select them again if you reopen the report.'}</p>;
+    'În planul Free, fotografiile bonurilor nu se păstrează în cloud. Pentru a le include în PDF, adaugă manual fiecare fotografie în detaliile cheltuielii sau în secțiunea „Imagini ale bonurilor”. Fotografiile rămân pe dispozitiv și trebuie selectate din nou dacă redeschizi decontul.':
+    'On the Free plan, receipt photos are not stored in the cloud. To include them in the PDF, manually add each photo in the expense details or under Receipt images. Photos stay on this device. Select them again if you reopen the report.'}</p>;
 }
 
-function ManualPhoto({item,index,file,onChange}){
+export function ManualPhoto({item,index,file,onChange,disabled=false}){
   const ro=getLanguage()==='ro';
   const [url,setUrl]=useState(''),[error,setError]=useState('');
   useEffect(()=>{
@@ -31,15 +31,15 @@ function ManualPhoto({item,index,file,onChange}){
   }
   return <figure className="expense-picture">
     <figcaption>#{index+1} · {item.merchant} · {item.expense_date} · {item.claimed_amount} {item.currency}</figcaption>
-    <label>{label}<input type="file" aria-label={label} accept="image/jpeg,image/png,image/webp" onChange={select}/></label>
+    <label>{label}<input disabled={disabled} type="file" aria-label={label} accept="image/jpeg,image/png,image/webp" onChange={select}/></label>
     {error&&<p role="alert">{error}</p>}
     {url&&<div className="expense-photo-scroll"><img src={url} alt={(ro?'Imagine bon ':'Receipt image ')+(index+1)}
       onError={()=>{onChange(index,null);setError(ro?'Imagine invalidă':'Invalid image')}}/></div>}
-    {file&&<button type="button" onClick={()=>onChange(index,null)}>{ro?'Elimină fotografia':'Remove photo'}</button>}
+    {file&&<button disabled={disabled} type="button" onClick={()=>onChange(index,null)}>{ro?'Elimină fotografia':'Remove photo'}</button>}
   </figure>;
 }
 
-function Picture({item,index,uid}){
+function Picture({item,index,uid,onChange,disabled}){
   const ro=getLanguage()==='ro';
   const [preview,setPreview]=useState(null);
   const [zoom,setZoom]=useState(false);
@@ -48,7 +48,7 @@ function Picture({item,index,uid}){
     let url,disposed=false;
     const controller=new AbortController();
     async function load(){
-      const local=uid?await getLocalReceipt(uid,item.case_id).catch(()=>null):null;
+      const local=uid&&!item.has_original?await getLocalReceipt(uid,item.case_id).catch(()=>null):null;
       if(disposed)return;
       let blob=local?.blob;
       if(!blob){
@@ -75,6 +75,7 @@ function Picture({item,index,uid}){
     }else start();
     return()=>{disposed=true;observer?.disconnect();controller.abort();if(url)URL.revokeObjectURL(url)};
   },[uid,item.case_id]);
+  if(preview&&!preview.url&&!preview.pdf)return <ManualPhoto {...{item,index,onChange,disabled}}/>;
   return <figure ref={figure} className="expense-picture">
     <figcaption>#{index+1} · {item.merchant} · {item.expense_date} · {item.claimed_amount} {item.currency}</figcaption>
     {!preview?<p role="status">{ro?'Se încarcă…':'Loading…'}</p>:preview.url?
@@ -87,18 +88,29 @@ function Picture({item,index,uid}){
   </figure>;
 }
 
-export default function ExpensePictures({report,free,files,onChange}){
+export default function ExpensePictures({report,free,files,onChange,focus,disabled}){
   const {user}=useApp()||{};
   const [limit,setLimit]=useState(8);
   const ro=getLanguage()==='ro';
   const rows=report.items.map((item,index)=>({item,index})).filter(({item})=>
     item.case_id&&(item.can_view_scan??(item.kind==='receipt')));
+  useEffect(()=>{
+    if(!focus)return;
+    const node=document.getElementById('report-photo-'+focus.number);
+    node?.focus({preventScroll:true});
+    node?.scrollIntoView?.({block:'center'});
+  },[focus]);
   if(!report.items.length)return null;
   return <section id="expense-pictures" className="expense-pictures no-print">
     <h2>{ro?'Imagini ale bonurilor':'Receipt images'}</h2>
     {free&&<FreeReceiptNotice/>}
     {rows.length<report.items.length&&<p>{ro?'Fotografiile private ale altor utilizatori nu sunt incluse.':'Private scans from other accounts are excluded.'}</p>}
-    {rows.slice(0,limit).map(({item,index})=>free?<ManualPhoto key={index} item={item} index={index} file={files[index]} onChange={onChange}/>:<Picture key={[user?.id,report.id,item.case_id].join('-')} item={item} index={index} uid={user?.id}/>)}
+    {rows.filter(({index},position)=>position<limit||index+1===focus?.number).map(({item,index})=>
+      <div key={index} id={'report-photo-'+(index+1)} tabIndex={-1}>
+        {free||files[index]||item.has_original===false?
+          <ManualPhoto item={item} index={index} file={files[index]} onChange={onChange} disabled={disabled}/>:
+          <Picture item={item} index={index} uid={user?.id} onChange={onChange} disabled={disabled}/>}
+      </div>)}
     {limit<rows.length&&<button onClick={()=>setLimit(n=>n+8)}>{ro?'Mai multe imagini':'More images'}</button>}
   </section>;
 }
