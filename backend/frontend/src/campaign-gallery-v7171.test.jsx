@@ -85,14 +85,14 @@ it.skipIf(!process.env.CHROME_BIN && !process.env.GITHUB_ACTIONS)('keeps Home ca
     const css=['campaign-carousel','panorama','paper-studio'].map(name=>readFileSync('src/'+name+'.css','utf8')).join('\n');
     const fixtures=[320,390,680,820,1024,1280,1440,1920].flatMap(width=>[1,8].map(total=>{
       const n=Math.min(total,homeColumns(width-20));
-      return '<div class="home-dashboard-v2" style="container-type:inline-size;width:'+width+'px"><div class="intro-shell paper-arrival"><div class="welcome-copy"><div class="welcome-campaign-slot"><section class="home-discovery home-stories" data-tools="closed"><div class="campaign-carousel" data-home-row="true"><div class="campaign-carousel-touch-area"><div class="campaign-carousel-viewport" style="--campaigns-visible:'+n+'">'+
-        '<div class="campaign-carousel-slide"><article class="home-feature"><div class="feature-visual">Offer</div></article></div>'.repeat(n)+
+      return '<div class="welcome-stage home-dashboard-v2" style="container-type:inline-size;width:'+width+'px"><div class="intro-shell paper-arrival"><div class="welcome-copy"><div class="welcome-campaign-slot"><section class="home-discovery home-stories" data-tools="closed"><div class="campaign-carousel" data-home-row="true"><div class="campaign-carousel-touch-area"><div class="campaign-carousel-viewport" style="--campaigns-visible:'+n+'">'+
+        '<div class="campaign-carousel-slide"><article class="home-feature"><div class="feature-visual">Offer</div><div class="feature-copy">View offer</div></article></div>'.repeat(n)+
         '</div></div></div></section></div></div></div></div>';
     })).join('');
     const file=join(dir,'row.html');
     writeFileSync(file,'<!doctype html><style>*{box-sizing:border-box}'+css+'*{animation:none!important}</style><div class="paper-core"><main id="main-content">'+fixtures+'</main></div><script>'+
       'const rows=[...document.querySelectorAll(".campaign-carousel-viewport")];'+
-      'document.body.dataset.pass=rows.length===16&&rows.every(row=>row.scrollWidth<=row.clientWidth+1&&[...row.children].every(card=>card.offsetTop===row.firstElementChild.offsetTop&&card.offsetWidth>=270&&card.offsetWidth<=400));</script>');
+      'document.body.dataset.pass=rows.length===16&&rows.every(row=>row.scrollWidth<=row.clientWidth+1&&[...row.children].every(card=>card.offsetTop===row.firstElementChild.offsetTop&&card.offsetWidth>=270&&card.offsetWidth<=400&&(row.clientWidth<600||card.querySelector(".feature-copy").offsetWidth>1)));</script>');
     const result=execFileSync(chrome,['--headless','--disable-gpu','--no-sandbox','--disable-background-networking','--user-data-dir='+dir+'/profile','--dump-dom','file://'+file],{encoding:'utf8',timeout:15000});
     expect(result).toContain('data-pass="true"');
   } finally {rmSync(dir,{recursive:true,force:true})}
