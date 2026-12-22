@@ -14,7 +14,8 @@ import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } 
 import {cropReceipt} from './receiptAutoCrop.mjs';
 import CropEditor, {cropToImagePixels} from './CropEditor';
 import { ReceiptPaper } from './ReceiptPaper';
-import { HomeWelcome, ProcessingStatus } from './professional/BrandExperience';
+import ScanProgress from './ScanProgress';
+import { HomeWelcome } from './professional/BrandExperience';
 import HomeActivity from './professional/HomeActivity';
 import { CaptureGuide } from './professional/CorePages';
 import InviteDialog from './professional/InviteDialog';
@@ -358,6 +359,7 @@ export function Upload() {
   }
   async function upload(correction=null) {
     if (!file || busy || detecting) return;
+    setProgress(0);
     setBusy(true);
     setError('');
     abort.current = new AbortController();
@@ -366,7 +368,9 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+      try{if(abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
+        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true});
+        setProgress(101);
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
         try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
         catch(storageError){
@@ -391,10 +395,11 @@ export function Upload() {
       setBusy(false);
     }
   }
-  if(review)return <Panel><ReceiptReview draft={review} busy={busy} submit={upload}
+  const wait = busy && <ScanProgress upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current.abort()}/>;
+  if(review)return <Panel>{wait}<ReceiptReview draft={review} busy={busy} submit={upload}
     preview={preview} pdf={file?.type==='application/pdf'} error={error}
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
-  return <><Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
+  return <>{wait}<Title eyebrow={t("START WITH A SCAN")} title={t("Capture a receipt")}/><Panel>
    <div className="pruvs-v7150-scan-head">
      <div className={busy?"paper-capture scanning":"paper-capture"} aria-hidden="true"><span className="cutout camera"/></div>
      <strong role="status">{t(busy?(progress<100?"Uploading securely":"Reading your receipt…"):file?"Receipt selected":"Keep all four corners in view")}</strong>
@@ -423,7 +428,7 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}<ProcessingStatus busy={busy} progress={progress} />{busy&&<><progress max="100" value={progress}/><button onClick={()=>abort.current.abort()}>{t("Cancel upload")}</button><p className="muted">{t("After upload finishes, processing can continue on the server. You can check History.")}</p></>}</Panel></>;
+   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}</Panel></>;
 
 }
 export function Receipt() {
