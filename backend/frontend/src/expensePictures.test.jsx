@@ -99,3 +99,13 @@ it('guides corrections and transfers a device photo to the sorted report without
   fireEvent.click(screen.getAllByRole('button',{name:'Cafe'})[0]);
   expect(document.activeElement.id).toBe('report-photo-1');
 });
+
+it('opens a missing paid receipt directly beyond the first eight images',async()=>{
+  setLanguage('ro');
+  const items=Array.from({length:12},(_,i)=>({case_id:i+1,merchant:'Cafe '+i,kind:'receipt',expense_date:'2026-12-10',currency:'RON',claimed_amount:'10',category:'other',source_url:'/receipt/'+(i+1),can_view_scan:true,has_original:false}));
+  request.mockResolvedValue({id:12,title:'Test',company:{name:'Acme'},items,totals:{},details:{},created_at:'2026-12-10'});
+  render(<MemoryRouter initialEntries={["/expenses/12?receipt=11"]}><Routes><Route path="/expenses/:id" element={<Context.Provider value={{user:{id:9},membership:{plan:'pro'}}}><ExpenseView/></Context.Provider>}/></Routes></MemoryRouter>);
+  await screen.findByLabelText('Adaugă fotografia #11');
+  expect(document.activeElement.id).toBe('report-photo-11');
+  expect(screen.queryByLabelText('Adaugă fotografia #10')).toBeNull();
+});

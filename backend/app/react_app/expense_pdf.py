@@ -288,6 +288,9 @@ def _assemble(db,uid,report_id,snapshot,created_at,lang,folder,manual_rows):
         doc=(db.query(Document).filter_by(id=item['document_id'],case_id=case_id).first()
              if item.get('document_id') else
              db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first())
+        # A restore may have replaced the missing original with a new document for the same case.
+        if item.get('document_id') and not is_cloud(doc) and resolve_document_path(doc) is None:
+            doc=db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first()
         if is_cloud(doc):
             data=read_paid(doc,user_id=uid,case_id=case_id)
             path=folder / (str(len(annexes))+('.pdf' if data.startswith(b'%PDF-') else '.img'))

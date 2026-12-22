@@ -18,6 +18,15 @@ import {initialDetails,detailLabels} from './expenseFields';
 import {TripProfilesDialog} from './TripProfiles';
 
 const ro={
+  'Complete the required trip fields.':'Completează câmpurile obligatorii ale deplasării.',
+  'Enter a report title.':'Introdu titlul decontului.',
+  'Choose an expense date.':'Alege data cheltuielii.',
+  'Enter a positive claim within the available amount.':'Introdu o sumă pozitivă, în limita sumei disponibile.',
+  'VAT cannot exceed the claim. Use up to two decimals.':'TVA nu poate depăși suma decontată. Folosește cel mult două zecimale.',
+  'Return date must follow departure date.':'Data întoarcerii nu poate fi anterioară plecării.',
+  'Check the advance amount.':'Verifică valoarea avansului.',
+  'Advance currency must match an employee-paid expense currency.':'Alege moneda unei cheltuieli plătite de angajat.',
+  'The expense date is in the future. Correct it or choose a fixed exchange rate date.':'Data cheltuielii este în viitor. Corecteaz-o sau alege o dată fixă pentru cursul valutar.',
   'Use trip dates':'Folosește perioada deplasării',
   'Each expense date':'Data fiecărei cheltuieli',
   'One date for all expenses':'O singură dată pentru toate cheltuielile',
@@ -176,13 +185,18 @@ export function ExpenseNew(){
     if(periodStart&&periodEnd&&periodEnd<periodStart){setError(t('End date must be on or after start date.'));setLoading(false);return()=>{active=false}}
     request(sourceQuery(0)).then(data=>{if(active){setGroups(data.rows);setOffset(30);setHasMore(data.has_more)}}).catch(e=>active&&setError(e.message)).finally(()=>active&&setLoading(false));return()=>{active=false}},[periodStart,periodEnd,retry]);
   const chosen=Object.values(items);
-  const review=React.useMemo(()=>reviewExpenses(Object.values(items),groups,details),[items,groups,details]);
+  const reviewed=React.useMemo(()=>reviewExpenses(Object.values(items),groups,details),[items,groups,details]);
   const sources=React.useMemo(()=>new Map(groups.flatMap(g=>[g.receipt,...g.bills])
     .filter(Boolean).map(s=>[s.kind+':'+s.source_id,s])),[groups]);
   const amounts=previewAmounts(items,sources);
   const sourceCurrencies=[...new Set(amounts.map(i=>i.currency).filter(Boolean))];
   const fxSettings={provider:fxProvider,date_mode:rateMode,...(rateMode==='fixed'?{rate_date:rateDate}:{}),overrides:Object.fromEntries(Object.entries(overrides)
     .filter(([k,v])=>sourceCurrencies.includes(k)&&k!==reportCurrency&&v))};
+  const futureIndex=rateMode==='expense'?amounts.findIndex(row=>row.currency!==reportCurrency&&!fxSettings.overrides[row.currency]&&row.expense_date>today):-1;
+  const review=reviewed.error||futureIndex<0?reviewed:{
+    key:Object.keys(items)[futureIndex],
+    error:'The expense date is in the future. Correct it or choose a fixed exchange rate date.'
+  };
   const invalidRate=Object.entries(fxSettings.overrides).find(([,v])=>
     !/^(?:[0-9]+(?:[.][0-9]{0,8})?|[.][0-9]{1,8})$/.test(v)||Number(v)<=0||Number(v)>1000000)?.[0];
   const fxSignature=JSON.stringify([amounts,reportCurrency,fxSettings]);
@@ -225,11 +239,11 @@ export function ExpenseNew(){
     if(!node){setSaveError(problem.message);return}
     const section=node.closest('details');
     if(section)section.open=true;
-    setAnchor(node.closest('.field')||node);
+    setAnchor(node.id==='expense-tree'?document.getElementById('expense-tree-feedback'):node.closest('.field')||node);
     node.setAttribute('aria-describedby','expense-issue');
     node.setAttribute('aria-invalid','true');
     node.focus({preventScroll:true});
-    node.scrollIntoView?.({block:'center'});
+    node.scrollIntoView?.({block:node.id==='expense-tree'?'start':'center'});
     const clear=()=>setProblem(null);
     node.addEventListener('change',clear);
     node.addEventListener('input',clear);
@@ -334,7 +348,7 @@ export function ExpenseNew(){
     {membership?.plan==='free'&&<FreeReceiptNotice/>}
     <Panel title={t('2. Choose receipts and split shares')}><p className="muted">{t('Choose the receipt or your share. A new choice replaces the previous one.')}</p><div className="row wrap"><Field label={t('From date')} type="date" value={periodStart} disabled={loading||busy} onChange={e=>changeDates(e.target.value,periodEnd)}/><Field label={t('To date')} type="date" value={periodEnd} disabled={loading||busy} onChange={e=>changeDates(periodStart,e.target.value)}/><button disabled={loading||busy||(!periodStart&&!periodEnd)} onClick={()=>changeDates('','')}>{t('Clear dates')}</button>{customPeriod&&<button type="button" disabled={loading||busy} onClick={()=>changeDates(...billPeriod(details),true)}>{t('Use trip dates')}</button>}</div><p className="muted">{t(customPeriod?'Custom bill period':'The bill filter follows the trip dates. You can change it without changing the trip.')}</p><p className="muted">{t('The date filter applies to displayed sources and Select all. Changing the period clears your selections.')}</p><div className="row wrap"><button disabled={loading||busy||!!term||onlySelected||!!(periodStart&&periodEnd&&periodEnd<periodStart)} onClick={()=>selectAll('receipt')}>{t('Select all owned receipts')}</button><button disabled={loading||busy||!!term||onlySelected||!!(periodStart&&periodEnd&&periodEnd<periodStart)} onClick={()=>selectAll('bill')}>{t('Select all my settled split shares')}</button><button type="button" disabled={busy||loading||!chosen.length} onClick={()=>{if(window.confirm(t('Clear all selected expenses?'))){setItems({});setDraftFiles({});setOnlySelected(false)}}}>{t('Clear selection')}</button><button type="button" aria-pressed={onlySelected} disabled={loading||busy} onClick={()=>{setPage(0);setSearch('');setOnlySelected(x=>!x)}}>{t(onlySelected?'Show all sources':'Show selected only')} · {chosen.length}</button></div><p className="muted">{t('Review the dates. Receipt dates default to the scan date and split shares use the settlement or creation date.')}</p>
       {!onlySelected&&<Field type="search" label={t('Search loaded receipts')} value={search} onChange={e=>{setPage(0);setSearch(e.target.value)}}/>}
-      <div tabIndex={-1} id="expense-tree" className="expense-tree">
+      <div tabIndex={-1} id="expense-tree" className="expense-tree"><div id="expense-tree-feedback"/>
       {error&&<Message error={error}/>}
       {error&&!groups.length&&!(periodStart&&periodEnd&&periodEnd<periodStart)&&<button onClick={()=>setRetry(v=>v+1)}>{t('Retry')}</button>}
       {chosen.length>=1000&&<p role="status">{t('Limit reached. Create a separate report for additional expenses.')}</p>}{visibleGroups.map(group=><div className="expense-branch" key={group.case_id}><h3>{group.title}</h3>{group.receipt?sourceRow(group.receipt,'Entire receipt'):<small>{t('Shared receipt')}</small>}{group.bills.length>0&&<div className="expense-children"><strong>{t('Split bills')}</strong>{group.bills.map(b=>sourceRow(b,'My split share'))}</div>}</div>)}</div>{loading&&<Spinner/>} {lastPage>0&&<div className="row wrap">
@@ -400,7 +414,12 @@ export function ExpenseView(){
     }
     const number=Number(new URLSearchParams(search).get('receipt'));
     if(Number.isInteger(number)&&r.items[number-1]?.can_view_scan)setFocus({number});
-    else if(number>0)document.getElementById('report-claim-'+number)?.scrollIntoView?.({block:'center'});
+    else if(Number.isInteger(number)&&r.items[number-1]){
+      const claim=document.getElementById('report-claim-'+number);
+      if(claim)claim.open=true;
+      const row=document.getElementById('report-row-'+number);
+      (row?.getClientRects().length?row:claim)?.scrollIntoView?.({block:'center'});
+    }
   },[scope,r,search,id]);
   function changePhoto(index,file){
     const next={...files};
@@ -486,7 +505,7 @@ export function ExpenseView(){
         <p>{i.invoice_number||i.filename} · {[i.business_reason,i.notes].filter(Boolean).join(' · ')}</p>
         <p>{t('VAT entered')} · {money(i.vat_amount,i.currency)} · {t(i.paid_by==='employee'?'Employee':'Company')}</p>
         <Link to={i.source_url}>{t('View source')}</Link>
-      </details>)}</div><div className="table-scroll"><table><thead><tr>{['Date','Source type','Category','Supplier / source','Receipt / invoice','Business reason','Claim','VAT entered','Paid by'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{r.items.map((i,n)=><tr key={n}><td>{i.expense_date}</td><td>{t(i.kind==='bill'?'Personal split share':'Receipt')}</td><td>{t(categories[i.category]||i.category)}</td><td>{supplier(i,n)}<small className="no-print"><Link to={i.source_url}>{t('View source')}</Link></small></td><td>{i.invoice_number||i.filename||'—'}</td><td>{[i.business_reason,i.notes].filter(Boolean).join(' · ')||'—'}</td><td>{money(i.claimed_amount,i.currency)}</td><td>{money(i.vat_amount,i.currency)}</td><td>{t(i.paid_by==='employee'?'Employee':'Company')}</td></tr>)}</tbody></table></div></Panel>
+      </details>)}</div><div className="table-scroll"><table><thead><tr>{['Date','Source type','Category','Supplier / source','Receipt / invoice','Business reason','Claim','VAT entered','Paid by'].map(h=><th key={h}>{t(h)}</th>)}</tr></thead><tbody>{r.items.map((i,n)=><tr id={'report-row-'+(n+1)} key={n}><td>{i.expense_date}</td><td>{t(i.kind==='bill'?'Personal split share':'Receipt')}</td><td>{t(categories[i.category]||i.category)}</td><td>{supplier(i,n)}<small className="no-print"><Link to={i.source_url}>{t('View source')}</Link></small></td><td>{i.invoice_number||i.filename||'—'}</td><td>{[i.business_reason,i.notes].filter(Boolean).join(' · ')||'—'}</td><td>{money(i.claimed_amount,i.currency)}</td><td>{money(i.vat_amount,i.currency)}</td><td>{t(i.paid_by==='employee'?'Employee':'Company')}</td></tr>)}</tbody></table></div></Panel>
     {r.reference_conversion&&Object.keys(r.totals).some(c=>c!==r.reference_conversion.currency)&&<Panel title={t('Reference currency conversion')}><strong>{money(r.reference_conversion.total,r.reference_conversion.currency)}</strong><p className="muted">{r.reference_conversion.date_mode==='fixed'?t('Exchange rate date')+' · '+r.reference_conversion.rate_date:
         r.reference_conversion.date_mode==='expense'?t('Each expense date'):t('Indicative reference at report creation; the original claim amounts remain authoritative.')}
         {' '}{r.reference_conversion.manual&&t('Includes manual rates.')}</p>
