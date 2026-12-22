@@ -1,4 +1,6 @@
 import base64
+from typing import Annotated
+from app.react_app.receipt_location import parse_location
 import csv
 import io
 import json
@@ -547,7 +549,12 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
                                                'settled':sum(b['status']=='settled' for b in visible_bills)}}
 
 @router.post('/receipts/upload')
-def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None)):
+def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None),
+           admin_location:Annotated[str|None,Form()]=None):
+    try:
+        location=parse_location(admin_location)
+    except ValueError:
+        raise HTTPException(422,'Invalid receipt coordinates.') from None
     from app.react_app.commerce import account_plan
     from app.react_app.plan_catalog import plan_catalog
     from app.react_app.usage import reserve, finish
@@ -576,7 +583,7 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
                           use_credits=request.headers.get('X-Pruvs-Use-Credits','false').lower()=='true')
             try:
                 from app.workload_limits import ocr
-                result=ocr.call(receipts.create_standalone_receipt_case,db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review)
+                result=ocr.call(receipts.create_standalone_receipt_case,db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review,**({"admin_location":location} if location else {}))
             except HTTPException as exc:
                 finish(token,False)
                 detail=exc.detail if isinstance(exc.detail,dict) else {}

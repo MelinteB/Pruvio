@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { AdminPager, StatusChip } from './AdminDashboard';
 import { Empty, Message, Spinner } from './common';
+import { coordinate } from './AdminReceiptLocation';
 import { t } from './i18n';
 
 const DISPLAY_FIELDS = {
@@ -25,6 +26,7 @@ const textField = field => /CHAR|TEXT|STRING/i.test(field?.type || '');
 
 function cell(row, key, field) {
   const value = row[key];
+  if(key==='latitude'||key==='longitude')return coordinate(value);
   if (value === null || value === undefined || value === '') return '—';
   if (key === 'status') return <StatusChip value={value}/>;
   if (typeof value === 'boolean') return t(value ? 'Yes' : 'No');
@@ -51,7 +53,8 @@ export default function AdminRecordList({
   const byName = Object.fromEntries(fields.map(field => [field.name, field]));
   const keys = allColumns ? fields.map(field => field.name)
     : (DISPLAY_FIELDS[entity] || fields.slice(0, 7).map(field => field.name)).filter(key => byName[key]);
-  const displayed = keys.length ? keys : fields.slice(0, 7).map(field => field.name);
+  const baseKeys = keys.length ? keys : fields.slice(0, 7).map(field => field.name);
+  const displayed = entity==='cases' ? [...baseKeys,'latitude','longitude'] : baseKeys;
   const activeFilters = conditions.length + Number(Boolean(legacyFilter.field)) + Number(Boolean(q));
   const update = (index, changes) => setDraft(current => current.map((item, i) => i === index ? { ...item, ...changes } : item));
   const apply = event => {
@@ -110,6 +113,7 @@ export default function AdminRecordList({
       !records.data?.rows.length ? <Empty>{t('No records found.')}</Empty> :
         <div className="core-admin-table-scroll"><table className="core-admin-table">
           <thead><tr>{displayed.map(key => {
+            if(entity==='cases'&&(key==='latitude'||key==='longitude'))return <th key={key} scope="col">{fieldName(key)}</th>;
             const Icon = sort === key ? direction === 'asc' ? ArrowUp : ArrowDown : ArrowUpDown;
             return <th scope="col" key={key} aria-sort={sort === key ? direction === 'asc' ? 'ascending' : 'descending' : 'none'}>
               <button type="button" onClick={() => onSort(key)}>{fieldName(key)} <Icon size={13}/></button></th>;
