@@ -19,7 +19,7 @@ from app.models.expense import ExpenseReport
 from app.react_app.auth import current
 
 router = APIRouter(prefix='/api/v1/expenses/pdf-jobs')
-log = logging.getLogger('pruvs.pdf')
+log = logging.getLogger('uvicorn.error')
 ACTIVE = ('queued','running')
 TTL = timedelta(minutes=30)
 LEASE = timedelta(minutes=5)

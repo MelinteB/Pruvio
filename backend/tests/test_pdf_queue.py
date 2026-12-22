@@ -21,6 +21,9 @@ class QueueTest(unittest.TestCase):
             conn.execute(text('INSERT INTO users SELECT generate_series(1,20)'))
             conn.execute(text("INSERT INTO pruvs_expense_reports(id,user_id,title,snapshot_json) SELECT id,id,'Example','{}' FROM users"))
             conn.exec_driver_sql(Path('migrations/c1_pdf_jobs.sql').read_text())
+        import importlib, pkgutil, app.models
+        for module in pkgutil.iter_modules(app.models.__path__):
+            importlib.import_module("app.models."+module.name)
         from app.react_app import pdf_jobs as q
         def submit(uid):
             with SessionLocal() as db:
