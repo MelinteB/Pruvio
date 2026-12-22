@@ -11,7 +11,21 @@ const active=j=>['queued','running'].includes(j?.state);
 export default function PdfQueue({uid,children}){
   const ro=getLanguage()==='ro';
   const [job,setJob]=useState(null), [sending,setSending]=useState(false);
-  const [dismissed,dismiss]=useState(''), [error,setError]=useState('');
+  const key='pruvs:pdf-dismissed:'+uid;
+  const [dismissed,setDismissed]=useState(()=>{
+    try{return localStorage.getItem(key)}catch{return null}
+  });
+  const [error,setError]=useState('');
+  function dismiss(id){
+    if(id==null)return;
+    setDismissed(String(id));
+    try{localStorage.setItem(key,String(id))}catch{/* Keep the in-memory dismissal. */}
+  }
+  useEffect(()=>{
+    function sync(e){if(e.key===key)setDismissed(e.newValue)}
+    window.addEventListener('storage',sync);
+    return ()=>window.removeEventListener('storage',sync);
+  },[key]);
   const lock=useRef(false), generation=useRef(0);
   const location=useLocation();
   const target=new URLSearchParams(location.search).get('pdf');
@@ -33,11 +47,8 @@ export default function PdfQueue({uid,children}){
   },[refresh,job?.state,target]);
   useEffect(()=>{
     if(!job||active(job))return;
-    if(target===job.id||!sessionStorage.getItem('pdf-seen-'+job.id)){
-      dismiss('');sessionStorage.setItem('pdf-seen-'+job.id,'yes');
-      window.dispatchEvent(new Event('pruvs:inbox-updated'));
-    }
-  },[job?.id,job?.state,target]);
+    window.dispatchEvent(new Event('pruvs:inbox-updated'));
+  },[job?.id,job?.state]);
   async function run(action){
     if(lock.current||active(job))return;
     lock.current=true;++generation.current;setSending(true);setError('');
@@ -58,11 +69,11 @@ export default function PdfQueue({uid,children}){
     return run(async()=>{
       if(job?.state==='ready'&&job.report_id===report.id&&job.revision===(report.revision||0)&&job.scans===scans&&job.lang===getLanguage()&&Date.parse(job.expires)>Date.now())return download(job);
       const next=await send(path,{report_id:report.id,revision:report.revision||0,scans,lang:getLanguage()});
-      setJob(next);dismiss('');
+      setJob(next);
     });
   }
   const busy=sending||active(job);
-  const show=job&&dismissed!==job.id;
+  const show=job&&dismissed!==String(job.id);
   return <PdfContext.Provider value={{busy,start,run,job}}>
     {children}
     {(show||error)&&<aside className="pdf-toast no-print" role="status" aria-live="polite">
