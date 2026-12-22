@@ -47,13 +47,15 @@ export default function CustomerReceiptCode({caseId,programs=[],existingClaim=nu
   const ro=getLanguage()==='ro';
   const policy=eligibility?.location;
   const needsLocation=eligibility?.eligible===true&&(policy?.required??LOCATION_TEST_MODE);
-  const position=useReceiptPosition(open&&needsLocation,userId,caseId);
+  const saved=needsLocation?policy?.saved_receipt:null;
+  const strict=policy?.allow_manual===false;
+  const position=useReceiptPosition(open&&needsLocation&&!saved,userId,caseId,strict);
   const loc=position.state;
   const coords=point(loc);
   const center=point(policy?.store);
   const distant=outside(coords,center,policy?.radius_m);
   const needGps=policy?.allow_manual===false&&(!loc.gps||outside(loc.gps,center,policy.radius_m));
-  const blocked=needsLocation&&(!coords||distant||needGps||loc.loading);
+  const blocked=needsLocation&&(saved?saved.in_range!==true:(!coords||distant||needGps||loc.loading));
   const chosen=programs.some(item=>item.program.id===program)?program:programs[0]?.program?.id||'';
   useEffect(()=>{
     if(!open||!chosen)return;
@@ -73,32 +75,36 @@ export default function CustomerReceiptCode({caseId,programs=[],existingClaim=nu
       const photo_base64=await savedReceiptPhoto(userId,caseId,storageMode);
       await send('/loyalty/receipts/'+encodeURIComponent(caseId)+'/submit-to-campaign',{
         program_id:chosen,share_consent:true,photo_base64,
-        ...(needsLocation?{...coords,location_source:loc.source,gps:loc.gps}:{} )
+        ...(needsLocation&&!saved?{...coords,location_source:loc.source,gps:loc.gps}:{} )
       });
       setOpen(false);setConsent(false);onFinished?.();
     }catch(e){setError(needsLocation&&e.message==='This loyalty request is not eligible.'?(ro?'Bon respins. Verifică locația și detaliile bonului.':'Receipt declined. Check the location and receipt details.'):e.message||'Receipt submission failed.')}finally{setBusy(false)}
   }
   return <>
-    <button className="primary pruvs-v12-open" type="button" onClick={()=>{setError('');setConsent(false);setOpen(true)}}><ReceiptText size={17}/> {t("Add receipt to campaign")}</button>
+    <button className="primary pruvs-v12-open" type="button" onClick={()=>{setError('');setConsent(false);setEligibility(null);setOpen(true)}}><ReceiptText size={17}/> {t("Add receipt to campaign")}</button>
     {open&&<div className="pruvs-v12-overlay" role="presentation"><section className="pruvs-v12-dialog" role="dialog" aria-modal="true" aria-label={t("Submit receipt to campaign")} onKeyDown={event=>{if(event.key==='Escape'&&!busy)setOpen(false)}}>
       <header className="pruvs-v12-header"><div className="pruvs-v12-heading"><h2>{t("Submit receipt to campaign")}</h2></div><button type="button" className="pruvs-v12-close" aria-label={t("Close submission")} disabled={busy} onClick={()=>setOpen(false)}><X size={19}/></button></header>
       <form className="pruvs-v12-form" onSubmit={submit}>
         <p>{t("Your saved receipt will be sent securely to the merchant. When all required receipts are collected, the complete package enters review.")}</p>
-        <label className="pruvs-v12-field">{t("Joined loyalty program")}<select value={chosen} onChange={event=>setProgram(event.target.value)}>{programs.map(item=><option key={item.program.id} value={item.program.id}>{item.program.title}</option>)}</select></label>
+        <label className="pruvs-v12-field">{t("Joined loyalty program")}<select value={chosen} onChange={event=>{setEligibility(null);setError('');setProgram(event.target.value)}}>{programs.map(item=><option key={item.program.id} value={item.program.id}>{item.program.title}</option>)}</select></label>
         {!eligibility&&<p role="status">{t("Checking receipt eligibility…")}</p>}
         {!needsLocation&&eligibility?.message&&<p role={eligibility.eligible?'status':'alert'}>{eligibility.message}</p>}
         <div className="pruvs-v12-scanned"><ReceiptText size={20}/><div><strong>{t("Receipt photo ready")}</strong><p>{t("We use the original saved image. No additional upload is needed.")}</p></div></div>
         {needsLocation&&<div className="receipt-position">
           <strong>{ro?'Locația bonului':'Receipt location'}</strong>
           <small>{ro?'Pruvs verifică distanța la trimitere. Coordonatele nu sunt afișate comerciantului.':'Pruvs checks distance on submission. The merchant cannot see your coordinates.'}</small>
-          <small role="status">{loc.loading?t("Finding location…"):loc.failed?(ro?'GPS indisponibil. Reîncearcă sau verifică datele.':'GPS unavailable. Retry or check the fields.'):
+          {saved?<small role="status">{saved.source==='admin'?
+            (ro?'Locație adăugată de administrator':'Location added by an administrator'):
+            (ro?'GPS salvat la scanare':'Saved scan GPS')}</small>:<>
+          <small role="status">{loc.loading?t("Finding location…"):loc.failed&&strict?(ro?'GPS indisponibil. Permite accesul la locație sau solicită ajutorul unui administrator.':'GPS unavailable. Allow location access or ask an administrator for help.'):loc.failed?(ro?'GPS indisponibil. Reîncearcă sau verifică datele.':'GPS unavailable. Retry or check the fields.'):
             loc.source==='scan'?(ro?'GPS salvat la scanare':'Saved scan GPS'):loc.source==='manual'?(ro?'Modificat manual':'Edited manually'):(ro?'Locația actuală. Verifică locul scanării.':'Current GPS. Check this matches the scan location.')}
             {!loc.loading&&loc.source==='current'&&Number.isFinite(loc.accuracy)&&' ±'+Math.ceil(loc.accuracy)+' m'}</small>
-          <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
+          {!strict&&<div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
             <input type="text" inputMode="text" autoComplete="off" required disabled={busy} value={loc[key]} onChange={e=>{setError('');position.edit(key,e.target.value)}}/>
-          </label>)}</div>
+          </label>)}</div>}
           <button type="button" className="secondary" disabled={busy||loc.loading} onClick={()=>{setError('');position.refresh()}}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
-          {!loc.loading&&blocked&&<small role="alert">{!coords?(ro?'Introdu latitudinea (±90) și longitudinea (±180).':'Enter latitude (±90) and longitude (±180).'):distant?
+          </>}
+          {(saved||!loc.loading)&&blocked&&<small role="alert">{!saved&&!coords&&!strict?(ro?'Introdu latitudinea (±90) și longitudinea (±180).':'Enter latitude (±90) and longitude (±180).'):saved||distant?
             (ro?'Locația este în afara razei permise de ':'Location is outside the allowed radius of ')+policy.radius_m+' m.':
             (ro?'Este necesară o citire GPS în raza permisă.':'A GPS reading inside the allowed radius is required.')}</small>}
         </div>}
