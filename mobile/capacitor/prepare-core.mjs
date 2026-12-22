@@ -11,7 +11,7 @@ const overlay=(file,oldText,newText)=>{
 };
 // Keep web production source unchanged: this runs only in the disposable Android checkout.
 const entry=path.join(root,'src/main.jsx');
-const apkVersion='1.0.40';
+const apkVersion='1.0.41';
 const environment=process.env.PRUVS_MOBILE_ENV||'staging';
 if(!['staging','production'].includes(environment))throw Error('Unsupported mobile environment');
 const stage=environment==='production'?'pruvs.io':'pruvs-core-staging.onrender.com';
@@ -156,7 +156,7 @@ const stripe='<StripeStatus billing={billing} available={available} plans={plans
 if(membership.split(stripe).length!==3)throw new Error('Review membership overlay');
 fs.writeFileSync(membershipFile,membership.replaceAll(stripe,"<Message>{language==='ro'?'Platile pentru abonamente nu sunt disponibile in aceasta versiune Android de test.':'Subscription payments are unavailable in this Android test release.'}</Message>"));
 // A broken creative must fail quickly into the compact card instead of leaving a blank poster.
-overlay('PromotionsPreview.jsx','},12000);','},6000);');
+overlay('../../shared_ui/CampaignWidget.jsx','},12000);','},6000);');
 for(const file of [adapter,path.join(here,'native/MainActivity.java')]){
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('pruvs.io',stage));
 }
