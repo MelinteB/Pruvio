@@ -45,7 +45,7 @@ def _is_logo_key(key: str) -> bool:
     return bool(re.fullmatch(r'campaigns/[^/]+/logos/[a-f0-9]{32}\.png',key))
 
 
-def register_media(db, merchant_id: str, media_key: str, asset_kind: str) -> None:
+def register_media(db, merchant_id: str, media_key: str, asset_kind: str, *, commit=True) -> None:
     _require_registry(db)
     if asset_kind not in ('source', 'render', 'logo') or not _MANAGED_KEY.fullmatch(media_key):
         raise HTTPException(422, 'Campaign media key is invalid.')
@@ -65,7 +65,10 @@ def register_media(db, merchant_id: str, media_key: str, asset_kind: str) -> Non
         return
     db.add(CampaignMediaAsset(media_key=media_key, merchant_id=merchant_id,
                               asset_kind=asset_kind))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def set_promotion_media(db, merchant_id: str, promotion_id: str,

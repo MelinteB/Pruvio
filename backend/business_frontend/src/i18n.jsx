@@ -3,6 +3,19 @@ import React,{createContext,useContext,useEffect,useState} from 'react';
 // UI language is a presentation setting, not a source of merchant reward terms.
 // Add translations by key; never translate customer-entered content or financial rules.
 const RO={
+ 'Choose plan':'Alege un plan',
+ 'Visit us again':'Te așteptăm din nou',
+ 'Text changed. Recreate the movie to update its captions.':'Textul s-a schimbat. Creează din nou filmul pentru a actualiza subtitrările.',
+ 'Check the program, goal (8–300 characters), audience (at least 3) and duration (1–90 days).':'Verifică programul, obiectivul (8–300 de caractere), publicul (minimum 3 caractere) și durata (1–90 de zile).',
+ 'Campaign service is temporarily unavailable. Please try again.':'Serviciul de campanii este temporar indisponibil. Încearcă din nou.',
+ 'Your photos and text are still here. Retry shortly or save the photo gallery without a movie.':'Fotografiile și textul sunt încă aici. Încearcă din nou în câteva momente sau salvează galeria fără film.',
+ 'Some campaign settings could not load. Refresh to check your limits and AI settings.':'Unele setări nu au putut fi încărcate. Reîncarcă pagina pentru a verifica limitele și setările AI.',
+ 'Check the media before saving. Retry the preview or remove the affected file.':'Verifică fișierele înainte de salvare. Reîncearcă previzualizarea sau elimină fișierul afectat.',
+ 'AI draft unavailable. Edit the headline and message manually or try again later.':'Generarea AI este indisponibilă. Scrie manual titlul și mesajul sau încearcă mai târziu.',
+ 'Check campaign provider access or revise the brief.':'Verifică accesul la serviciul AI sau modifică descrierea campaniei.',
+ 'Please revise the campaign brief.':'Revizuiește descrierea campaniei.',
+ 'Minimum':'Minimum','receipt':'bon','receipts':'bonuri','reward':'recompensă',
+
  "Receipt review views":"Vizualizări verificare bonuri",
  "Awaiting review":"În așteptarea verificării",
  "Completed history":"Istoric finalizat",

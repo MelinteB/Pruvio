@@ -59,3 +59,19 @@
   .pruvs-core-preview-stage .pruvs-promo{padding:10px;max-width:100%}
   .pruvs-core-preview-head{flex-wrap:wrap}
 }
+.pruvs-core-preview-controls {flex-wrap:wrap}
+.pruvs-core-preview-stage .home-dashboard-v2 {
+  container-type:inline-size;width:100%;max-width:390px;min-width:0;
+  --gutter:14px;--home-bg:white;--offer-ink:#10203d;--offer-accent:#104ddd;--offer-secondary:#344861;
+}
+.pruvs-core-preview-stage.is-desktop .home-dashboard-v2 {max-width:360px}
+.pruvs-core-preview-stage .paper-placeholder {display:none}
+.pruvs-core-preview-stage .home-dashboard-v2 .feature-visual {min-height:clamp(320px,100cqw,360px)}
+.pruvs-core-preview-stage .home-dashboard-v2 .feature-image-heading h3 {font-size:clamp(1.15rem,5.6cqw,1.4rem)}
+.pruvs-core-preview-stage .program-link {border-radius:16px;border:0;opacity:1}
+.studio-assets,.studio-assets>div,.studio-assets button {display:flex;align-items:center;gap:6px}
+.studio-assets {flex-wrap:wrap;gap:10px}
+.studio-assets>div {border:1px solid #d5e4dc;border-radius:12px;padding:3px}
+.studio-assets button {padding:6px;min-height:40px;border:0;background:white;color:#175143;font-weight:600;cursor:pointer}
+.studio-assets img {width:38px;height:38px;object-fit:cover;border-radius:7px}
+.studio-assets button[aria-label] {color:#96322a}
