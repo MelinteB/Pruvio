@@ -14,9 +14,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -37,7 +36,7 @@ BLUE = colors.HexColor('#0756df')
 
 
 def safe(value):
-    return escape(str(value if value is not None else ''))
+    return escape(''.join(c if c.isprintable() else ' ' for c in str(value if value is not None else '')))
 
 
 CORE_URL = 'https://pruvs.io/'
@@ -52,7 +51,7 @@ def page_number(c, doc):
     c.line(17 * mm, 33 * mm, right, 33 * mm)
     c.setFont('Pruvs', 8)
     c.setFillColor(NAVY)
-    c.drawString(17 * mm, 17 * mm, f'EXPENSE REPORT     /     {doc.page}')
+    c.drawString(17 * mm, 17 * mm, f'EXPENSE REPORT    #{doc.report_id}     /     {doc.page}')
     size = 25 * mm
     qr = Drawing(size, size)
     qr.add(QrCodeWidget(CORE_URL, barWidth=size, barHeight=size, barLevel='M', barBorder=4))
@@ -66,108 +65,136 @@ def page_number(c, doc):
 
 def summary_pdf(report_id, snapshot, created_at, annexes):
     output = BytesIO()
-    doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=17*mm, rightMargin=17*mm,
-                            topMargin=18*mm, bottomMargin=36*mm)
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name='PruvsTitle', fontName='PruvsBold', fontSize=17, leading=23,
-                              textColor=NAVY, spaceAfter=11))
-    styles.add(ParagraphStyle(name='PruvsSection', fontName='PruvsBold', fontSize=10, leading=15,
-                              textColor=BLUE, spaceBefore=12, spaceAfter=6))
-    styles.add(ParagraphStyle(name='PruvsBody', fontName='Pruvs', fontSize=8, leading=12, spaceAfter=4))
-    styles.add(ParagraphStyle(name='PruvsSmall', fontName='Pruvs', fontSize=7, leading=10))
-    styles.add(ParagraphStyle(name='PruvsHead', fontName='PruvsBold', fontSize=7, leading=10,
-                              textColor=colors.white))
-    p = lambda value, kind='PruvsBody': Paragraph(safe(value), styles[kind])
-    story = [p(snapshot['title'], 'PruvsTitle'),
-             p(f"Report #{report_id}  |  Prepared {created_at:%Y-%m-%d}  |  {snapshot.get('trip_profile') or 'Expense report'}")]
-    company, details = snapshot['company'], snapshot['details']
+    doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=16*mm, rightMargin=16*mm,
+                            topMargin=16*mm, bottomMargin=36*mm,
+                            title=f"Expense report {report_id} | {snapshot['title']}", author="Pruvs")
+    doc.report_id = report_id
+    navy, blue, muted = '#14264c', '#0756df', '#495e76'
+    width = doc.width - 12
+    company, details, items = snapshot['company'], snapshot['details'], snapshot['items']
+    ref = snapshot.get('reference_conversion')
+    def p(value, size=8, bold=False, ink=navy, align=0):
+        style = ParagraphStyle('cell', fontName='PruvsBold' if bold else 'Pruvs',
+                               fontSize=size, leading=size*1.38, textColor=colors.HexColor(ink),
+                               alignment=align, splitLongWords=True)
+        return Paragraph(safe(value), style)
+
+    def table(labels, rows, ratios, numeric=(), highlight=False):
+        head = [p(label, 7, True, '#ffffff', 2 if n in numeric else 0)
+                for n, label in enumerate(labels)]
+        grid = Table([head, *rows], colWidths=[width*r/100 for r in ratios],
+                     repeatRows=1, splitInRow=1, hAlign='LEFT')
+        grid.setStyle(TableStyle([
+            ('BACKGROUND',(0,0),(-1,0),NAVY),
+            ('VALIGN',(0,0),(-1,-1),'TOP'),
+            ('TOPPADDING',(0,0),(-1,-1),6), ('BOTTOMPADDING',(0,0),(-1,-1),6),
+            ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f4f7fc')]),
+            ('LINEBELOW',(0,0),(-1,-1),.35,colors.HexColor('#dce4ee')),
+            *([('BACKGROUND',(-1,1),(-1,-1),colors.HexColor('#eaf2ff'))] if highlight else [])
+        ]))
+        return grid
+
+    def section(title):
+        heading = p(title, 10, True)
+        heading.keepWithNext = True
+        heading.spaceBefore, heading.spaceAfter = 13, 6
+        story.append(heading)
+
+    def line(label, *parts):
+        content = '   /   '.join(str(v) for v in parts if v)
+        if content:
+            story.extend([Spacer(1,3), p(f'{label}   ·   {content}', 8, False, muted)])
+
+    def cash(number, bold=False, color=navy):
+        return p(f'{Decimal(number):,.2f}', 7.5, bold, color, 2)
+
     logo = company.get('logo_data')
+    story = []
     if logo and logo.startswith(PREFIX):
         picture = ReportImage(BytesIO(b64decode(logo[len(PREFIX):], validate=True)), mask='auto')
-        picture._restrictSize(48 * mm, 17 * mm)
+        picture._restrictSize(45*mm, 14*mm)
         picture.hAlign = 'LEFT'
-        story[0:0] = [picture, Spacer(1, 4 * mm)]
-    story.append(p('Company and assignment', 'PruvsSection'))
-    def line(*pairs):
-        content = '  |  '.join(f'{label}: {value}' if label else value for label,value in pairs if value)
-        if content:
-            story.append(p(content))
-    line(('',company.get('name')), ('Tax ID',company.get('tax_id')), ('VAT',company.get('vat_number')))
-    line(('',company.get('address')), ('',company.get('country')), ('Registration',company.get('registration_number')))
-    line(('Employee',snapshot.get('employee')), ('Department',company.get('department')))
-    line(('Purpose',details.get('purpose')))
-    line(('From',details.get('origin')), ('To',details.get('destination')),
-         ('Departure',details.get('departure_date')), ('Return',details.get('return_date')))
-    line(('Project',details.get('project')), ('Cost center',details.get('cost_center')), ('Approver',details.get('approver')))
-    for key, value in details.items():
-        if value and key not in {'purpose','origin','destination','departure_date','return_date',
-                                 'project','cost_center','approver','advance_currency','advance_amount'}:
-            story.append(p(f"{key.replace('_',' ').capitalize()}: {value}"))
-    story.append(p('Itemized expenses', 'PruvsSection'))
-    widths = [11*mm, 23*mm, 52*mm, 30*mm, 28*mm, 27*mm]
-    grid = [[p(v, 'PruvsHead') for v in ('#', 'Date', 'Supplier / source', 'Category', 'Claim', 'VAT')]]
-    for index, item in enumerate(snapshot['items'], 1):
-        desc = item.get('merchant') or item.get('filename') or 'Receipt'
-        reason = item.get('business_reason') or ''
-        reference = item.get('invoice_number') or item.get('filename') or ''
-        source_details = ' | '.join(x for x in (reference, reason, item.get('notes')) if x)
-        grid.append([p(index,'PruvsSmall'), p(item.get('expense_date',''),'PruvsSmall'),
-                     p(desc + (' | '+source_details if source_details else ''),'PruvsSmall'),
-                     p(item.get('category','').replace('_',' ') + ' | ' + item.get('paid_by',''),'PruvsSmall'),
-                     p(f"{item.get('claimed_amount','')} {item.get('currency','')}" +
-                       (f" | {item['converted_amount']} {snapshot['reference_conversion']['currency']}" if item.get('fx_rate') and snapshot.get('reference_conversion') and item.get('currency') != snapshot['reference_conversion']['currency'] else ''),'PruvsSmall'),
-                     p(f"{item.get('vat_amount','')} {item.get('currency','')}",'PruvsSmall')])
-    table = Table(grid, colWidths=widths, repeatRows=1, splitInRow=1, hAlign='LEFT')
-    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),NAVY),
-                               ('VALIGN',(0,0),(-1,-1),'TOP'),
-                               ('BOTTOMPADDING',(0,0),(-1,-1),6),('TOPPADDING',(0,0),(-1,-1),6),
-                               ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f4f7fc')]),
-                               ('LINEBELOW',(0,0),(-1,-1),.25,colors.HexColor('#dce4ee'))]))
-    story += [table, p('Totals by currency', 'PruvsSection')]
-    for currency,total in snapshot['totals'].items():
-        employee = snapshot['employee_paid'].get(currency,'0.00')
-        balance = Decimal(snapshot['reimbursement'].get(currency,'0.00'))
-        direction = 'return to company' if balance < 0 else 'reimbursement'
-        story.append(p(f"{currency}: expense {total}  |  employee paid {employee}  |  "
-                       f"company paid {Decimal(total)-Decimal(employee):.2f}  |  {direction} {abs(balance):.2f}"))
-    reference = snapshot.get('reference_conversion')
-    if reference and any(code != reference["currency"] for code in snapshot["totals"]):
-        story += [p('Indicative reference conversion', 'PruvsSection'),
-                  p(f"Total: {reference['total']} {reference['currency']}  |  {(reference.get('provider') or 'ECB').upper()} published {reference.get('date') or 'manual / same currency'}"),
-                  p('Original claim amounts remain authoritative. Rates are indicative, saved when the report was created; check company reimbursement policy.'),
-                  p(reference.get('source_url') or ('Manual rate entered by report creator' if reference.get('manual') else 'Same currency'))]
-        for item in snapshot['items']:
-            if item.get('fx_rate') and item['currency'] != reference['currency']:
-                story.append(p(f"{item['expense_date']}: 1 {item['currency']} = {item['fx_rate']} {reference['currency']}  |  " + ('Manual rate' if item.get('fx_manual') else f"{(item.get('fx_provider') or 'ECB').upper()} {item.get('fx_date') or 'same currency'}")))
-    if details.get('advance_amount') not in (None,'','0','0.00'):
-        story.append(p(f"Company advance: {details['advance_amount']} {details.get('advance_currency','')}"))
-    story += [Spacer(1,8*mm), p('Prepared by ____________________    Approved by ____________________    Date __________'),
-              p('Annex: source documents', 'PruvsSection')]
-    for index, (_, status, _) in enumerate(annexes, 1):
-        story.append(p(f"{index}. {snapshot['items'][index-1].get('filename') or snapshot['items'][index-1].get('merchant') or 'Receipt'}: {status}"))
-    story.append(Spacer(1,4*mm))
-    story.append(p('Amounts for split bills are limited to your settled share. Check company policy, VAT treatment and originals before submission.'))
-    doc.build(story, onFirstPage=page_number, onLaterPages=page_number)
+        story.extend([picture, Spacer(1,8)])
+    story += [p(f'EXPENSE REPORT    /    #{report_id}      •      {created_at:%d %b %Y}', 8, True, blue),
+              Spacer(1,4), p(snapshot['title'], 18, True), Spacer(1,4),
+              p('   /   '.join(filter(None,[company.get('name'),snapshot.get('employee'),
+                                           snapshot.get('trip_profile')])), 10, True)]
+    dates = sorted(i['expense_date'] for i in items if i.get('expense_date'))
+    period = '  –  '.join(dict.fromkeys(dates[:1]+dates[-1:]))
+    line('Expense period', period, f'{len(items)} item' + ('s' if len(items)!=1 else ''))
+    section('Settlement by currency')
+    settlement = []
+    vat = {}
+    for item in items:
+        code = item['currency']
+        vat[code] = vat.get(code, Decimal(0)) + Decimal(item.get('vat_amount') or '0')
+    for code,total in sorted(snapshot['totals'].items()):
+        employee = Decimal(snapshot['employee_paid'].get(code,'0'))
+        balance = Decimal(snapshot['reimbursement'].get(code,'0'))
+        direction = 'Return to company' if balance < 0 else 'Reimburse employee' if balance else 'No balance'
+        color = '#924212' if balance < 0 else blue
+        settlement.append([p(code,8,True),cash(total,True),cash(vat.get(code,0)),
+                           cash(Decimal(total)-employee),cash(employee),cash(employee-balance),
+                           [cash(abs(balance),True,color),p(direction,6.6,False,color,2)]])
+    story.append(table(['Unit','Claim','VAT included','Company paid','Employee paid','Advance','Balance'],
+                       settlement,[9,14,13,15,15,13,21],range(1,7),True))
+    if ref and any(c != ref['currency'] for c in snapshot['totals']):
+        story.extend([Spacer(1,6),p(f"Indicative claim total    {Decimal(ref['total']):,.2f} {ref['currency']}",9,True,blue)])
+        line('Settlement', 'Use original currencies above. Reference rates are listed below.')
+    section('Company and assignment')
+    line('Company', company.get('name'), company.get('department'))
+    line('Address', company.get('address'), company.get('country'))
+    line('Registration', *[f"{label} {company[key]}" for label,key in
+         [('Tax ID','tax_id'),('VAT','vat_number'),('Reg.','registration_number')] if company.get(key)])
+    line('Purpose',details.get('purpose'))
+    line('From',details.get('origin'),details.get('departure_date'))
+    line('To',details.get('destination'),details.get('return_date'))
+    for key,label in [('project','Project'),('cost_center','Cost center'),('approver','Approver')]:
+        line(label,details.get(key))
+    for key,value in details.items():
+        if key not in {'purpose','origin','destination','departure_date','return_date','project',
+                       'cost_center','approver','advance_currency','advance_amount'}:
+            line(key.replace('_',' ').capitalize(),value)
+    section('Itemized expenses')
+    rows = []
+    for n,item in enumerate(items,1):
+        supplier = [p(item.get('merchant') or item.get('filename') or 'Receipt',8,True)]
+        for label,key in [('Ref','invoice_number'),('Purpose','business_reason'),('Notes','notes')]:
+            if item.get(key):
+                supplier.append(p(f'{label} · {item[key]}',7,False,muted))
+        category = [p(item.get('category','').replace('_',' ').capitalize(),7.5),
+                    p(item.get('paid_by','').capitalize(),7,False,muted)]
+        code = item['currency']
+        claim = [cash(item['claimed_amount'],True),p(code,7,False,muted,2)]
+        if ref and code != ref['currency'] and item.get('converted_amount'):
+            claim.append(p(f"{item['converted_amount']} {ref['currency']}",6.8,False,blue,2))
+        rows.append([p(n,7,True,blue),[p(item.get('expense_date',''),7),
+                     p('Split share' if item.get('kind')=='bill' else 'Receipt',7,False,muted)],
+                     supplier,category,claim,cash(item.get('vat_amount') or 0)])
+    story.append(table(['#','Date / source','Supplier and details','Category / payer','Claim','VAT'],
+                       rows,[7,15,31,17,16,14],(4,5)))
+    if ref:
+        rates = dict.fromkeys((i['currency'],i['fx_rate'],'Manual rate' if i.get('fx_manual') else
+                 (i.get('fx_provider') or ref.get('provider') or 'ECB').upper(),i.get('fx_date'))
+                 for i in items if i.get('fx_rate') and i['currency'] != ref['currency'])
+        if rates:
+            section('Reference rates')
+            for code,rate,provider,day in rates:
+                line(provider,f"1 {code} = {rate} {ref['currency']}",day)
+            if ref.get('source_url'):
+                story.append(p(ref['source_url'],7,False,muted))
+    section('Review and approval')
+    story.append(KeepTogether([p('Verify receipts, VAT, business purpose and applicable company policy before signing. Split claims cover only the selected share.',7.5,False,muted),
+        Spacer(1,20),p('Prepared by ____________________      Approved by ____________________      Date ______________',8,True)]))
+    if annexes is None:
+        line('Summary only','Source documents are excluded from this copy.')
+    else:
+        section('Source documents')
+        for n,(_,status,_) in enumerate(annexes,1):
+            item = items[n-1]
+            line(f'#{n}', item.get('filename') or item.get('merchant') or 'Receipt', status)
+    doc.build(story,onFirstPage=page_number,onLaterPages=page_number)
     output.seek(0)
-    return output
-
-
-def cover_pdf(item, number, status):
-    output = BytesIO()
-    c = canvas.Canvas(output, pagesize=A4)
-    c.setFont('PruvsBold', 15)
-    c.setFillColor(NAVY)
-    c.drawString(17*mm, A4[1]-27*mm, f'ANNEX {number} - SOURCE DOCUMENT')
-    c.setFont('Pruvs', 10)
-    text = c.beginText(17*mm, A4[1]-43*mm)
-    for line in (f"Date: {item.get('expense_date','')}",
-                 f"Claimed amount: {item.get('claimed_amount','')} {item.get('currency','')}",
-                 f"Source: {item.get('kind','')}",
-                 f"Document: {(item.get('filename') or item.get('merchant') or '')[:90]}",
-                 f"Availability: {status}"):
-        text.textLine(line)
-    c.drawText(text)
-    c.showPage();c.save();output.seek(0)
     return output
 
 
@@ -181,6 +208,8 @@ def image_pdf(path):
         image = ImageOps.exif_transpose(opened).convert('RGB')
         width,height=image.size
         strip = max(1,int(width*1.42))
+        if height > strip * 100:
+            raise ValueError('Receipt image exceeds 100 pages.')
         for top in range(0,height,strip):
             part=image.crop((0,top,width,min(height,top+strip)))
             available_w,available_h=A4[0]-34*mm,A4[1]-34*mm
@@ -196,32 +225,37 @@ def render_expense_pdf(db, uid, report_id, snapshot, created_at):
     """Use the immutable report snapshot; never attach another user's private scan."""
     annexes=[]
     budget=100*1024*1024
+    case_ids = {item['case_id'] for item in snapshot['items']}
+    owned = {row.id for row in db.query(Case.id).filter(Case.user_id == uid, Case.id.in_(case_ids))}
+    attachment_number=0
     for item in snapshot['items']:
-        case=db.get(Case,item['case_id'])
-        if case is None or case.user_id!=uid:
-            annexes.append((None,'Source scan belongs to another account; personal share is documented above.',None))
+        case_id = item['case_id']
+        if case_id not in owned:
+            annexes.append((None,'Source unavailable or held by another account.',None))
             continue
-        doc=(db.query(Document).filter_by(id=item['document_id'],case_id=case.id).first()
+        doc=(db.query(Document).filter_by(id=item['document_id'],case_id=case_id).first()
              if item.get('document_id') else
-             db.query(Document).filter_by(case_id=case.id).order_by(Document.id.desc()).first())
+             db.query(Document).filter_by(case_id=case_id).order_by(Document.id.desc()).first())
         path=resolve_document_path(doc)
         if path is None:
             annexes.append((None,'Original file unavailable; restore it from the receipt page.',None))
             continue
-        if path.stat().st_size>budget:
+        size = path.stat().st_size
+        if size>budget:
             raise ValueError('Scanned documents exceed the 100 MB PDF export limit. Make smaller reports.')
-        budget-=path.stat().st_size
-        annexes.append((path,'Original scan attached',path.suffix.lower()))
+        budget-=size
+        attachment_number += 1
+        annexes.append((path,f'Attachment {attachment_number} · Original scan attached',path.suffix.lower()))
     writer=PdfWriter()
+    writer.add_metadata({'/Title': f"Expense report {report_id} | {snapshot['title']}", '/Author':'Pruvs'})
     writer.append(PdfReader(summary_pdf(report_id,snapshot,created_at,annexes)))
     for number,(item,(path,status,extension)) in enumerate(zip(snapshot['items'],annexes),1):
-        writer.append(PdfReader(cover_pdf(item,number,status)))
         if path is None:continue
         try:
             document=PdfReader(str(path),strict=False) if extension=='.pdf' else PdfReader(image_pdf(path))
             if document.is_encrypted or len(document.pages)>100:
                 raise ValueError('Encrypted or oversized PDF source.')
-            writer.append(document)
+            writer.append(document, outline_item=f'Expense {number} | {item.get("expense_date", "")}')
         except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError,PdfReadError) as exc:
             # A damaged source should not silently produce a partial PDF.
             raise ValueError(f"Cannot attach scan #{number}. Restore or replace its source document.") from exc

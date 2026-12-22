@@ -225,9 +225,9 @@ def source_tree(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=10
     def in_period(when):
         day=when.date()
         return (start is None or day>=start) and (end is None or day<=end)
-    cases = db.query(Case).filter(Case.user_id == uid,
+    cases = db.query(Case.id, Case.created_at).filter(Case.user_id == uid,
                                   Case.status.notin_(('processing', 'processing_failed'))).all()
-    sessions = (db.query(SplitBillSession)
+    sessions = (db.query(SplitBillSession.id, SplitBillSession.case_id, SplitBillSession.settled_at, SplitBillSession.created_at)
                 .join(SplitBillParticipant, SplitBillParticipant.session_id == SplitBillSession.id)
                 .filter(SplitBillParticipant.user_id == uid, SplitBillParticipant.status == 'joined')
                 .distinct().all())
@@ -240,12 +240,12 @@ def source_tree(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=10
     for session in sessions:
         if ('bill', session.id) in removed or not in_period(session.settled_at or session.created_at):
             continue
-        group = grouped.setdefault(session.case_id, {'date': session.created_at,
+        group = grouped.setdefault(session.case_id, {'date': session.settled_at or session.created_at,
                                                       'receipt_id': None, 'session_ids': []})
         if group['receipt_id'] is None:
-            group['date'] = min(group['date'], session.settled_at or session.created_at)
+            group['date'] = max(group['date'], session.settled_at or session.created_at)
         group['session_ids'].append(session.id)
-    ordered = sorted(grouped.items(), key=lambda item: (item[1]['date'], item[0]))
+    ordered = sorted(grouped.items(), key=lambda item: (item[1]['date'], item[0]), reverse=True)
     rows = []
     for case_id, group in ordered[offset:offset + limit]:
         receipt = None
@@ -311,6 +311,63 @@ def details_input(body):
     return result
 
 
+def convert_rows(rows, report_currency, body):
+    # Round each claim separately using one published table, both here and at save.
+    from app.services.reference_fx import reference_quote, bnr_rates
+    from app.services.ecb_fx import rates as ecb_rates
+    fx_settings = body.get('fx_settings') or {}
+    if not isinstance(fx_settings, dict):
+        raise ValueError('Invalid currency setup.')
+    provider = fx_settings.get('provider') or 'bnr'
+    if provider not in ('bnr', 'ecb'):
+        raise ValueError('Choose BNR or ECB as the reference source.')
+    overrides = fx_settings.get('overrides') or {}
+    if not isinstance(overrides, dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in overrides.items()):
+        raise ValueError('Invalid manual rates.')
+    if any(not v.strip() for v in overrides.values()):
+        raise ValueError('Enter a positive manual rate.')
+    used = {row['currency'] for row in rows if row['currency'] != report_currency}
+    if set(overrides) - used:
+        raise ValueError('A manual rate does not match a selected expense currency.')
+    table = (bnr_rates() if provider == 'bnr' else ecb_rates()) if used-set(overrides) else None
+    converted = Decimal('0')
+    quotes = {}
+    for row in rows:
+        conversion = reference_quote(row['claimed_amount'], row['currency'], report_currency,
+                                     provider, overrides.get(row['currency']), table=table)
+        quotes[row['currency']] = {k: conversion[k] for k in ('rate','manual','date','provider')}
+        row['converted_amount'] = conversion['converted']
+        row['fx_rate'] = conversion['rate']
+        row['fx_date'] = conversion['date']
+        row['fx_manual'] = conversion['manual']
+        row['fx_provider'] = conversion['provider']
+        converted += Decimal(conversion['converted'])
+    return converted, provider, overrides, table[0] if table else None, quotes
+
+
+@router.post('/preview')
+def preview_report(body: dict, identity=Depends(current)):
+    target = str(body.get('report_currency') or 'RON').upper()
+    items = body.get('items')
+    if not re.fullmatch('[A-Z]{3}', target) or not isinstance(items,list) or not 1 <= len(items) <= 1000:
+        raise ValueError('Choose a reference currency and up to 1000 expenses.')
+    rows = []
+    for item in items:
+        if not isinstance(item,dict) or not re.fullmatch('[A-Z]{3}',str(item.get('currency',''))):
+            raise ValueError('Invalid expense currency.')
+        rows.append({'currency':item['currency'], 'claimed_amount':str(amount(item.get('claimed_amount')))})
+    total, _, _, _, quotes = convert_rows(rows, target, body)
+    return {'total':str(total), 'quotes':quotes}
+
+
+def prior_report(db, uid, company_id, request_id):
+    # The opaque retry key is the first property in new snapshots. No new columns
+    # or backfill are needed, and all reads stay scoped to the current account.
+    prefix = json.dumps({'request_id':request_id})[:-1] + ','
+    return db.query(ExpenseReport.id).filter_by(user_id=uid, company_id=company_id).filter(
+        ExpenseReport.snapshot_json.startswith(prefix, autoescape=True)).first()
+
+
 @router.post('/reports')
 def create_report(request: Request, body: dict, identity=Depends(current), db=Depends(get_db)):
     uid = identity[0].id
@@ -319,6 +376,13 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
     profile = db.query(ExpenseCompany).filter_by(id=body.get('company_id'), user_id=uid).first()
     if not profile:
         raise ValueError('Choose a company profile from your account.')
+    request_id = body.get('request_id')
+    if request_id is not None:
+        if not isinstance(request_id,str) or not re.fullmatch('[a-f0-9]{32}',request_id):
+            raise ValueError('Invalid expense request identifier.')
+        previous = prior_report(db, uid, profile.id, request_id)
+        if previous:
+            return {'id':previous.id}
     title = clean(body.get('title', ''), 180, required=True)
     details = details_input(body.get('details'))
     report_currency = str(body.get('report_currency') or 'RON').upper()
@@ -326,6 +390,8 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
         raise ValueError('Choose a valid report reference currency.')
     trip=None
     if body.get('trip_profile_id') is not None:
+        if type(body['trip_profile_id']) is not int:
+            raise ValueError('Choose a trip profile for the selected company.')
         trip=db.query(ExpenseTripProfile).filter_by(id=body['trip_profile_id'],user_id=uid,company_id=profile.id).first()
         if not trip:raise ValueError('Choose a trip profile for the selected company.')
         for field in json.loads(trip.required_json):
@@ -334,6 +400,8 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
     if not isinstance(raw, list) or not 1 <= len(raw) <= 1000:
         raise ValueError('Choose between 1 and 1000 saved receipts or settled split shares.')
     rows, unique, cases, totals, reimburse = [], set(), set(), {}, {}
+    removed = {(kind, ident) for kind, ident in db.query(HistoryVisibility.kind, HistoryVisibility.source_id)
+               .filter_by(user_id=uid, state='removed')}
     for item in raw:
         if not isinstance(item, dict) or type(item.get('source_id')) is not int:
             raise ValueError('Invalid expense source.')
@@ -342,6 +410,8 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
             raise ValueError('Unknown expense source.')
         if (kind, source_id) in unique:
             raise ValueError('The same bill was selected more than once.')
+        if (kind, source_id) in removed:
+            raise ValueError('A selected expense was removed. Refresh your selection.')
         unique.add((kind, source_id))
         current = source(db, uid, kind, source_id)
         if current['case_id'] in cases:
@@ -380,42 +450,27 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
         if currency not in reimburse:
             raise ValueError('Advance currency must match an employee-paid expense currency.')
     rows.sort(key=lambda item: (item['expense_date'], item['case_id'], item['source_id']))
-    from app.services.reference_fx import reference_quote, bnr_rates
-    from app.services.ecb_fx import rates as ecb_rates
-    fx_settings = body.get('fx_settings') or {}
-    if not isinstance(fx_settings, dict):
-        raise ValueError('Invalid currency setup.')
-    provider = fx_settings.get('provider') or 'bnr'
-    if provider not in ('bnr', 'ecb'):
-        raise ValueError('Choose BNR or ECB as the reference source.')
-    overrides = fx_settings.get('overrides') or {}
-    if not isinstance(overrides, dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in overrides.items()):
-        raise ValueError('Invalid manual rates.')
-    used = {row['currency'] for row in rows if row['currency'] != report_currency}
-    if set(overrides) - used:
-        raise ValueError('A manual rate does not match a selected expense currency.')
-    table = (bnr_rates() if provider == 'bnr' else ecb_rates()) if used-set(overrides) else None
-    converted = Decimal('0')
-    for row in rows:
-        conversion = reference_quote(row['claimed_amount'], row['currency'], report_currency,
-                                     provider, overrides.get(row['currency']), table=table)
-        row['converted_amount'] = conversion['converted']
-        row['fx_rate'] = conversion['rate']
-        row['fx_date'] = conversion['date']
-        row['fx_manual'] = conversion['manual']
-        row['fx_provider'] = conversion['provider']
-        converted += Decimal(conversion['converted'])
+    converted, provider, overrides, published, _ = convert_rows(rows, report_currency, body)
     snapshot = {'title': title, 'employee': identity[0].name, 'company': format_company(profile),
                 'trip_profile':trip.name if trip else None,
                 'details': details, 'items': rows, 'totals': {k: str(v) for k, v in totals.items()},
                 'reference_conversion': {'currency': report_currency, 'total': str(converted), 'provider':provider,
                                          'manual':bool(overrides), 'overrides':overrides,
-                                         'date': table[0] if table else None,
-                                         'source': ('BNR' if provider=='bnr' else 'ECB') if table else ('Manual rates' if overrides else 'Same currency'),
-                                         'source_url': ('https://curs.bnr.ro/nbrfxrates.xml' if provider=='bnr' else 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml') if table else None},
+                                         'date': published,
+                                         'source': ('BNR' if provider=='bnr' else 'ECB') if published else ('Manual rates' if overrides else 'Same currency'),
+                                         'source_url': ('https://curs.bnr.ro/nbrfxrates.xml' if provider=='bnr' else 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml') if published else None},
                 'employee_paid': {k: str(v) for k, v in reimburse.items()},
                 'reimbursement': {k: str(v - (Decimal(details['advance_amount']) if k == details['advance_currency'] else 0))
                                   for k, v in reimburse.items()}}
+    if request_id:
+        # Serialize retries for this profile after rate fetching and before metering.
+        locked = db.query(ExpenseCompany.id).filter_by(id=profile.id,user_id=uid).with_for_update().first()
+        if not locked:
+            raise ValueError('Choose a company profile from your account.')
+        previous = prior_report(db, uid, profile.id, request_id)
+        if previous:
+            return {'id':previous.id}
+        snapshot = {'request_id':request_id, **snapshot}
     report = ExpenseReport(user_id=uid, company_id=profile.id, title=title,
                            snapshot_json=json.dumps(snapshot, ensure_ascii=False))
     from app.react_app.commerce import account_plan
@@ -424,20 +479,28 @@ def create_report(request: Request, body: dict, identity=Depends(current), db=De
     token=reserve(uid,'expense_report',plan_catalog(db),account_plan(db,uid),
                   use_credits=request.headers.get('X-Pruvs-Use-Credits','false').lower()=='true')
     try:
-        db.add(report); db.commit(); db.refresh(report)
+        db.add(report)
+        db.flush()
+        report_id = report.id
+        db.commit()
     except Exception:
         db.rollback()
         finish(token,False)
         raise
     finish(token,True)
-    return {'id': report.id}
+    return {'id': report_id}
 
 
 @router.get('/reports')
-def reports(identity=Depends(current), db=Depends(get_db)):
+def reports(identity=Depends(current), db=Depends(get_db), before: int | None = None, q: str = ''):
+    query = db.query(ExpenseReport.id, ExpenseReport.title, ExpenseReport.created_at).filter_by(user_id=identity[0].id)
+    if before is not None:
+        query = query.filter(ExpenseReport.id < before)
+    term = clean(q,180)
+    if term:
+        query = query.filter(ExpenseReport.title.icontains(term,autoescape=True))
     return [{'id': r.id, 'title': r.title, 'created_at': r.created_at.isoformat()}
-            for r in db.query(ExpenseReport.id, ExpenseReport.title, ExpenseReport.created_at).filter_by(user_id=identity[0].id)
-            .order_by(ExpenseReport.created_at.desc(), ExpenseReport.id.desc()).limit(100).all()]
+            for r in query.order_by(ExpenseReport.id.desc()).limit(100).all()]
 
 
 @router.get('/reports/{report_id}')
@@ -447,22 +510,25 @@ def report(report_id: int, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(404, 'Expense report not found.')
     snapshot = json.loads(row.snapshot_json)
     snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
+    snapshot.pop('request_id',None)
     return {'id': row.id, 'created_at': row.created_at.isoformat(), **snapshot}
 
 
 @router.get('/reports/{report_id}/pdf')
-def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db)):
+def report_pdf(report_id: int, identity=Depends(current), db=Depends(get_db), scans: bool = True):
     row = db.query(ExpenseReport).filter_by(id=report_id, user_id=identity[0].id).first()
     if not row:
         raise HTTPException(404, 'Expense report not found.')
-    from app.react_app.expense_pdf import render_expense_pdf
+    from app.react_app.expense_pdf import render_expense_pdf, summary_pdf
     try:
         snapshot = json.loads(row.snapshot_json)
         snapshot['items'].sort(key=lambda item: (item.get('expense_date',''), item.get('case_id',0), item.get('source_id',0)))
-        output = render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at)
+        output = (render_expense_pdf(db, identity[0].id, row.id, snapshot, row.created_at)
+                  if scans else summary_pdf(row.id, snapshot, row.created_at, None))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    suffix = '' if scans else '-summary'
     return StreamingResponse(output, media_type='application/pdf', headers={
-        'Content-Disposition': f'attachment; filename="pruvs-expense-{row.id}.pdf"',
+        'Content-Disposition': f'attachment; filename="pruvs-expense-{row.id}{suffix}.pdf"',
         'Cache-Control': 'private, no-store',
     })
