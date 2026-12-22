@@ -39,3 +39,8 @@
 [data-appearance=dark] .allocation-caption{--share-ink:var(--share-soft)}
 [data-appearance=dark] #core-bill-items .allocation-price small{color:#bccce3}
 #core-bill-items .allocation-originals .item.is-fully-allocated{padding:2px 6px 2px 9px!important;background:var(--night-panel,#fff)}
+/* The existing share tint is a light palette, including in dark mode. */
+[data-appearance=dark] #core-bill-items .item[style*="--item-share-background"]{
+  background:linear-gradient(#101c35e8,#101c35e8),var(--item-share-background)!important;
+  color:#e6eeff
+}
