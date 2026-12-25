@@ -995,6 +995,11 @@ def process_document_with_azure_receipt_direct(
             try:
                 if attempt:
                     if review_data and result.provider == 'azure_receipt':
+                        if conflict and checked_rows(evidence, target, result.currency or 'RON'):
+                            # Already enough independent evidence for a manual comparison.
+                            # Leave conflict set so the rows cannot silently become a saved bill.
+                            logger.info('Core receipt review using checked printed amounts')
+                            break
                         from app.services.receipt_vision import can_verify
                         if can_verify(review_data, target):
                             # offer_review checks printed evidence before any Vision request.

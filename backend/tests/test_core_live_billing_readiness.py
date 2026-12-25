@@ -161,3 +161,31 @@ def test_admin_check_has_admin_dependency_and_redacts_invoice(verification):
     with pytest.raises(HTTPException) as exc:
         billing.check_subscription(1,db=db)
     assert exc.value.status_code==404
+
+
+def test_quota_copy_preserves_admin_and_custom_terms():
+    from app.react_app.plan_catalog import DEFAULTS, RO_DESCRIPTIONS, member_plan_copy
+    row=dict(DEFAULTS['plus'], description_ro=RO_DESCRIPTIONS['plus'],interval='month',interval_count=1)
+    assert member_plan_copy({'plus':row})['plus']==row
+    row['ocr_allowance']=12
+    plan=member_plan_copy({'plus':row})['plus']
+    assert plan['ocr_allowance']==12 and '15' not in plan['description_ro']+plan['description']
+    assert '15' in row['description_ro']
+    row['description_ro']='Plan personalizat'
+    assert member_plan_copy({'plus':row})['plus']['description_ro']=='Plan personalizat'
+
+
+def test_synthetic_printed_receipts_exact_cent_balance():
+    from app.services.receipt_checks import checked_rows
+    for i in range(1,101):
+        # Known totals in bani. Mix weighted produce, two deposits and a discount.
+        weight=100+i*3
+        price=999+2*i
+        line=(weight*price+500)//1000
+        items=[dict(name='Mere',quantity=f'0,{weight:03}',unit_price=f'{price/100:.2f}',printed=line),
+               dict(name='Garanție',quantity='2',unit_price='0,50',printed=100),
+               dict(name='Reducere',quantity='1',unit_price='0,25',kind='discount',printed=-25)]
+        assert checked_rows(items,(line+75)/100,'RON')
+        assert not checked_rows(items,(line+76)/100,'RON')
+        items[0]['printed']+=1
+        assert not checked_rows(items,(line+76)/100,'RON')
