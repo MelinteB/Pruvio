@@ -37,6 +37,14 @@ from app.react_app.auth import current,admin,profile,issue,revoke,revoke_user,li
 from app.reliability import RELEASE
 router=APIRouter(prefix='/api/v1')
 
+
+@router.get('/admin/service-window')
+def service_metrics(identity=Depends(admin)):
+    from app.service_window import window
+    return window.snapshot()
+
+
+
 class Payload(BaseModel):
     data:dict=Field(default_factory=dict)
 

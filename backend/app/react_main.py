@@ -44,6 +44,7 @@ from app.react_app.bill_projects_v7141 import router as bill_projects_router
 from datetime import datetime
 from sqlalchemy import text as sql_text
 from app.receipt_upload_guard import ReceiptUploadGuard
+from app.service_window import window as service_window
 from app.reliability import RELEASE, bounded_seconds, require_postgres_if_enabled, frontend_is_ready, frontend_build_report, require_build_match_if_enabled
 from app.operations import new_request_id, safe_route_template, slow_threshold_ms, should_log, safe_method
 import time
@@ -138,13 +139,16 @@ async def request_diagnostics(request: Request, call_next):
     started = time.perf_counter()
     threshold = slow_threshold_ms()
     status = 500
+    rejected = False
     try:
         response = await call_next(request)
+        rejected = response.headers.get('X-Pruvs-Scan-State') == 'not-started'
         status = response.status_code
         response.headers['X-Pruvs-Request-ID'] = correlation
         return response
     finally:
         elapsed = (time.perf_counter() - started) * 1000
+        service_window.record(request.scope.get('path',''),status,elapsed,rejected)
         if should_log(status, elapsed, threshold):
             # Route *templates*, not actual bill tokens or account identifiers.
             logging.getLogger('pruvs.operations').warning(

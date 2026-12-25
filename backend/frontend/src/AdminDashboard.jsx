@@ -1,3 +1,4 @@
+import ServiceWindow from './ServiceWindow';
 import SubscriptionCheck from './SubscriptionCheck';
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Bell, CalendarClock, CreditCard, FileBarChart, ReceiptText, RefreshCw, Users } from 'lucide-react';
@@ -91,6 +92,7 @@ export function OperationsOverview({ openRecords }) {
     <div className="core-admin-section-head"><div><h2>{t('Platform activity')}</h2><p>{t('Review new records by date and drill into current statuses.')}</p></div>
       <DateWindow days={days} setDays={setDays}/></div>
     {overview.error && <Message error={overview.error} />}
+    <ServiceWindow/>
     <div className="core-admin-metrics">
       {CORE_DATASETS.map(([key, label, Icon]) => <button type="button" key={key} aria-pressed={key === metric}
         className="core-admin-kpi" onClick={() => setMetric(key)}>
