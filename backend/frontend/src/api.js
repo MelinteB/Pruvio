@@ -1,7 +1,26 @@
 let identity={user:null,csrf:''};
 let lastFailureRequestId='';
 export function getLastFailureRequestId(){return lastFailureRequestId;}
-export function setIdentity(value){inFlight.clear();identity=value||{user:null,csrf:''};}
+let generation=0;
+function changed(){
+ return Object.assign(new Error('Session changed. Reopen this page.'),{name:'AbortError',code:'session_changed'});
+}
+export function setIdentity(value){
+ const next=value||{user:null,csrf:''};
+ const switched=identity.user?.id!==next.user?.id||identity.csrf!==next.csrf;
+ if(switched){generation++;lastFailureRequestId=''}
+ inFlight.clear();
+ identity=next;
+ return switched;
+}
+async function scopedRequest(path,options){
+ const started=generation;
+ try{
+  return await performRequest(path,options);
+ }finally{
+  if(started!==generation&&path!=='/config')throw changed();
+ }
+}
 export function headers(){return {'X-Pruvs-Client':'react','X-CSRF-Token':identity.csrf||'','X-Pruvs-User':String(identity.user?.id||'')};}
 function responseErrorMessage(data,fallback){
  const detail=data?.detail;
@@ -25,10 +44,10 @@ export function request(path,options={}){
  const read=(!options.method||options.method==='GET');
  if(!read)inFlight.clear();
  if(!read||Object.keys(options).length||!/^\/(home-activity|bill-management|history|loyalty\/promotions|expenses\/companies|commerce\/status)(?:\?|$)/.test(path))
-   return performRequest(path,options);
+   return scopedRequest(path,options);
  const key=identity.user?.id+' '+path;
  if(!inFlight.has(key)){
-   const pending=performRequest(path,options).finally(()=>{
+   const pending=scopedRequest(path,options).finally(()=>{
      if(inFlight.get(key)===pending)inFlight.delete(key);
    });
    inFlight.set(key,pending);
@@ -36,16 +55,18 @@ export function request(path,options={}){
  return inFlight.get(key);
 }
 async function performRequest(path,options){
+ const started=generation;
  const response=await fetch(path.startsWith('/notifications-api')?path:'/api/v1'+path,{credentials:'same-origin',cache:'no-store',...options,headers:{...headers(),...(options.body instanceof FormData?{}:{'Content-Type':'application/json'}),...options.headers}});
- if(!response.ok){let data;try{data=await response.json()}catch{};const detail=data?.detail;const e=new Error(responseErrorMessage(data,'Request failed. Please try again.'));e.status=response.status;e.code=detail?.code;e.detail=detail;e.requestId=response.headers.get('X-Pruvs-Request-ID')||'';if(e.requestId)lastFailureRequestId=e.requestId;throw e;}
+ if(!response.ok){let data;try{data=await response.json()}catch{};const detail=data?.detail;const e=new Error(responseErrorMessage(data,'Request failed. Please try again.'));e.status=response.status;e.code=detail?.code;e.detail=detail;e.requestId=response.headers.get('X-Pruvs-Request-ID')||'';if(started===generation&&e.requestId)lastFailureRequestId=e.requestId;throw e;}
  return response.status===204?null:response.json();
 }
 export const send=(path,data={},method='POST',extra={})=>request(path,{...extra,method,body:JSON.stringify(data)});
 // Retry once, only for the explicit pre-admission response from Core.
 // Lost responses, service errors and timeouts may already have saved a receipt.
 export async function uploadFile(file,onProgress,signal,extra={}){
- const owner=identity.user?.id, csrf=identity.csrf;
- const sameSession=()=>extra.canRetry?.()!==false&&identity.user?.id===owner&&identity.csrf===csrf;
+ const owner=identity.user?.id, started=generation;
+ if(extra.ownerId!=null&&String(owner)!==String(extra.ownerId))throw changed();
+ const sameSession=()=>extra.canRetry?.()!==false&&generation===started;
  const cancel=()=>new Error(extra.ro?'Încărcare anulată.':'Upload cancelled.');
  if(signal?.aborted)throw cancel();
  try{return await uploadOnce(file,onProgress,signal,extra)}
@@ -70,6 +91,7 @@ export async function uploadFile(file,onProgress,signal,extra={}){
 function uploadOnce(file,onProgress,signal,extra){
  inFlight.clear();
  return new Promise((resolve,reject)=>{
+  const started=generation;
   const xhr=new XMLHttpRequest();
   const abort=()=>xhr.abort();
   const done=(fn,value)=>{signal?.removeEventListener('abort',abort);fn(value)};
@@ -85,6 +107,7 @@ function uploadOnce(file,onProgress,signal,extra){
   xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(Math.min(99,Math.floor(100*e.loaded/e.total)))};
   xhr.upload.onload=()=>onProgress(100);
   xhr.onload=()=>{
+   if(started!==generation)return done(reject,changed());
    let d;try{d=JSON.parse(xhr.responseText)}catch{}
    if(xhr.status>=200&&xhr.status<300){
     if(!d||typeof d!=='object')return unknown();
