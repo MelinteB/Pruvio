@@ -184,3 +184,33 @@ def test_resume_open_checkout_or_existing_invoice(recovery):
     with pytest.raises(HTTPException) as exc:
         r.check()
     assert exc.value.status_code==503
+
+
+
+def test_repeated_signed_event_is_processed_once(recovery, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeEvent
+    r=recovery
+    event={'id':'evt_repeat','livemode':False,'type':'invoice.paid','data':{'object':r.invoice}}
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setattr(stripe.Webhook,'construct_event',lambda *args:event)
+    request=MagicMock()
+    request.body=AsyncMock(return_value=b'fixture')
+    monkeypatch.setattr(billing,'send_invoice_notice',MagicMock())
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True}
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True,'duplicate':True}
+    assert r.db.query(PruvsStripeEvent).count()==1
+    assert r.api.subscriptions.retrieve.call_count==1
+
+
+def test_old_failed_invoice_does_not_replace_verified_status(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    r=recovery
+    assert r.check()['state']=='verified'
+    stale=dict(r.invoice,id='in_old',status='open')
+    billing._on_event(r.db,{'type':'invoice.payment_failed','data':{'object':stale}},MagicMock(v1=r.api))
+    r.db.commit()
+    assert r.db.get(PruvsStripeAccount,1).status=='active'

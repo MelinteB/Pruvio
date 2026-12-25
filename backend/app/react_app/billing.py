@@ -711,7 +711,9 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     # subscription to the Stripe account can grant Pruvs entitlements.
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
     db.query(User).filter_by(id=uid).with_for_update().first()
-    previous=db.get(PruvsStripeAccount,uid,populate_existing=True)
+    previous=db.get(PruvsStripeAccount,uid)
+    if previous is not None:
+        db.refresh(previous)  # Reload any identity-map entry after acquiring the user lock.
     checkout=None
     if not (previous and previous.subscription_id==sub_id):
         sessions=stripe.v1.checkout.sessions.list({'subscription':sub_id,'limit':100})
@@ -772,7 +774,7 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     row.status = str(read(subscription,'status','active'))
     row.cancel_at_period_end = bool(read(subscription,'cancel_at_period_end',False))
     row.current_period_end = period_end(subscription)
-    if not same_period or not row.paid_at:
+    if not same_period or not getattr(row,'paid_at',None):
         row.paid_at = datetime.utcnow()
     row.updated_at = datetime.utcnow()
     current = db.get(DemoSubscription,uid)
