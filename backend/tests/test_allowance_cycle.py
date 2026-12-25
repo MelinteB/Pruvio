@@ -157,7 +157,7 @@ def test_paid_sync_keeps_window_on_upgrade_then_advances_at_renewal(db, monkeypa
                'items': {'data': [{'price': price_id, 'quantity': 1,
                                    'current_period_start': int(start.replace(tzinfo=timezone.utc).timestamp()),
                                    'current_period_end': int(end.replace(tzinfo=timezone.utc).timestamp())}]}}
-        invoice = {'id': invoice_id, 'customer': 'cus_test', 'currency': 'ron',
+        invoice = {'id': invoice_id, 'customer': 'cus_test', 'currency': 'ron', 'subscription': 'sub_one',
                    'amount_paid': 1000, 'status': 'paid',
                    'lines': {'data': [{'price': price_id, 'amount': 1000}]}}
         assert billing._sync_paid(db, sub, stripe, invoice) == 7
