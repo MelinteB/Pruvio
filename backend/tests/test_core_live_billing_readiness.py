@@ -123,3 +123,41 @@ def test_free_account_skips_stripe(verification):
     state=verification.check()
     assert state['verification_status']=='not_required'
     verification.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize('status,plan,expected,fields',[
+    ('stripe_paid','plus','verified',[]),
+    ('stripe_paid','business','mismatch',['plan']),
+    ('admin_assigned','business','override',[]),
+    ('expired','plus','mismatch',['access']),
+])
+def test_admin_check_compares_access_without_writes(verification,status,plan,expected,fields):
+    db=MagicMock()
+    row=verification.row
+    access=SimpleNamespace(status=status,plan=plan,expires_at=row.current_period_end)
+    db.get.side_effect=lambda model,key: row if model is billing.PruvsStripeAccount else access
+    result=billing.check_subscription(1,db=db)
+    assert result['state']==expected and result['differences']==fields
+    assert set(result)=={'state','differences','checked_at'}
+    if status=='stripe_paid':
+        access.expires_at=None
+        assert 'expiry' in billing.check_subscription(1,db=db)['differences']
+    db.commit.assert_not_called()
+    db.add.assert_not_called()
+
+
+def test_admin_check_has_admin_dependency_and_redacts_invoice(verification):
+    from inspect import signature
+    assert signature(billing.check_subscription).parameters['identity'].default.dependency is billing.admin
+    db=MagicMock()
+    db.get.return_value=verification.row
+    verification.invoice.update(status='open',hosted_invoice_url='https://invoice.stripe.com/i/private')
+    result=billing.check_subscription(1,db=db)
+    assert result['state']=='payment_required'
+    assert set(result)=={'state','differences','checked_at'}
+    verification.sub['customer']='cus_other'
+    assert billing.check_subscription(1,db=db)['state']=='review'
+    db.get.return_value=None
+    with pytest.raises(HTTPException) as exc:
+        billing.check_subscription(1,db=db)
+    assert exc.value.status_code==404

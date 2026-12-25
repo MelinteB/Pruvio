@@ -508,6 +508,33 @@ def admin_subscriptions(
     }
 
 
+@router.get('/admin/subscriptions/{user_id}/check')
+def check_subscription(user_id: int, identity=Depends(admin), db=Depends(get_db)):
+    """Read one linked account on demand. No payment actions or entitlement writes."""
+    row = db.get(PruvsStripeAccount, user_id)
+    if not row or not row.subscription_id:
+        raise HTTPException(404, 'No linked subscription.')
+    snapshot = billing_snapshot(db, user_id)
+    result = snapshot['verification_status']
+    differences = []
+    if result == 'verified':
+        access = db.get(DemoSubscription, user_id)
+        if access and access.status == 'admin_assigned':
+            result = 'override'
+        elif not access or access.status != 'stripe_paid':
+            differences.append('access')
+        else:
+            if access.plan != row.plan:
+                differences.append('plan')
+            if access.expires_at != row.current_period_end:
+                differences.append('expiry')
+        if differences:
+            result = 'mismatch'
+    # Never forward the customer-facing invoice URL, provider identifiers or payloads.
+    return {'state': result, 'differences': differences,
+            'checked_at': datetime.utcnow().isoformat() + 'Z'}
+
+
 @router.get('/admin/subscription-acquisitions')
 def admin_subscription_acquisitions(days: Literal['7', '30', '90'] = '30',
                                     identity=Depends(admin), db=Depends(get_db)):
