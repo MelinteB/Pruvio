@@ -214,3 +214,31 @@ def test_private_socket_invite_and_plain_startup_logs():
     assert 'private' not in record.getMessage()
     plain=logging.LogRecord('uvicorn.error',20,'',1,'Ready %s',('now',),None)
     assert PrivateAccess().filter(plain) and plain.getMessage()=='Ready now'
+
+
+def test_service_window_limits_retention_and_does_not_store_paths():
+    from app.service_window import Window
+    now=[0.0]
+    window=Window(clock=lambda:now[0],limit=20)
+    window.record('/api/v1/admin/service-window',200,100)
+    window.record('/api/v1/live/private',200,9999)
+    for i in range(1,21):
+        window.record('/api/v1/receipts/123/private',200,i)
+    window.record('/api/v1/receipts/upload',503,2000,True)
+    window.record('/api/v1/receipts/upload/',400,100)
+    data=window.snapshot()
+    assert data['api']==dict(requests=20,successes=20,errors=0,refused=0,p95_ms=19)
+    assert data['uploads']==dict(requests=2,successes=0,errors=1,refused=1,p95_ms=None)
+    assert 'private' not in repr(window.samples)
+    now[0]=901
+    assert window.snapshot()['api']['requests']==0
+    assert window.snapshot()['uploads']['requests']==0
+
+
+def test_performance_window_route_is_admin_only():
+    import ast
+    from pathlib import Path
+    tree=ast.parse((Path(__file__).resolve().parents[1]/'app/react_app/api.py').read_text(encoding='utf-8'))
+    route=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='service_metrics')
+    assert ast.unparse(route.args.defaults[0])=='Depends(admin)'
+    assert route.decorator_list[0].args[0].value=='/admin/service-window'
