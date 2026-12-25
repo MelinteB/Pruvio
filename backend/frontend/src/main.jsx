@@ -135,19 +135,33 @@ function App() {
     document.addEventListener('keydown', onEscape);
     return () => document.removeEventListener('keydown', onEscape);
   }, [mobileMenuOpen]);
-  const accept = useCallback(value => {
-    setIdentity(value);
+  const refreshSeq=React.useRef(0);
+  const accept = useCallback((value,announce=true) => {
+    refreshSeq.current++;
+    if(setIdentity(value)){
+      setMembership(null);
+      setUnreadCount(0);
+      setMobileMenuOpen(false);
+      if(announce){
+        // No credentials or account details are shared between tabs.
+        try{localStorage.setItem('pruvs:session-change',String(Date.now())+'-'+Math.random())}catch{}
+      }
+    }
     setSession(value);
+    setLoading(false);
   }, []);
   const refresh = useCallback(async () => {
+    const sequence=++refreshSeq.current;
     try {
       const data = await request('/me');
-      accept(data);
+      if(sequence!==refreshSeq.current)return;
+      accept(data,false);
       return data;
     } catch (e) {
-      if (e.status === 401) accept(null);else throw e;
+      if(sequence!==refreshSeq.current)return;
+      if (e.status === 401) accept(null,false);else throw e;
     } finally {
-      setLoading(false);
+      if(sequence===refreshSeq.current)setLoading(false);
     }
   }, [accept]);
   useEffect(() => {
@@ -159,8 +173,15 @@ function App() {
     const pauseMotion=()=>document.querySelector('.core-experience')?.toggleAttribute('data-paused',document.hidden);
     document.addEventListener('visibilitychange',pauseMotion);pauseMotion();
     const focus = () => refresh().catch(() => {});
+    const onSessionChange=event=>{
+      if(event.key!=='pruvs:session-change')return;
+      accept(null,false);
+      setLoading(true);
+      focus();
+    };
+    window.addEventListener('storage',onSessionChange);
     window.addEventListener('focus', focus);
-    return () => {window.removeEventListener('focus', focus);document.removeEventListener('visibilitychange',pauseMotion)};
+    return () => {window.removeEventListener('storage',onSessionChange);window.removeEventListener('focus', focus);document.removeEventListener('visibilitychange',pauseMotion)};
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -206,7 +227,7 @@ function App() {
       const next = await request('/commerce/status');
       setMembership(next);
       return next;
-    } catch { setMembership(null); return null; }
+    } catch (e) { if(e?.code!=='session_changed')setMembership(null); return null; }
   }, [session?.user?.id]);
   useEffect(() => {
     if (!session?.user?.id) { setMembership(null); return; }

@@ -16,19 +16,25 @@ async function transaction(mode,operation){
   return new Promise((resolve,reject)=>{
     let result;
     const tx=db.transaction(STORE,mode);
-    const req=operation(tx.objectStore(STORE));
+    let req;
+    try{req=operation(tx.objectStore(STORE))}catch(e){db.close();reject(e);return}
     req.onsuccess=()=>{result=req.result};
     tx.oncomplete=()=>{db.close();resolve(result)};
     tx.onerror=()=>{db.close();reject(tx.error||new Error('Device storage failed.'))};
     tx.onabort=()=>{db.close();reject(tx.error||new Error('Device storage was cancelled.'))};
   });
 }
-function key(uid,caseId){return `${Number(uid)}:${Number(caseId)}`}
+// Case zero is the temporary storage check before processing a free scan.
+export function receiptKey(uid,caseId){
+ const valid=v=>(typeof v==='number'||typeof v==='string')&&/^\d+$/.test(String(v))&&Number.isSafeInteger(Number(v));
+ if(!valid(uid)||Number(uid)<1||!valid(caseId))throw new Error('Invalid receipt storage identity.');
+ return String(Number(uid))+':'+Number(caseId);
+}
 export function saveLocalReceipt(uid,caseId,file,position=null){return transaction('readwrite',store=>store.put({
   position,filename:file.name,type:file.type,blob:file,savedAt:Date.now()
-},key(uid,caseId)))}
-export function getLocalReceipt(uid,caseId){return transaction('readonly',store=>store.get(key(uid,caseId)))}
-export function deleteLocalReceipt(uid,caseId){return transaction('readwrite',store=>store.delete(key(uid,caseId)))}
+},receiptKey(uid,caseId)))}
+export function getLocalReceipt(uid,caseId){return transaction('readonly',store=>store.get(receiptKey(uid,caseId)))}
+export function deleteLocalReceipt(uid,caseId){return transaction('readwrite',store=>store.delete(receiptKey(uid,caseId)))}
 export async function downloadLocalReceipt(uid,caseId){
   const entry=await getLocalReceipt(uid,caseId);
   if(!entry)throw new Error('This receipt was stored on another device, or your browser storage has been cleared.');
