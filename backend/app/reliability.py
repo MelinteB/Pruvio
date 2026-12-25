@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-RELEASE = "7.2.45"
+RELEASE = "7.2.46"
 
 def bounded_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
     """Use safe runtime polling limits even with an invalid environment value."""
@@ -169,3 +169,4 @@ def require_build_match_if_enabled(frontend: Path) -> None:
     report = frontend_build_report(frontend, verify_hashes=True)
     if report['status'] != 'ready':
         raise RuntimeError('Pruvs frontend build does not match backend release: ' + ', '.join(report['checks']))
+

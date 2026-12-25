@@ -77,7 +77,7 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
     iid=ident(sub.get('latest_invoice'))
     if not iid:
         return pending
-    invoice=obj(api.invoices.retrieve(iid))
+    invoice=obj(api.invoices.retrieve(iid, {'expand':['payments.data.payment.payment_intent']}))
     if (invoice.get('id')!=iid or invoice.get('livemode') is not live
             or ident(invoice.get('customer'))!=customer or invoice_subscription(invoice)!=sid):
         return review
@@ -85,7 +85,28 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
         url=invoice.get('hosted_invoice_url')
         if not url or invoice.get('attempted') is not True:
             return pending
-        return {'state':'invoice','url':destination(url,'invoice.stripe.com')}
+        payments = invoice.get('payments') or {}
+        if payments.get('has_more') or not payments.get('data'):
+            return pending
+        actions = []
+        for entry in payments['data']:
+            if entry.get('status') == 'canceled':
+                continue
+            if entry.get('status') != 'open':
+                return pending
+            intent = (entry.get('payment') or {}).get('payment_intent')
+            if not isinstance(intent, dict):
+                return pending
+            if (intent.get('livemode') is not live or ident(intent.get('customer')) != customer
+                    or intent.get('currency') != invoice.get('currency')):
+                return review
+            status = intent.get('status')
+            if status not in ('requires_action', 'requires_payment_method'):
+                return pending
+            actions.append('authenticate' if status == 'requires_action' else 'invoice')
+        if len(actions) != 1:
+            return pending
+        return {'state':actions[0], 'url':destination(url,'invoice.stripe.com')}
     if (invoice.get('status')!='paid' or invoice.get('paid_out_of_band')
             or invoice.get('amount_remaining')!=0 or sub.get('pending_update')
             or sub.get('status')!='active'):
@@ -93,3 +114,4 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
     if reconcile(sub,invoice)!=uid:
         return review
     return {'state':'verified'}
+

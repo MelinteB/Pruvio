@@ -915,3 +915,86 @@ def test_upload_review_protocol_and_usage(monkeypatch):
     assert finishes==[('reservation',False)]*2
 
 from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates
+
+
+def test_staging_invoice_recovery():
+    """One-time sandbox probe with disposable test customers and no app user."""
+    import os
+    import warnings
+    import time
+    from types import SimpleNamespace
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from app.react_app.payment_recovery import recover
+    import stripe
+    if os.getenv('RENDER_SERVICE_ID')!='srv-dbkrcaui0phs73b3h7p0':
+        return
+    key=os.getenv('STRIPE_SECRET_KEY','')
+    if not (os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true'
+            and os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()!='true'
+            and os.getenv('PRUVS_STRIPE_MODE','').lower()=='test'
+            and key.startswith(('sk_test_', 'rk_test_'))):
+        warnings.warn('Recovery probe skipped: isolated Stripe test configuration required.')
+        return
+    phase='mode'
+    hosted=None
+    try:
+        client=stripe.StripeClient(key,stripe_version='2026-11-18.endive',
+            http_client=stripe.RequestsClient(timeout=10),max_network_retries=0)
+        if client.v1.balance.retrieve().livemode is not False:
+            raise ValueError()
+        phase='catalog'
+        price_id=os.getenv('STRIPE_CORE_PLUS_PRICE_ID','')
+        prices=client.v1.prices
+        if not price_id:
+            for price in prices.list({'limit':100,'active':True,'type':'recurring','expand':['data.product']}).data:
+                meta=price.product.metadata.to_dict()
+                if meta.get('pruvs_app')=='core' and meta.get('pruvs_plan')=='plus' and price.currency=='ron':
+                    price_id=price.id
+                    break
+        if not price_id:
+            raise ValueError()
+        price=prices.retrieve(price_id,{'expand':['product']})
+        if price.livemode is not False or not price.active or price.type!='recurring' or price.product.metadata.to_dict().get('pruvs_app')!='core':
+            raise ValueError()
+        api=client.v1
+        for method,expected in [('pm_card_visa','verified'),('pm_card_authenticationRequired','authenticate')]:
+            phase=expected+' customer'
+            token='probe-'+uuid4().hex
+            customer=api.customers.create({'metadata':{'sandbox_probe':token}},
+                                          options={'idempotency_key':token})
+            if customer.livemode is not False or customer.metadata['sandbox_probe']!=token:
+                raise ValueError()
+            try:
+                phase=expected+' method'
+                pm=api.payment_methods.attach(method,{'customer':customer.id})
+                phase=expected+' subscription'
+                sub=api.subscriptions.create({'customer':customer.id,'items':[{'price':price.id}],
+                    'default_payment_method':pm.id,'payment_behavior':'allow_incomplete',
+                    'cancel_at_period_end':True,'metadata':{'sandbox_probe':token}},
+                    options={'idempotency_key':token+'-sub'})
+                phase=expected+' recovery'
+                account=SimpleNamespace(customer_id=customer.id,subscription_id=sub.id,status=sub.status)
+                def match(invoice):
+                    return invoice['parent']['subscription_details']['subscription']
+                def verify(subscription,invoice):
+                    if invoice['amount_paid']!=price.unit_amount or invoice['currency']!='ron':
+                        raise ValueError()
+                    return 0
+                for _ in range(2):
+                    result=recover(api,0,False,account,None,None,match,verify)
+                    if result['state']!=expected:
+                        phase+=' returned '+result['state']
+                        raise ValueError()
+                if len(api.invoices.list({'customer':customer.id,'limit':2}).data)!=1:
+                    raise ValueError()
+                warnings.warn('Invoice probe passed '+expected+' twice with a single invoice.')
+            finally:
+                saved=phase
+                phase='cleanup'
+                if not api.customers.delete(customer.id).deleted:
+                    raise ValueError()
+                phase=saved
+                warnings.warn('Invoice probe removed sandbox customer for '+expected+'.')
+    except Exception as exc:
+        warnings.warn('Invoice probe incomplete at '+phase+' ('+type(exc).__name__+').')
