@@ -115,7 +115,9 @@ function AccountMembership(){
     return ()=>{mounted.current=false;};
   },[]);
   const returned=['success','changed'].includes(stripeResult);
-  const automatic=available&&!!user?.id&&(returned||!!billing.pending_invoice_url);
+  const verification=billing.verification_status;
+  const automatic=available&&!!user?.id&&(returned||!!billing.pending_invoice_url||
+    verification==='reconcile'||verification==='payment_required');
   const checkedReturn=React.useRef(null);
   useEffect(()=>{
     if(!automatic){checkedReturn.current=null;return;}
@@ -239,7 +241,11 @@ function AccountMembership(){
         const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||isPaying);
         const changeAllowed=isPaying&&billing.can_change_plan===true;
         const disabled=saving||active||(paid&&(['open','pending','invoice','authenticate','review'].includes(recovery?.state)||(!recovery&&automatic)))||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
-        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):copy('Refresh billing to verify eligibility.','Reîncarcă datele de plată pentru verificare.')):'';
+        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):verification==='unavailable'?copy('Stripe is temporarily unavailable.','Stripe este temporar indisponibil.'):
+          verification==='payment_required'?copy('An invoice needs attention.','O factură necesită atenție.'):
+          verification==='reconcile'&&!recovery?copy('Checking your subscription…','Verificăm abonamentul…'):
+          verification==='restricted'?copy('Plan changes are currently unavailable.','Schimbarea planului nu este disponibilă momentan.'):
+          copy('Subscription verification is incomplete.','Verificarea abonamentului este incompletă.')):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
           <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>
