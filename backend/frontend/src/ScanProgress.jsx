@@ -9,10 +9,18 @@ export function scanPercent(upload, seconds, saving) {
   return Math.min(95, 20 + Math.floor(77 * (1 - Math.exp(-seconds / (saving ? 4 : 15)))));
 }
 
-export default function ScanProgress({upload, saving, ro, cancel}) {
+export default function ScanProgress({upload, saving, ro, cancel, retryIn=0}) {
   const ref = useRef(null);
   const [seconds,setSeconds] = useState(0);
-  const sent = upload >= 100;
+  const [remaining,setRemaining]=useState(retryIn);
+  useEffect(()=>{
+    setRemaining(retryIn);
+    if(!retryIn)return;
+    const end=Date.now()+retryIn*1000;
+    const timer=setInterval(()=>setRemaining(Math.max(0,Math.ceil((end-Date.now())/1000))),250);
+    return ()=>clearInterval(timer);
+  },[retryIn]);
+  const sent = !retryIn && upload >= 100;
   const label = (en,rom) => ro ? rom : en;
   useEffect(() => {
     const modal = ref.current;
@@ -28,6 +36,7 @@ export default function ScanProgress({upload, saving, ro, cancel}) {
   },[]);
   useEffect(() => {
     if (!sent) return;
+    setSeconds(0);
     const start = Date.now();
     const timer = setInterval(() => setSeconds((Date.now()-start)/1000),250);
     return () => clearInterval(timer);
@@ -43,7 +52,7 @@ export default function ScanProgress({upload, saving, ro, cancel}) {
   return createPortal(<dialog ref={ref} className="scan-wait" aria-labelledby="scan-wait-title"
     onCancel={e=>{e.preventDefault();if(upload<=100) cancel();}}>
     <div className="scan-wait-body">
-      <div className="scan-wait-meter" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
+      {retryIn?<p role="timer">{remaining||retryIn} s</p>:<div className="scan-wait-meter" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
         aria-label={label('Estimated progress','Progres estimat')}>
         <svg viewBox="0 0 200 200" aria-hidden="true">
           <circle cx="100" cy="100" r="94" opacity=".14"/>
@@ -51,13 +60,13 @@ export default function ScanProgress({upload, saving, ro, cancel}) {
         </svg>
         <strong>{percent}%</strong>
         <small>{label('Estimated','Estimativ')}</small>
-      </div>
-      <h2 id="scan-wait-title" role="status">{status}</h2>
-      <p>{note}</p>
+      </div>}
+      <h2 id="scan-wait-title" role="status">{retryIn?label('Scanning is busy','Serviciul de scanare este ocupat'):status}</h2>
+      <p>{retryIn?label('We’ll retry once automatically. No scan credit was used.','Reîncercăm automat o singură dată. Nu s-a consumat niciun credit.'):note}</p>
       {upload <= 100 && <button type="button" className="secondary" onClick={cancel}>
         {sent ? label('Stop waiting','Oprește așteptarea') : label('Cancel upload','Anulează încărcarea')}
       </button>}
-      {upload === 100 && <small>{label('Processing may continue. Check History before trying again.','Procesarea poate continua. Verifică istoricul înainte de a reîncerca.')}</small>}
+      {!retryIn && upload === 100 && <small>{label('Processing may continue. Check History before trying again.','Procesarea poate continua. Verifică istoricul înainte de a reîncerca.')}</small>}
     </div>
   </dialog>,document.body);
 }

@@ -3,6 +3,7 @@ import os
 import secrets
 from datetime import datetime, timedelta
 from fastapi import Depends, HTTPException, Request, Response
+from app.react_app.session_scope import verify_read_account
 from app.db.database import get_db
 from app.models.user import User
 from app.models.react_session import ReactSession, ReactRateLimit
@@ -23,7 +24,9 @@ def current(request:Request,db=Depends(get_db)):
     session=db.get(ReactSession,digest(token)) if token else None
     user=db.get(User,session.user_id,populate_existing=True) if session and session.expires_at>datetime.utcnow() else None
     if not user or user.status!='active':raise HTTPException(401,'Sign in to continue.')
-    if request.method not in ('GET','HEAD','OPTIONS'):
+    if request.method in ('GET','HEAD'):
+        verify_read_account(request, user.id)
+    elif request.method != 'OPTIONS':
         csrf=request.headers.get('X-CSRF-Token','')
         if not csrf or not secrets.compare_digest(digest(csrf),session.csrf_hash):raise HTTPException(403,'Session changed. Reload this page.')
         if request.headers.get('X-Pruvs-User') != str(user.id):raise HTTPException(409,'Account changed in another tab. Reload this page.')

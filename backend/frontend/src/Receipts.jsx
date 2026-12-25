@@ -289,6 +289,9 @@ export function Upload() {
   const invalidPosition=!!fix.gps&&!point(fix);
   const ro=getLanguage()==='ro';
   const abort = useRef();
+  const [retryIn,setRetryIn]=useState(0);
+  const leaving=useRef(false);
+  useEffect(()=>{leaving.current=false;return ()=>{leaving.current=true}},[]);
   const [projectOptions,setProjectOptions]=useState([]);
   const [projectId,setProjectId]=useState(fromProject||'');
   useEffect(()=>{
@@ -368,7 +371,7 @@ export function Upload() {
     }
   }
   async function upload(correction=null) {
-    if (!file || busy || detecting || fix.loading || invalidPosition) return;
+    if (abort.current || !file || busy || detecting || fix.loading || invalidPosition) return;
     setProgress(0);
     setBusy(true);
     setError('');
@@ -378,8 +381,8 @@ export function Upload() {
       // The pending copy is removed whether OCR succeeds or rejects the scan.
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
-      try{if(abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
-        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true,
+      try{if(leaving.current||abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
+        r=await uploadFile(file, setProgress, abort.current.signal, {ownerId:user.id,useCredits,review:correction,guidedReview:true,ro,onWait:setRetryIn,canRetry:()=>!leaving.current,
           adminLocation:shareLocation&&fix.gps&&point(fix)
             ?{...point(fix),source:fix.source==='manual'?'manual':'device'}:undefined});
         setProgress(101);
@@ -393,23 +396,28 @@ export function Upload() {
           if(membership?.plan==='free')throw storageError;
         }
       }finally{if(membership?.plan==='free')await deleteLocalReceipt(user.id,0).catch(()=>{});}
+      if(leaving.current)return;
       setReview(null);
       await refreshMembership?.();
+      if(leaving.current)return;
       if(projectId&&CORE_PROJECTS_ENABLED){
         if(!/^\d+$/.test(projectId))throw new Error('Invalid project selection.');
         try {await send('/bill-projects/'+projectId+'/items',{items:[{kind:'receipt',source_id:r.case_id}]});}
         catch(err){throw new Error('Receipt saved, but linking it to the project failed. Open Projects to attach it manually: '+err.message);}
-        nav('/projects/'+projectId);
+        if(!leaving.current)nav('/projects/'+projectId);
       } else nav('/receipt/' + r.case_id, {state:{...(r.duplicate?{duplicate:true,restored_original:r.restored_original}:{}),savedLocally,justScanned:!r.duplicate}});
     } catch (e) {
+      if(leaving.current)return;
       if(e.code==='receipt_review'&&e.detail?.review){setReview(e.detail.review);return;}
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
+      abort.current=null;
+      setRetryIn(0);
       setBusy(false);
     }
   }
-  const wait = busy && <ScanProgress upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current.abort()}/>;
+  const wait = busy && <ScanProgress retryIn={retryIn} upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current?.abort()}/>;
   if(review)return <Panel>{wait}<ReceiptReview draft={review} busy={busy} submit={upload}
     preview={preview} pdf={file?.type==='application/pdf'} error={error}
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
