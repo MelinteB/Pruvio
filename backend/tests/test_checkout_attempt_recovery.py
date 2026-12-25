@@ -179,6 +179,8 @@ def test_resume_open_checkout_or_existing_invoice(recovery):
     r.session.update(status='complete')
     url='https://invoice.stripe.com/i/abc'
     r.invoice.update(status='open',amount_remaining=1999,attempted=True,hosted_invoice_url=url)
+    intent = dict(customer=r.invoice['customer'],livemode=False,currency='ron',status='requires_payment_method')
+    r.invoice.update(currency='ron',payments={'data':[{'status':'open','payment':{'payment_intent':intent}}]})
     assert r.check()==dict(state='invoice',url=url)
     r.invoice['hosted_invoice_url']='https://invoice.stripe.com.invalid/'
     with pytest.raises(HTTPException) as exc:
@@ -214,3 +216,4 @@ def test_old_failed_invoice_does_not_replace_verified_status(recovery):
     billing._on_event(r.db,{'type':'invoice.payment_failed','data':{'object':stale}},MagicMock(v1=r.api))
     r.db.commit()
     assert r.db.get(PruvsStripeAccount,1).status=='active'
+
