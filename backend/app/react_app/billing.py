@@ -788,6 +788,12 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     customer_id = identifier(read(subscription, 'customer'))
     if not sub_id or not customer_id:
         return None
+    if (not invoice or not identifier(invoice) or _invoice_subscription_id(invoice)!=sub_id
+            or identifier(read(invoice,'customer'))!=customer_id
+            or read(invoice,'amount_remaining',0)!=0 or read(invoice,'paid_out_of_band')
+            or read(invoice,'livemode',live_mode()) is not live_mode()
+            or read(subscription,'livemode',live_mode()) is not live_mode()):
+        return None
     # A Checkout request for this user and plan must exist. No arbitrary
     # subscription to the Stripe account can grant Pruvs entitlements.
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
@@ -822,9 +828,10 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     expected_price=checkout.price_id if checkout else previous.price_id
     if len(items)!=1 or read(items[0],'quantity',1)!=1 or not paid_price_id or not period_end(subscription):
         return None
-    if invoice is None or identifier(read(subscription,'latest_invoice')) not in (None,identifier(invoice)):
+    if identifier(read(subscription,'latest_invoice'))!=identifier(invoice):
         return None
-    if identifier(read(invoice,'customer')) not in (None,customer_id):
+    if (previous and previous.subscription_id==sub_id and previous.current_period_end
+            and period_end(subscription)<previous.current_period_end):
         return None
     if checkout:
         if paid_price_id!=expected_price or int(read(invoice,'amount_paid',0) or 0)<=0:
@@ -918,10 +925,14 @@ def _on_event(db, event, stripe):
                     return None
             status = read(data,'status')
             if event_type == 'customer.subscription.deleted' or status in ('canceled','incomplete_expired','unpaid'):
-                row.status = 'canceled'
+                # Unpaid is still a linked Stripe subscription. Keep the checkout
+                # guard until cancellation or verified recovery of this subscription.
+                unpaid = status == 'unpaid' and event_type != 'customer.subscription.deleted'
+                row.status = 'unpaid' if unpaid else 'canceled'
                 active = db.get(DemoSubscription,row.user_id)
                 if active and active.status=='stripe_paid':
-                    active.plan='free';active.status='stripe_canceled'
+                    active.plan='free'
+                    active.status='stripe_unpaid' if unpaid else 'stripe_canceled'
             else:
                 row.status = str(status)
                 items=read(read(data,'items'),'data',[]) or []
