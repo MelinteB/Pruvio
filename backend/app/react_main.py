@@ -43,6 +43,7 @@ install_access_filter()
 from app.react_app.bill_projects_v7141 import router as bill_projects_router
 from datetime import datetime
 from sqlalchemy import text as sql_text
+from app.receipt_upload_guard import ReceiptUploadGuard
 from app.reliability import RELEASE, bounded_seconds, require_postgres_if_enabled, frontend_is_ready, frontend_build_report, require_build_match_if_enabled
 from app.operations import new_request_id, safe_route_template, slow_threshold_ms, should_log, safe_method
 import time
@@ -87,6 +88,7 @@ async def lifespan(app):
         except asyncio.TimeoutError:worker.cancel()
 
 app=FastAPI(title='Pruvs Core',version=RELEASE,lifespan=lifespan)
+app.add_middleware(ReceiptUploadGuard)
 app.include_router(pdf_jobs.router)
 app.include_router(mobile_return_router)
 app.include_router(meta_privacy_router);app.include_router(phone_router);app.include_router(social_auth_router);app.include_router(inbox_router);app.include_router(router);app.include_router(receipt_groups_router);app.include_router(bill_projects_router);app.include_router(loyalty_router);app.include_router(expense_router);app.include_router(history_manage_router);app.include_router(admin_router);app.include_router(legacy_router)
