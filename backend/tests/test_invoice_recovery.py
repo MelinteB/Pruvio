@@ -51,3 +51,24 @@ class InvoiceRecovery(unittest.TestCase):
         result = recover(self.api,1,False,self.account,None,None,lambda x:x['subscription'],sync)
         self.assertEqual(result,dict(state='verified'))
         sync.assert_called_once()
+
+    def test_renewal_details_for_verified_invoice_only(self):
+        self.invoice.update(billing_reason='subscription_cycle', amount_remaining=1299,
+                            next_payment_attempt=2000000000, collection_method='charge_automatically')
+        self.assertEqual(self.check()['renewal'],dict(ron_minor=1299,retry_at=2000000000))
+        self.intent['status']='requires_payment_method'
+        self.assertEqual(self.check()['state'],'invoice')
+        self.invoice['customer']='cus_other'
+        self.assertEqual(self.check(),dict(state='review'))
+
+    def test_no_retry_for_manual_collection(self):
+        self.invoice.update(billing_reason='subscription_cycle', next_payment_attempt=2000000000,
+                            collection_method='send_invoice')
+        self.assertEqual(self.check()['renewal'],dict(ron_minor=1999))
+        self.invoice['billing_reason']='subscription_update'
+        self.assertNotIn('renewal',self.check())
+
+    def test_no_renewal_action_while_processing(self):
+        self.invoice['billing_reason']='subscription_cycle'
+        self.intent['status']='processing'
+        self.assertEqual(self.check(),dict(state='pending'))

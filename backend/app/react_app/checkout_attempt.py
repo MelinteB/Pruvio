@@ -36,7 +36,28 @@ def bind_session(db, attempt, session):
     return row
 
 
-def resume_session(stripe, session, same_plan):
+def expire_for_switch(stripe, session, previous, mode):
+    """Only an authenticated choice of another price can retire this user's checkout."""
+    metadata = session.get('metadata') or {}
+    uid = str(previous.user_id)
+    if (session.get('id') != previous.session_id or session.get('mode') != 'subscription'
+            or session.get('livemode') is not (mode == 'live')
+            or session.get('payment_status') != 'unpaid' or session.get('subscription')
+            or session.get('client_reference_id') != uid
+            or metadata.get('pruvs_app') != 'core' or metadata.get('pruvs_user_id') != uid
+            or metadata.get('pruvs_plan') != previous.plan
+            or (previous.customer_id and session.get('customer') != previous.customer_id)):
+        raise HTTPException(409, 'Check the previous payment before starting a new checkout.')
+    # Stripe arbitrates a concurrent completion. Never create a replacement
+    # after an ambiguous response, even if the previous URL looks cancelled.
+    closed = details(stripe.v1.checkout.sessions.expire(previous.session_id))
+    if (closed.get('id') != previous.session_id or closed.get('status') != 'expired'
+            or closed.get('livemode') is not session['livemode']
+            or closed.get('payment_status') != 'unpaid' or closed.get('subscription')):
+        raise HTTPException(409, 'Check the previous payment before starting a new checkout.')
+
+
+def resume_session(stripe, session, same_plan, previous=None, mode=None):
     session = details(session)
     status = session.get('status')
     if status == 'expired':
@@ -49,7 +70,10 @@ def resume_session(stripe, session, same_plan):
     if status != 'open':
         raise ValueError('Unknown Checkout status.')
     if not same_plan:
-        raise HTTPException(409, 'A checkout for a different plan is still open.')
+        if previous is None or mode not in ('test','live'):
+            raise HTTPException(409, 'Check the previous payment before starting a new checkout.')
+        expire_for_switch(stripe, session, previous, mode)
+        return None
     url = session.get('url') or ''
     if not url.startswith('https://'):
         raise ValueError('Missing secure Checkout URL.')
@@ -63,6 +87,7 @@ def start_or_resume(db, stripe, uid, params, mode):
     price = params['line_items'][0]['price']
     try:
         attempt = db.get(PruvsCheckoutAttempt, uid, populate_existing=True)
+        checked_id = None
         if attempt:
             if attempt.mode != mode:
                 raise HTTPException(409, 'Reconcile the checkout from the previous Stripe environment.')
@@ -79,8 +104,9 @@ def start_or_resume(db, stripe, uid, params, mode):
                 if not session:
                     raise HTTPException(409, 'Previous payment unresolved. Contact support before paying again.')
             if session:
-                bind_session(db, attempt, session)
-                result = resume_session(stripe, session, saved['line_items'][0]['price'] == price)
+                previous = bind_session(db, attempt, session)
+                checked_id = previous.session_id
+                result = resume_session(stripe, session, saved['line_items'][0]['price'] == price, previous, mode)
                 if result:
                     db.commit()
                     return result
@@ -88,7 +114,9 @@ def start_or_resume(db, stripe, uid, params, mode):
             db.flush()
         # Pre-migration sessions can still be open or awaiting a paid webhook.
         for prior in db.query(PruvsStripeCheckout).filter_by(user_id=uid):
-            result = resume_session(stripe, api.retrieve(prior.session_id), prior.price_id == price)
+            if prior.session_id == checked_id:
+                continue
+            result = resume_session(stripe, api.retrieve(prior.session_id), prior.price_id == price, prior, mode)
             if result:
                 return result
         key = 'core-checkout-' + uuid4().hex

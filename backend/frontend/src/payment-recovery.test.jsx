@@ -10,7 +10,7 @@ vi.mock('./Motion',()=>({Mark:()=>null}));
 vi.mock('./i18n',()=>({t:s=>s,getLanguage:()=> 'en'}));
 const account=vi.hoisted(()=>({billing:{}}));
 vi.mock('./common',()=>({Message:({children,error})=>children||error||null,
- useApp:()=>({user:{id:5},membership:{payment_available:true,plan:'free',billing:account.billing,plans:{}},refreshMembership:async()=>{}})}));
+ useApp:()=>({user:{id:5},membership:{payment_available:true,plan:'free',billing:account.billing,plans:{plus:{stripe_ready:true},business:{stripe_ready:true}}},refreshMembership:async()=>{}})}));
 afterEach(()=>{cleanup();account.billing={};vi.resetAllMocks()});
 function show(){
  render(<MemoryRouter initialEntries={['/account?stripe=success&session_id=untrusted']}><Membership/></MemoryRouter>);
@@ -78,4 +78,37 @@ it('does not request payment recovery for verified plans',async()=>{
  render(<MemoryRouter initialEntries={['/account']}><Membership/></MemoryRouter>);
  await new Promise(resolve=>setTimeout(resolve,500));
  expect(send).not.toHaveBeenCalled();
+});
+
+it('allows a different plan after leaving Stripe without sending a cancellation from the URL',async()=>{
+ send.mockResolvedValueOnce({state:'open',url:'https://checkout.stripe.com/c/pay/test'})
+     .mockRejectedValueOnce(new Error('offline'));
+ render(<MemoryRouter initialEntries={['/account?stripe=cancelled']}><Membership/></MemoryRouter>);
+ expect(screen.getByText('Compare plans')).toBeTruthy();
+ expect(send).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText('Continue on Stripe');
+ fireEvent.click(screen.getAllByText('Subscribe with Stripe')[0]);
+ expect(send).toHaveBeenLastCalledWith('/commerce/billing/checkout',{plan:'plus',language:'en'});
+ await screen.findByText(/offline/);
+});
+
+it('shows only the outstanding renewal balance and Stripe retry time',async()=>{
+ send.mockResolvedValue({state:'invoice',url:'https://invoice.stripe.com/i/renew',
+    renewal:{ron_minor:1299,retry_at:Math.floor(Date.now()/1000)+86400}});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText('Review renewal invoice');
+ expect(screen.getByText(/12.99 RON/)).toBeTruthy();
+ expect(screen.getByText(/Next automatic payment attempt/)).toBeTruthy();
+});
+it('hides obsolete retry times and clears the invoice after payment',async()=>{
+ send.mockResolvedValueOnce({state:'authenticate',url:'https://invoice.stripe.com/i/renew',
+    renewal:{ron_minor:1999,retry_at:1}}).mockResolvedValueOnce({state:'verified'});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText('Confirm with bank');
+ expect(screen.queryByText(/Next automatic payment attempt/)).toBeNull();
+ fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText(/Payment verified/);
+ expect(screen.queryByText('Subscription renewal')).toBeNull();
+ expect(screen.queryByText('Confirm with bank')).toBeNull();
 });

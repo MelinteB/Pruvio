@@ -106,7 +106,17 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
             actions.append('authenticate' if status == 'requires_action' else 'invoice')
         if len(actions) != 1:
             return pending
-        return {'state':actions[0], 'url':destination(url,'invoice.stripe.com')}
+        result = {'state':actions[0], 'url':destination(url,'invoice.stripe.com')}
+        if invoice.get('billing_reason') == 'subscription_cycle':
+            # Display details only from the same authenticated, actionable invoice.
+            renewal = {}
+            if invoice.get('currency') == 'ron' and type(invoice['amount_remaining']) is int:
+                renewal['ron_minor'] = invoice['amount_remaining']
+            retry = invoice.get('next_payment_attempt')
+            if type(retry) is int and retry > 0 and invoice.get('collection_method') == 'charge_automatically':
+                renewal['retry_at'] = retry
+            result['renewal'] = renewal
+        return result
     if (invoice.get('status')!='paid' or invoice.get('paid_out_of_band')
             or invoice.get('amount_remaining')!=0 or sub.get('pending_update')
             or sub.get('status')!='active'):

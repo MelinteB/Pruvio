@@ -217,3 +217,81 @@ def test_old_failed_invoice_does_not_replace_verified_status(recovery):
     r.db.commit()
     assert r.db.get(PruvsStripeAccount,1).status=='active'
 
+
+
+@pytest.fixture
+def switching(checkout):
+    db, provider, params = checkout
+    api = provider.v1.checkout.sessions
+    remote = {}
+    def create(payload, options):
+        assert not any(s['status']=='open' for s in remote.values())
+        sid = 'cs_' + str(len(remote)+1)
+        remote[sid] = dict(id=sid, mode='subscription', status='open', payment_status='unpaid',
+            livemode=False, client_reference_id='1', metadata=deepcopy(payload['metadata']),
+            url='https://checkout.stripe.com/c/pay/'+sid)
+        return remote[sid]
+    def expire(sid):
+        remote[sid]['status']='expired'
+        return remote[sid]
+    api.create.side_effect=create
+    api.retrieve.side_effect=remote.__getitem__
+    api.expire.side_effect=expire
+    def choose(plan):
+        payload=deepcopy(params)
+        payload['metadata'].update(pruvs_user_id='1',pruvs_app='core',pruvs_plan=plan)
+        payload['line_items'][0]['price']='price_'+plan
+        return start_or_resume(db,provider,1,payload,'test')['session_id']
+    assert choose('business')=='cs_1'
+    return db, api, remote, choose
+
+
+@pytest.mark.parametrize('legacy',[True,False])
+def test_cancel_pro_then_choose_plus(switching,legacy):
+    db,api,remote,choose=switching
+    if legacy:
+        db.delete(db.get(PruvsCheckoutAttempt,1))
+        db.commit()
+    assert choose('business')=='cs_1'
+    api.expire.assert_not_called()
+    assert choose('plus')=='cs_2'
+    assert choose('plus')=='cs_2'
+    api.expire.assert_called_once_with('cs_1')
+    assert api.create.call_count==2
+    assert remote['cs_1']['status']=='expired'
+    assert db.get(PruvsCheckoutAttempt,1).session_id=='cs_2'
+    assert choose('business')=='cs_3'
+    assert api.create.call_count==3
+
+
+@pytest.mark.parametrize('change',[
+    {'payment_status':'paid'}, {'subscription':'sub_paid'}, {'mode':'payment'},
+    {'client_reference_id':'2'}, {'livemode':True}, {'status':'complete'}])
+def test_switch_never_expires_paid_or_unrelated_checkout(switching,change):
+    db,api,remote,choose=switching
+    remote['cs_1'].update(change)
+    with pytest.raises(HTTPException):
+        choose('plus')
+    api.expire.assert_not_called()
+    assert api.create.call_count==1
+
+
+@pytest.mark.parametrize('outcome',['complete','timeout','wrong_id'])
+def test_switch_requires_confirmed_expiry(switching,outcome):
+    db,api,remote,choose=switching
+    def race(sid):
+        if outcome=='timeout':
+            remote[sid]['status']='expired'
+            raise TimeoutError()
+        if outcome=='complete':
+            return dict(remote[sid],status='complete',payment_status='paid')
+        return dict(remote[sid],id='cs_other',status='expired')
+    api.expire.side_effect=race
+    with pytest.raises(HTTPException):
+        choose('plus')
+    assert api.create.call_count==1
+    db.rollback()
+    assert db.get(PruvsCheckoutAttempt,1).session_id=='cs_1'
+    if outcome=='timeout':
+        assert choose('plus')=='cs_2'
+        assert api.create.call_count==2
