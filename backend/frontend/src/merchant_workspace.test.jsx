@@ -28,7 +28,13 @@ it('deduplicates concurrent reads only within the current session',async()=>{
  const fetch=vi.fn(async()=>reply({}));vi.stubGlobal('fetch',fetch);
  const a=request('/home-activity');const b=request('/home-activity');
  expect(a).toBe(b);setIdentity({user:{id:2}});
- await Promise.all([a,b,request('/home-activity')]);
+ const fresh=request('/home-activity');
+ expect(fresh).not.toBe(a);
+ await Promise.all([
+  expect(a).rejects.toMatchObject({code:'session_changed'}),
+  expect(b).rejects.toMatchObject({code:'session_changed'}),
+  expect(fresh).resolves.toEqual({})
+ ]);
  await request('/home-activity');
  expect(fetch).toHaveBeenCalledTimes(3);
  setIdentity(null);
