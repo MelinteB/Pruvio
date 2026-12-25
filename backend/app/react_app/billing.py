@@ -462,7 +462,7 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
 def admin_subscriptions(
     days: Literal['7', '30', '90'] = '30', q: str = Query('', max_length=120),
     plan: Literal['', 'plus', 'business'] = '', status: str = Query('', max_length=32),
-    focus: Literal['', 'renewing', 'ending', 'attention', 'active'] = '',
+    focus: Literal['', 'renewing', 'ending', 'attention', 'active', 'discrepancies'] = '',
     offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
     identity=Depends(admin), db=Depends(get_db),
 ):
@@ -475,17 +475,29 @@ def admin_subscriptions(
     renewing = active & account.cancel_at_period_end.is_(False) & (account.current_period_end <= renewal_cutoff)
     ending = (account.current_period_end > now) & account.cancel_at_period_end.is_(True)
     attention = account.status.in_(('past_due', 'unpaid', 'incomplete', 'paused'))
+    # Compare local records in SQL before pagination. A live provider lookup is
+    # reserved for the explicit per-account admin check.
+    access = DemoSubscription
+    eligible = active & (account.status == 'active') & access.status.is_distinct_from('admin_assigned')
+    missing = eligible & access.status.is_distinct_from('stripe_paid')
+    paid_access = eligible & (access.status == 'stripe_paid')
+    wrong_plan = paid_access & access.plan.is_distinct_from(account.plan)
+    wrong_end = paid_access & access.expires_at.is_distinct_from(account.current_period_end)
+    discrepancies = missing | wrong_plan | wrong_end
     base = db.query(account).filter(linked)
     distribution = base.with_entities(account.plan, account.status, func.count()).group_by(
         account.plan, account.status).order_by(account.status, account.plan).all()
     start, _ = day_window(int(days))
     snapshot = {
         'linked': sum(row[2] for row in distribution),
+        'discrepancies': base.outerjoin(access, access.user_id == account.user_id).filter(discrepancies).count(),
         'active': base.filter(active).count(), 'renewing': base.filter(renewing).count(),
         'ending': base.filter(ending).count(), 'attention': base.filter(attention).count(),
         'checkouts': db.query(PruvsStripeCheckout).filter(PruvsStripeCheckout.created_at >= start).count(),
     }
-    query = db.query(account, User.name, User.email).outerjoin(User, User.id == account.user_id).filter(linked)
+    query = (db.query(account, User.name, User.email, missing, wrong_plan, wrong_end)
+             .outerjoin(User, User.id == account.user_id)
+             .outerjoin(access, access.user_id == account.user_id).filter(linked))
     if q.strip():
         needle = '%' + escaped_like(q.strip()) + '%'
         query = query.filter(or_(User.name.ilike(needle, escape='\\'), User.email.ilike(needle, escape='\\'),
@@ -495,16 +507,19 @@ def admin_subscriptions(
     if status:
         query = query.filter(account.status == status)
     if focus:
-        query = query.filter({'renewing': renewing, 'ending': ending, 'attention': attention, 'active': active}[focus])
+        query = query.filter({'renewing': renewing, 'ending': ending, 'attention': attention, 'active': active,
+                              'discrepancies': discrepancies}[focus])
     rows = query.order_by(account.updated_at.desc(), account.user_id).offset(offset).limit(limit)
     return {
         'summary': snapshot,
         'distribution': [{'plan': p, 'status': state, 'count': count} for p, state, count in distribution],
         'total': query.count(),
         'rows': [{'user_id': row.user_id, 'name': name, 'email': email, 'plan': row.plan,
+                  'local_differences': [key for key, differs in (('access', no_access), ('plan', plan_diff),
+                                                                 ('expiry', expiry_diff)) if differs],
                   'status': row.status, 'last_payment_verified': row.paid_at,
                   'period_end': row.current_period_end, 'cancel_at_period_end': row.cancel_at_period_end}
-                 for row, name, email in rows],
+                 for row, name, email, no_access, plan_diff, expiry_diff in rows],
     }
 
 
