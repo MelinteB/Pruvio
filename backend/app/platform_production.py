@@ -14,6 +14,9 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from app.startup_diagnostics import schema_columns, startup_phase
 from sqlalchemy.engine import make_url
+from app.access_privacy import install_private_access_logs
+
+install_private_access_logs()
 
 
 if os.getenv("APP_ENV", "").strip().lower() != "production":

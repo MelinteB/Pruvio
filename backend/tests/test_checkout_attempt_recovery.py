@@ -400,3 +400,25 @@ def test_signature_validation_and_event_replay_with_stripe_sdk(recovery,monkeypa
     assert asyncio.run(billing.webhook(request,r.db))=={'received':True,'duplicate':True}
     assert r.db.query(PruvsStripeEvent).count()==1
     assert r.api.subscriptions.retrieve.call_count==1
+
+
+def test_account_recovery_invalidates_old_sessions_and_pending_enrollment_only_for_owner(checkout):
+    from app.models.react_session import ReactSession, ReactChallenge
+    from app.models.push_notification import PushGrant
+    from app.react_app.auth import revoke_user
+    db,_,_=checkout
+    end=datetime.utcnow()+timedelta(minutes=10)
+    purposes=['register','passkey-signup','android-device-enroll','receipt_review','core-plan-change']
+    for uid in (1,2):
+        db.add(ReactSession(token_hash=str(uid),csrf_hash='fixture',user_id=uid,expires_at=end))
+        db.add(PushGrant(token_hash=str(uid),user_id=uid,expires_at=end,active=True))
+        for purpose in purposes:
+            db.add(ReactChallenge(id=str(uid)+purpose,purpose=purpose,user_id=uid,
+                                  challenge='fixture',binding_hash='fixture',expires_at=end))
+    db.commit()
+    revoke_user(db,1)
+    db.commit()
+    assert db.get(ReactSession,'1') is None and db.get(ReactSession,'2') is not None
+    assert not db.get(PushGrant,'1').active and db.get(PushGrant,'2').active
+    assert [r.purpose for r in db.query(ReactChallenge).filter_by(user_id=1)]==['core-plan-change']
+    assert db.query(ReactChallenge).filter_by(user_id=2).count()==len(purposes)
