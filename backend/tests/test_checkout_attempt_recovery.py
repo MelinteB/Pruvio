@@ -331,3 +331,72 @@ def test_admin_access_filter_scans_before_pagination_without_stripe(checkout, mo
     assert read(focus='attention')['total']==1
     assert read(focus='')['total']==9
     client.assert_not_called()
+
+
+def test_unpaid_renewal_blocks_new_checkout_and_recovers_once(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    r=recovery
+    assert r.check()['state']=='verified'
+    r.sub.update(status='unpaid',latest_invoice='in_2')
+    provider=MagicMock(v1=r.api)
+    billing._on_event(r.db,{'type':'customer.subscription.updated','data':{'object':r.sub}},provider)
+    r.db.commit()
+    assert r.db.get(PruvsStripeAccount,1).status=='unpaid'
+    assert r.db.get(DemoSubscription,1).plan=='free'
+    r.sub.update(status='active')
+    r.invoice.update(id='in_2')
+    item=r.sub['items']['data'][0]
+    item.update(current_period_start=1802592000,current_period_end=1805011200)
+    assert r.check()['state']=='verified'
+    assert r.db.get(DemoSubscription,1).plan=='plus'
+    assert r.db.get(PruvsStripeAccount,1).status=='active'
+    assert r.db.query(PruvsStripeCheckout).count()==1
+
+
+@pytest.mark.parametrize('bad', [
+    {'customer':'cus_unrelated'}, {'customer':None}, {'amount_remaining':1},
+    {'livemode':True}, {'paid_out_of_band':True}, {'id':'in_older'}])
+def test_bad_paid_event_does_not_grant_access(recovery,bad):
+    from app.react_app import billing
+    from app.models.pruvs_commerce import DemoSubscription
+    r=recovery
+    event={'type':'invoice.paid','data':{'object':dict(r.invoice,**bad)}}
+    billing._on_event(r.db,event,MagicMock(v1=r.api))
+    assert r.db.get(DemoSubscription,1) is None
+
+
+def test_delayed_paid_event_cannot_shorten_renewal(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    r=recovery
+    assert r.check()['state']=='verified'
+    end=r.db.get(PruvsStripeAccount,1).current_period_end
+    r.sub['items']['data'][0]['current_period_end']-=86400
+    billing._on_event(r.db,{'type':'invoice.paid','data':{'object':r.invoice}},MagicMock(v1=r.api))
+    r.db.commit()
+    assert r.db.get(PruvsStripeAccount,1).current_period_end==end
+
+
+def test_signature_validation_and_event_replay_with_stripe_sdk(recovery,monkeypatch):
+    import asyncio, time, json, hmac, hashlib
+    from unittest.mock import AsyncMock
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeEvent
+    r=recovery
+    secret='whsec_local_fixture_only'
+    monkeypatch.setattr(billing,'webhook_secret',lambda:secret)
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setattr(billing,'send_invoice_notice',MagicMock())
+    body=json.dumps({'id':'evt_local','object':'event','type':'invoice.paid','livemode':False,
+                     'data':{'object':dict(r.invoice,object='invoice')}}).encode()
+    timestamp=str(int(time.time()))
+    sig=hmac.new(secret.encode(),timestamp.encode()+b'.'+body,hashlib.sha256).hexdigest()
+    request=MagicMock()
+    request.headers={'stripe-signature':'t='+timestamp+',v1='+sig}
+    request.body=AsyncMock(return_value=body)
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True}
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True,'duplicate':True}
+    assert r.db.query(PruvsStripeEvent).count()==1
+    assert r.api.subscriptions.retrieve.call_count==1

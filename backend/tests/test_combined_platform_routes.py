@@ -395,14 +395,14 @@ def test_core_paid_plan_change_only_from_matching_invoice_and_application():
     from app.models.pruvs_billing import PruvsStripeAccount
     from app.models.pruvs_commerce import DemoSubscription
     db=Mock()
-    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active')
+    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active',current_period_end=None)
     member=SimpleNamespace(plan='plus',status='stripe_paid')
     db.query.return_value.filter_by.return_value.first.return_value=row
     db.get.side_effect=lambda model,key: row if model is PruvsStripeAccount else member if model is DemoSubscription else None
     stripe=Mock()
     sub={'id':'sub_core','customer':'cus_core','status':'active','latest_invoice':'in_change',
          'items':{'data':[{'price':{'id':'price_pro'},'quantity':1,'current_period_end':2000000000}]}}
-    invoice={'id':'in_change','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
+    invoice={'id':'in_change','subscription':'sub_core','customer':'cus_core','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
     stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'business','pruvs_plan':'business'}}}
     assert _sync_paid(db,sub,stripe,invoice) is None
     assert row.plan=='plus'
