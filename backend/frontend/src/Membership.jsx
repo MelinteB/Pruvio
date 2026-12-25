@@ -150,7 +150,7 @@ function AccountMembership(){
       if(!mounted.current)return;
       const url=safeStripeUrl(result?.url);
       const host=result?.state==='open'?'checkout.stripe.com':'invoice.stripe.com';
-      setRecovery({state:result?.state||'review',url:url&&new URL(url).host===host?url:null});
+      setRecovery({state:result?.state||'review',renewal:result?.renewal,url:url&&new URL(url).host===host?url:null});
       setInterrupted(true);
       await refreshMembership?.();
     });
