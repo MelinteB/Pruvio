@@ -61,3 +61,34 @@ def test_parser_and_limits():
         assert (await call(api,body,headers=headers))['status']==200
         assert saved==[b'picture']
     asyncio.run(run())
+
+
+def test_wait_is_bounded_and_precedes_processing(monkeypatch):
+    from app.receipt_upload_guard import wait_for_scan_slot
+    from fastapi import Depends
+    monkeypatch.setenv('PRUVS_SCAN_WAIT_SECONDS','0.1')
+    async def run():
+        api=FastAPI()
+        slots=api.state.receipt_scan_slots=asyncio.Semaphore(1)
+        processed=[]
+        @api.post(UPLOAD_PATH, dependencies=[Depends(wait_for_scan_slot)])
+        async def scan():
+            processed.append(1)
+            return {}
+        async def connected():
+            await asyncio.sleep(10)
+        await slots.acquire()
+        rejected=await call(api,source=connected)
+        assert rejected['status']==503 and not processed
+        assert dict(rejected['headers'])[b'x-pruvs-scan-state']==b'not-started'
+        waiting=asyncio.create_task(call(api,source=connected))
+        await asyncio.sleep(.01)
+        assert not processed
+        slots.release()
+        assert (await waiting)['status']==200
+        assert processed==[1] and not slots.locked()
+        async def disconnected():
+            return {'type':'http.disconnect'}
+        assert (await call(api,source=disconnected))['status']==408
+        assert processed==[1] and not slots.locked()
+    asyncio.run(run())

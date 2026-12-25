@@ -14,6 +14,7 @@ This candidate addresses upload overload. Its synthetic burst test measures gate
 
 - PRUVS_UPLOAD_SLOTS defaults to 8 per worker. It covers parsing through response completion. It does not increase OCR concurrency.
 - PRUVS_UPLOAD_SECONDS defaults to 120 for receiving the body. The file limit remains 10 MiB. The multipart envelope is capped at 11 MiB.
+- PRUVS_SCAN_WAIT_SECONDS defaults to 12. Parsed uploads wait for a worker slot before opening a database session. This short queue is in memory and expires with the worker. Clients need to check History if they lose the response.
 - PRUVS_OCR_MAX_INFLIGHT defaults to 1 per worker. Evaluate provider quotas and memory before increasing it. Multiply per-worker limits by worker and replica counts.
 - A 503 with X-Pruvs-Scan-State set to not-started and Retry-After of 10 seconds allows one retry with up to 3 seconds of jitter. Preserve both headers through the proxy. Unmarked errors never authorize replay.
 - The client stops waiting after 180 seconds per attempt. A timeout does not cancel server work. Check History before trying again.

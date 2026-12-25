@@ -1,5 +1,6 @@
 import base64
 from typing import Annotated
+from app.receipt_upload_guard import wait_for_scan_slot
 from app.react_app.receipt_location import parse_location
 import csv
 import io
@@ -548,7 +549,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
             'bill_counts':{'open':sum(b['status']=='open' for b in visible_bills),
                                                'settled':sum(b['status']=='settled' for b in visible_bills)}}
 
-@router.post('/receipts/upload')
+@router.post('/receipts/upload', dependencies=[Depends(wait_for_scan_slot)])
 def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None),
            admin_location:Annotated[str|None,Form()]=None):
     try:

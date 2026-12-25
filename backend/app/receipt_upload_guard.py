@@ -1,9 +1,9 @@
 """Bound receipt upload work before multipart spooling, independently of OCR slots."""
 import asyncio
 import time
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
-from app.reliability import bounded_integer, bounded_seconds
+from app.reliability import bounded_integer, bounded_seconds, ocr_capacity
 
 UPLOAD_PATH = '/api/v1/receipts/upload'
 # 10 MiB file plus multipart fields, review metadata and boundaries.
@@ -53,3 +53,27 @@ class ReceiptUploadGuard:
             await self.app(scope, limited_receive, send)
         finally:
             self.active -= 1
+
+
+async def wait_for_scan_slot(request: Request):
+    """Wait after multipart parsing but before opening an authenticated DB session.
+
+    The outer guard bounds the number of waiting files. The existing synchronous
+    admission gate still protects callers outside this route.
+    """
+    state = request.app.state
+    if not hasattr(state, 'receipt_scan_slots'):
+        state.receipt_scan_slots = asyncio.Semaphore(ocr_capacity.maximum)
+    slots = state.receipt_scan_slots
+    delay = bounded_seconds('PRUVS_SCAN_WAIT_SECONDS', 12, 0.1, 30)
+    try:
+        await asyncio.wait_for(slots.acquire(), delay)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, 'Receipt processing is busy. Please retry shortly.',
+                            headers=BUSY_HEADERS) from None
+    try:
+        if await request.is_disconnected():
+            raise HTTPException(408, 'Upload connection closed.')
+        yield
+    finally:
+        slots.release()
