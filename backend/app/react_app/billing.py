@@ -106,41 +106,80 @@ def changes_enabled():
             and stage_catalog_ready('core'))
 
 
+def _temporary_lookup_error(exc):
+    return (isinstance(exc,(TimeoutError,ConnectionError))
+            or type(exc).__name__=='APIConnectionError'
+            or getattr(exc,'http_status',None) in (408,500,502,503,504))
+
+
+def _read_subscription(client,subscription_id):
+    # Retries are limited to this read, never to a checkout or plan update.
+    import time
+    for attempt in range(2):
+        try:
+            sub=client.v1.subscriptions.retrieve(subscription_id,{'expand':['latest_invoice']})
+            return sub if isinstance(sub,dict) else sub.to_dict()
+        except Exception as exc:
+            if attempt or not _temporary_lookup_error(exc):
+                raise
+            time.sleep(0.25)
+
+
 def billing_snapshot(db, uid):
     row = db.get(PruvsStripeAccount, uid)
     current_price=None
     pending_change=None
     scheduled_downgrade=None
     invoice_url=None
-    verified=False
-    if row and row.subscription_id and row.customer_id and enabled():
-        try:
-            api=stripe_sdk(require_enabled=False)
-            price=api.v1.prices.retrieve(row.price_id) if row.price_id else None
-            if price:
-                recurring=read(price,'recurring')
-                current_price={'price_minor':read(price,'unit_amount'),'currency':read(price,'currency'),
-                               'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
-            sub=api.v1.subscriptions.retrieve(row.subscription_id)
-            items=read(read(sub,'items'),'data',[]) or []
-            if (identifier(sub)!=row.subscription_id or identifier(read(sub,'customer'))!=row.customer_id
-                    or read(sub,'livemode') is not live_mode()):
-                raise ValueError('Unverified subscription')
-            pending_change=bool(read(sub,'schedule') or read(sub,'pending_update'))
-            scheduled_downgrade=pending_downgrade(api,sub,'core')
-            verified=(len(items)==1 and identifier(read(items[0],'price'))==row.price_id
-                      and read(sub,'status')=='active' and not read(sub,'cancel_at')
-                      and not read(sub,'cancel_at_period_end') and not read(sub,'pause_collection'))
-            if (read(sub,'pending_update') or row.status=='past_due') and identifier(read(sub,'latest_invoice')):
-                invoice=api.v1.invoices.retrieve(identifier(read(sub,'latest_invoice')))
-                if (read(invoice,'status')=='open' and identifier(read(invoice,'customer'))==row.customer_id
-                        and _invoice_subscription_id(invoice)==row.subscription_id):
+    state='not_required'
+    if row and row.subscription_id and row.status not in ('none','canceled','incomplete_expired'):
+        state='review'
+        if row.customer_id and enabled():
+            try:
+                # The subscription already contains its price. Read the invoice in
+                # the same request to avoid mixing data from separate renewals.
+                api=stripe_sdk(require_enabled=False, timeout=4)
+                sub=_read_subscription(api,row.subscription_id)
+                if (identifier(sub)!=row.subscription_id or identifier(read(sub,'customer'))!=row.customer_id
+                        or read(sub,'livemode') is not live_mode()):
+                    raise ValueError('Unverified subscription')
+                pending_change=bool(read(sub,'schedule') or read(sub,'pending_update'))
+                scheduled_downgrade=pending_downgrade(api,sub,'core')
+                items=read(read(sub,'items'),'data',[]) or []
+                item=items[0] if len(items)==1 else None
+                price=read(item,'price')
+                if price and identifier(price)==row.price_id:
+                    recurring=read(price,'recurring')
+                    current_price={'price_minor':read(price,'unit_amount'),'currency':read(price,'currency'),
+                                   'interval':read(recurring,'interval'),'interval_count':read(recurring,'interval_count')}
+                invoice=read(sub,'latest_invoice')
+                linked=bool(identifier(invoice) and read(invoice,'livemode') is live_mode()
+                            and identifier(read(invoice,'customer'))==row.customer_id
+                            and _invoice_subscription_id(invoice)==row.subscription_id)
+                if linked and read(invoice,'status')=='open':
                     invoice_url=_stripe_https(read(invoice,'hosted_invoice_url'))
-        except Exception:
-            pass
+                    state='payment_required'
+                elif pending_change or read(sub,'cancel_at') or read(sub,'cancel_at_period_end') or read(sub,'pause_collection'):
+                    state='restricted'
+                elif (linked and read(invoice,'status')=='paid' and read(invoice,'amount_remaining')==0
+                      and not read(invoice,'paid_out_of_band') and read(sub,'status')=='active'
+                      and read(sub,'collection_method')=='charge_automatically'
+                      and identifier(price) and read(item,'quantity')==1 and not read(read(sub,'items'),'has_more')
+                      and period_end(sub) and period_end(sub)>datetime.utcnow()):
+                    if row.current_period_end and period_end(sub)<row.current_period_end:
+                        state='review'
+                    elif (identifier(price)!=row.price_id or row.status!='active' or row.cancel_at_period_end
+                          or period_end(sub)!=row.current_period_end):
+                        state='reconcile'
+                    else:
+                        state='verified' if changes_enabled() else 'restricted'
+            except Exception as exc:
+                import logging
+                state='unavailable' if _temporary_lookup_error(exc) else 'review'
+                logging.getLogger('pruvs.billing').warning('Subscription verification %s (%s)', state, type(exc).__name__)
     return {
-        'can_change_plan':bool(row and verified and enabled() and changes_enabled() and not pending_change
-                               and row.status=='active' and not row.cancel_at_period_end),
+        'verification_status':state,
+        'can_change_plan':state=='verified',
         'pending_invoice_url':invoice_url,
         'current_price_id': row.price_id if row else None,
         'current_price':current_price,'pending_change':pending_change,'scheduled_downgrade':scheduled_downgrade,

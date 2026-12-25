@@ -8,9 +8,10 @@ import {send} from './api';
 vi.mock('./api',()=>({send:vi.fn(),request:vi.fn()}));
 vi.mock('./Motion',()=>({Mark:()=>null}));
 vi.mock('./i18n',()=>({t:s=>s,getLanguage:()=> 'en'}));
+const account=vi.hoisted(()=>({billing:{}}));
 vi.mock('./common',()=>({Message:({children,error})=>children||error||null,
- useApp:()=>({user:{id:5},membership:{payment_available:true,plan:'free',billing:{},plans:{}},refreshMembership:async()=>{}})}));
-afterEach(()=>{cleanup();vi.resetAllMocks()});
+ useApp:()=>({user:{id:5},membership:{payment_available:true,plan:'free',billing:account.billing,plans:{}},refreshMembership:async()=>{}})}));
+afterEach(()=>{cleanup();account.billing={};vi.resetAllMocks()});
 function show(){
  render(<MemoryRouter initialEntries={['/account?stripe=success&session_id=untrusted']}><Membership/></MemoryRouter>);
 }
@@ -62,4 +63,19 @@ it('keeps a failed check in review',async()=>{
  show();fireEvent.click(screen.getByText('Check payment'));
  await screen.findByText(/Payment could not be confirmed/);
  expect(screen.queryByText('Continue on Stripe')).toBeNull();
+});
+
+it.each(['reconcile','payment_required'])('automatically checks %s without a return URL',async verification_status=>{
+ account.billing={has_subscription:true,status:'active',verification_status};
+ send.mockResolvedValue({state:'verified'});
+ render(<MemoryRouter initialEntries={['/account']}><Membership/></MemoryRouter>);
+ await screen.findByText(/Payment verified/,{},{timeout:3000});
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(send).toHaveBeenCalledWith('/commerce/billing/recover');
+});
+it('does not request payment recovery for verified plans',async()=>{
+ account.billing={has_subscription:true,status:'active',verification_status:'verified',can_change_plan:true};
+ render(<MemoryRouter initialEntries={['/account']}><Membership/></MemoryRouter>);
+ await new Promise(resolve=>setTimeout(resolve,500));
+ expect(send).not.toHaveBeenCalled();
 });
