@@ -21,6 +21,7 @@ it('checks only the authenticated account once despite a double click',async()=>
  const button=screen.getByText('Check payment');
  fireEvent.click(button);fireEvent.click(button);
  expect(await screen.findByText('Continue on Stripe')).toBeTruthy();
+ await new Promise(resolve=>setTimeout(resolve,450));
  expect(send).toHaveBeenCalledTimes(1);
  expect(send).toHaveBeenCalledWith('/commerce/billing/recover');
 });
