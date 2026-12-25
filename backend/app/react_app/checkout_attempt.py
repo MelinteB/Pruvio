@@ -1,6 +1,6 @@
 """One recoverable Stripe Checkout operation per Core user."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -31,6 +31,8 @@ def bind_session(db, attempt, session):
                                   plan=params['metadata']['pruvs_plan'], customer_id=session.get('customer'))
         db.add(row)
         db.flush()
+    elif (row.user_id!=attempt.user_id or row.price_id!=params['line_items'][0]['price']):
+        raise ValueError('Conflicting checkout ownership or price.')
     return row
 
 
@@ -72,10 +74,10 @@ def start_or_resume(db, stripe, uid, params, mode):
                 # A replay can return the original open response after payment.
                 session = api.retrieve(session['id'])
             else:
-                start = int(attempt.created_at.replace(tzinfo=timezone.utc).timestamp())
-                sessions = api.list({'created':{'gte':start-300,'lte':start+86400},'limit':100})
-                session = next((s for s in sessions.auto_paging_iter()
-                                if (details(s).get('metadata') or {}).get('pruvs_attempt') == attempt.attempt_key), None)
+                from app.react_app.payment_recovery import find_attempt
+                session=find_attempt(api,attempt)
+                if not session:
+                    raise HTTPException(409, 'Previous payment unresolved. Contact support before paying again.')
             if session:
                 bind_session(db, attempt, session)
                 result = resume_session(stripe, session, saved['line_items'][0]['price'] == price)

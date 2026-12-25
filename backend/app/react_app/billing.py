@@ -1,7 +1,6 @@
 """Stripe Billing for Pruvs (NOT Stripe Connect and NOT a merchant wallet).
 
-No card numbers or Stripe API keys are stored by Pruvs. Webhooks are the only
-source of payment activation. Disabled by default until sandbox is configured.
+No card numbers or Stripe API keys are stored by Pruvs. Only verified Stripe invoices can activate paid access. Disabled by default until sandbox is configured.
 """
 import html
 import hashlib
@@ -178,7 +177,7 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, 'Stripe price verification failed. Contact Pruvs support.') from error
     uid = identity[0].id
     db.query(User).filter_by(id=uid).with_for_update().first()
-    existing = db.get(PruvsStripeAccount, uid)
+    existing = db.get(PruvsStripeAccount, uid, populate_existing=True)
     if existing and existing.subscription_id and existing.status not in ('canceled', 'incomplete_expired', 'none'):
         raise HTTPException(409, 'Manage or cancel your existing paid subscription first.')
     if not identity[0].email or not identity[0].is_email_verified:
@@ -204,6 +203,44 @@ def checkout(body: dict, identity=Depends(current), db=Depends(get_db)):
         kwargs['customer_email'] = identity[0].email
     from app.react_app.checkout_attempt import start_or_resume
     return start_or_resume(db, stripe, uid, kwargs, 'live' if live else 'test')
+
+
+@router.post('/recover')
+def recover_payment(identity=Depends(current), db=Depends(get_db)):
+    """Resume only an existing checkout or reconcile a Stripe-confirmed invoice."""
+    from app.models.pruvs_billing import PruvsCheckoutAttempt
+    from app.react_app.checkout_attempt import bind_session
+    from app.react_app.payment_recovery import recover
+    uid=identity[0].id
+    stripe=stripe_sdk(timeout=6)
+    try:
+        db.query(User).filter_by(id=uid).with_for_update().one()
+        account=db.get(PruvsStripeAccount,uid,populate_existing=True)
+        attempt=db.get(PruvsCheckoutAttempt,uid,populate_existing=True)
+
+        def reconcile(sub, invoice):
+            if not account or account.subscription_id!=sub['id']:
+                if _match_user(db,sub)!=uid:
+                    return None
+            if (account and account.subscription_id==sub['id'] and account.current_period_end
+                    and period_end(sub) and period_end(sub)<account.current_period_end):
+                return None
+            return _sync_paid(db,sub,stripe,invoice)
+
+        result=recover(stripe.v1,uid,live_mode(),account,attempt,
+                       lambda session:bind_session(db,attempt,session),
+                       _invoice_subscription_id,reconcile)
+        if result['state']=='review':
+            db.rollback()
+        else:
+            db.commit()
+        return result
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(503,'Could not verify payment. Check again before paying.') from exc
 
 
 @router.post('/change-plan')
@@ -675,6 +712,8 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
     db.query(User).filter_by(id=uid).with_for_update().first()
     previous=db.get(PruvsStripeAccount,uid)
+    if previous is not None:
+        db.refresh(previous)  # Reload any identity-map entry after acquiring the user lock.
     checkout=None
     if not (previous and previous.subscription_id==sub_id):
         sessions=stripe.v1.checkout.sessions.list({'subscription':sub_id,'limit':100})
@@ -735,7 +774,8 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     row.status = str(read(subscription,'status','active'))
     row.cancel_at_period_end = bool(read(subscription,'cancel_at_period_end',False))
     row.current_period_end = period_end(subscription)
-    row.paid_at = datetime.utcnow()
+    if not same_period or not getattr(row,'paid_at',None):
+        row.paid_at = datetime.utcnow()
     row.updated_at = datetime.utcnow()
     current = db.get(DemoSubscription,uid)
     if current is None:
@@ -787,10 +827,14 @@ def _on_event(db, event, stripe):
         sub_id = identifier(data)
         row = db.query(PruvsStripeAccount).filter_by(subscription_id=sub_id).first()
         if row:
-            if row.customer_id != identifier(read(data,'customer')):
+            db.query(User).filter_by(id=row.user_id).with_for_update().one()
+            db.refresh(row)
+            if row.subscription_id!=sub_id or row.customer_id != identifier(read(data,'customer')):
                 return None
             if event_type != 'customer.subscription.deleted':
                 data=stripe.v1.subscriptions.retrieve(sub_id)
+                if identifier(data)!=sub_id or identifier(read(data,'customer'))!=row.customer_id:
+                    return None
             status = read(data,'status')
             if event_type == 'customer.subscription.deleted' or status in ('canceled','incomplete_expired','unpaid'):
                 row.status = 'canceled'
@@ -955,8 +999,9 @@ async def webhook(request: Request, db=Depends(get_db)):
     invoice_email = None
     try:
         # Work and event marker commit together; failing work can be safely retried.
-        invoice_email = _on_event(db,event,client)
         db.add(PruvsStripeEvent(event_id=event_id,event_type=read(event,'type','unknown')))
+        db.flush()  # Claim the unique event before processing concurrent retries.
+        invoice_email = _on_event(db,event,client)
         db.commit()
     except IntegrityError:
         db.rollback()
