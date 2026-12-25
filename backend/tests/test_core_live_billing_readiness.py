@@ -53,3 +53,73 @@ def test_live_catalog_requires_live_price_and_product():
         with pytest.raises(ValueError):
             verify_price(stripe,'price_core','core','plus',1999,live=True)
         obj['livemode'] = True
+
+@pytest.fixture
+def verification(monkeypatch):
+    from datetime import datetime
+    import time
+    end=int(time.time())+86400
+    row=SimpleNamespace(subscription_id='sub_one',customer_id='cus_one',price_id='price_one',plan='plus',
+        status='active',cancel_at_period_end=False,current_period_end=datetime.utcfromtimestamp(end))
+    invoice=dict(id='in_one',status='paid',livemode=False,amount_remaining=0,customer='cus_one',
+        parent={'subscription_details':{'subscription':'sub_one'}})
+    sub=dict(id='sub_one',customer='cus_one',livemode=False,status='active',collection_method='charge_automatically',
+        latest_invoice=invoice,items={'data':[dict(quantity=1,current_period_end=end,price={'id':'price_one',
+        'currency':'ron','unit_amount':1999,'recurring':{'interval':'month','interval_count':1}})]})
+    db,client=MagicMock(),MagicMock()
+    db.get.return_value=row
+    for func in ('enabled','changes_enabled','stage_catalog_ready'):
+        monkeypatch.setattr(billing,func,lambda *args:True)
+    monkeypatch.setattr(billing,'live_mode',lambda:False)
+    monkeypatch.setattr(billing,'stripe_sdk',lambda **kwargs:client)
+    retrieve=client.v1.subscriptions.retrieve
+    retrieve.return_value=sub
+    yield SimpleNamespace(row=row,sub=sub,invoice=invoice,retrieve=retrieve,check=lambda:billing.billing_snapshot(db,1))
+    db.commit.assert_not_called()
+    client.v1.prices.retrieve.assert_not_called()
+    client.v1.checkout.sessions.create.assert_not_called()
+    client.v1.subscriptions.update.assert_not_called()
+    client.v1.invoices.pay.assert_not_called()
+
+
+def test_subscription_recovers_after_timeout(verification):
+    v=verification
+    sdk=MagicMock()
+    sdk.to_dict.return_value=v.sub
+    v.retrieve.side_effect=[TimeoutError(),sdk]
+    state=v.check()
+    assert state['verification_status']=='verified' and state['can_change_plan']
+    assert state['current_price']['price_minor']==1999
+    assert v.retrieve.call_count==2
+    v.retrieve.assert_called_with('sub_one',{'expand':['latest_invoice']})
+
+
+def test_failed_checks_are_bounded(verification):
+    verification.retrieve.side_effect=TimeoutError()
+    state=verification.check()
+    assert state['verification_status']=='unavailable' and not state['can_change_plan']
+    assert verification.retrieve.call_count==2
+
+
+@pytest.mark.parametrize('target,key,value,expected',[
+    ('sub','customer','cus_other','review'),('sub','livemode',True,'review'),
+    ('sub','cancel_at_period_end',True,'restricted'),('sub','pending_update',{'pending':True},'restricted'),
+    ('invoice','livemode',True,'review'),('invoice','customer','cus_other','review'),
+    ('invoice','subscription','sub_other','review'),('invoice','status','open','payment_required'),
+    ('invoice','paid_out_of_band',True,'review'),('invoice','amount_remaining',1,'review'),
+    ('row','status','past_due','reconcile'),('row','price_id','old_price','reconcile')])
+def test_subscription_checks_never_bypass_eligibility(verification,target,key,value,expected):
+    if target=='row':
+        setattr(verification.row,key,value)
+    else:
+        getattr(verification,target)[key]=value
+    state=verification.check()
+    assert state['verification_status']==expected and not state['can_change_plan']
+    assert verification.retrieve.call_count==1
+
+
+def test_free_account_skips_stripe(verification):
+    verification.row.subscription_id=None
+    state=verification.check()
+    assert state['verification_status']=='not_required'
+    verification.retrieve.assert_not_called()

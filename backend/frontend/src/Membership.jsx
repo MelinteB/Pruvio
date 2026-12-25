@@ -62,7 +62,7 @@ function AccountMembership(){
   const params=new URLSearchParams(location.search);
   const stripeResult=params.get('stripe');
   const exhausted=params.get('limit');
-  const [tab,setTab]=useState(stripeResult?'billing':'plans');
+  const [tab,setTab]=useState(stripeResult&&stripeResult!=='cancelled'?'billing':'plans');
   const [saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [invoices,setInvoices]=useState(null),[check,setCheck]=useState(null);
   const billing=membership?.billing||{},plans=membership?.plans||{};
@@ -85,7 +85,7 @@ function AccountMembership(){
   const available=membership?.payment_available===true;
   const isPaying=billing.has_subscription&&!['canceled','incomplete_expired','none'].includes(billing.status);
   useEffect(()=>{refreshMembership?.();},[user?.id]);
-  useEffect(()=>{if(stripeResult)setTab('billing');},[stripeResult]);
+  useEffect(()=>{if(stripeResult)setTab(stripeResult==='cancelled'?'plans':'billing');},[stripeResult]);
   useEffect(()=>{
     if(!available||!(waiting||billing.pending_change&&!billing.scheduled_downgrade||
       (stripeResult==='success'&&!isPaying)||(stripeResult==='changed'&&plan!=='business')))return;
@@ -115,7 +115,9 @@ function AccountMembership(){
     return ()=>{mounted.current=false;};
   },[]);
   const returned=['success','changed'].includes(stripeResult);
-  const automatic=available&&!!user?.id&&(returned||!!billing.pending_invoice_url);
+  const verification=billing.verification_status;
+  const automatic=available&&!!user?.id&&(returned||!!billing.pending_invoice_url||
+    verification==='reconcile'||verification==='payment_required');
   const checkedReturn=React.useRef(null);
   useEffect(()=>{
     if(!automatic){checkedReturn.current=null;return;}
@@ -148,7 +150,7 @@ function AccountMembership(){
       if(!mounted.current)return;
       const url=safeStripeUrl(result?.url);
       const host=result?.state==='open'?'checkout.stripe.com':'invoice.stripe.com';
-      setRecovery({state:result?.state||'review',url:url&&new URL(url).host===host?url:null});
+      setRecovery({state:result?.state||'review',renewal:result?.renewal,url:url&&new URL(url).host===host?url:null});
       setInterrupted(true);
       await refreshMembership?.();
     });
@@ -219,7 +221,7 @@ function AccountMembership(){
       result={recovery} check={recover} resume={url=>run(()=>redirectToStripe(url))}/>}
     {!recovery&&stripeResult==='success'&&!isPaying&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
     {!recovery&&stripeResult==='changed'&&plan!=='business'&&<Message>{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</Message>}
-    {!recovery&&stripeResult==='cancelled'&&<Message>{t('Checkout was cancelled. No plan change was made.')}</Message>}
+    {!recovery&&stripeResult==='cancelled'&&<Message>{copy('You left checkout. Choose the same plan to resume or another plan to replace the unpaid checkout.','Ai ieșit din pagina de plată. Alege același plan pentru a continua sau alt plan pentru a înlocui sesiunea de plată nefinalizată.')}</Message>}
 
     {tab==='plans'&&isPaying&&available&&billing.cancel_at_period_end&&<section className="psub-section">
       <p>{copy('Renewal is off. Resume before changing plans.','Reînnoirea este oprită. Reia abonamentul înainte de schimbarea planului.')}</p>
@@ -238,8 +240,12 @@ function AccountMembership(){
       <div className="psub-plans">{ORDER.map(key=>{
         const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||isPaying);
         const changeAllowed=isPaying&&billing.can_change_plan===true;
-        const disabled=saving||active||(paid&&(['open','pending','invoice','authenticate','review'].includes(recovery?.state)||(!recovery&&automatic)))||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
-        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):copy('Refresh billing to verify eligibility.','Reîncarcă datele de plată pentru verificare.')):'';
+        const disabled=saving||active||(paid&&(['pending','invoice','authenticate','review'].includes(recovery?.state)||(!recovery&&automatic)))||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
+        const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):verification==='unavailable'?copy('Stripe is temporarily unavailable.','Stripe este temporar indisponibil.'):
+          verification==='payment_required'?copy('An invoice needs attention.','O factură necesită atenție.'):
+          verification==='reconcile'&&!recovery?copy('Checking your subscription…','Verificăm abonamentul…'):
+          verification==='restricted'?copy('Plan changes are currently unavailable.','Schimbarea planului nu este disponibilă momentan.'):
+          copy('Subscription verification is incomplete.','Verificarea abonamentului este incompletă.')):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
           <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>

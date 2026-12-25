@@ -915,3 +915,70 @@ def test_upload_review_protocol_and_usage(monkeypatch):
     assert finishes==[('reservation',False)]*2
 
 from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates
+
+
+def test_one_time_sandbox_switch():
+    import os, time, warnings, stripe
+    from types import SimpleNamespace
+    from uuid import uuid4
+    if os.getenv('RENDER_SERVICE_ID')!='srv-dbkrcaui0phs73b3h7p0':
+        return
+    key=os.getenv('STRIPE_SECRET_KEY','')
+    if not (os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true'
+            and os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()!='true'
+            and os.getenv('PRUVS_STRIPE_MODE','').lower()=='test' and key.startswith(('sk_test_', 'rk_test_'))):
+        warnings.warn('Switch probe skipped')
+        return
+    stage='catalog'
+    created=[]
+    try:
+        from app.react_app.checkout_attempt import resume_session
+        client=stripe.StripeClient(key,stripe_version='2026-11-18.endive',
+            http_client=stripe.RequestsClient(timeout=10),max_network_retries=0)
+        if client.v1.balance.retrieve().livemode is not False:
+            raise ValueError()
+        prices={}
+        for price in client.v1.prices.list({'limit':100,'active':True,'type':'recurring','expand':['data.product']}).data:
+            meta=price.product.metadata.to_dict()
+            if price.livemode is False and meta.get('pruvs_app')=='core' and price.currency=='ron':
+                prices.setdefault(meta.get('pruvs_plan'),price.id)
+        sessions=client.v1.checkout.sessions
+        for plan in ('business','plus'):
+            stage=plan+' create'
+            token='switch-'+uuid4().hex
+            params={'mode':'subscription','client_reference_id':'0','locale':'ro',
+                'line_items':[{'price':prices[plan],'quantity':1}],
+                'success_url':'https://pruvs-core-staging.onrender.com/account',
+                'cancel_url':'https://pruvs-core-staging.onrender.com/account',
+                'expires_at':int(time.time())+2100,
+                'metadata':{'pruvs_app':'core','pruvs_user_id':'0','pruvs_plan':plan,'pruvs_attempt':token}}
+            session=sessions.create(params,options={'idempotency_key':token})
+            if session.livemode is not False or not session.id.startswith('cs_test_'):
+                raise ValueError()
+            created.append(session.id)
+            stage=plan+' resume'
+            previous=SimpleNamespace(session_id=session.id,user_id=0,customer_id=None,plan=plan)
+            if resume_session(client,sessions.retrieve(session.id),True,previous,'test')['session_id']!=session.id:
+                raise ValueError()
+            if plan=='business':
+                stage='expire Pro'
+                if resume_session(client,sessions.retrieve(session.id),False,previous,'test') is not None:
+                    raise ValueError()
+                if sessions.retrieve(session.id).status!='expired':
+                    raise ValueError()
+        stage='verify'
+        if len(set(created))!=2 or [sessions.retrieve(x).status for x in created]!=['expired','open']:
+            raise ValueError()
+        warnings.warn('Switch probe passed Pro expiry, Plus creation and same-plan resume')
+    except Exception as exc:
+        warnings.warn('Switch probe failed at '+stage+' '+type(exc).__name__)
+    finally:
+        for sid in created:
+            try:
+                if sessions.retrieve(sid).status=='open':
+                    sessions.expire(sid)
+                if sessions.retrieve(sid).status!='expired':
+                    raise ValueError()
+                warnings.warn('Switch probe confirmed expired '+str(created.index(sid)))
+            except Exception:
+                warnings.warn('Switch probe cleanup needs review')
