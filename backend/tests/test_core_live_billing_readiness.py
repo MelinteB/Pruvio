@@ -189,3 +189,28 @@ def test_synthetic_printed_receipts_exact_cent_balance():
         assert not checked_rows(items,(line+76)/100,'RON')
         items[0]['printed']+=1
         assert not checked_rows(items,(line+76)/100,'RON')
+
+
+@pytest.mark.parametrize('target',[
+    '/api/v1/receipts/123/private', '/api/v1/auth/callback?code=private',
+    '/join/private', '/business/v1/session/private', '/health?query=private'])
+def test_private_server_access_logs(target):
+    from app.access_privacy import PrivateAccess
+    import logging
+    record=logging.LogRecord('uvicorn.access',20,'',1,'%s - "%s %s HTTP/%s" %d',
+                             ('client-private','GET',target,'1.1',200),None)
+    assert PrivateAccess().filter(record)
+    assert 'private' not in record.getMessage() and '200' in record.getMessage()
+    if target.startswith('/health'):
+        assert 'GET /health HTTP' in record.getMessage()
+
+
+def test_private_socket_invite_and_plain_startup_logs():
+    import logging
+    from app.access_privacy import PrivateAccess
+    record=logging.LogRecord('uvicorn.error',20,'',1,'%s - "WebSocket %s" [accepted]',
+                             ('client-private','/api/v1/live/private'),None)
+    assert PrivateAccess().filter(record)
+    assert 'private' not in record.getMessage()
+    plain=logging.LogRecord('uvicorn.error',20,'',1,'Ready %s',('now',),None)
+    assert PrivateAccess().filter(plain) and plain.getMessage()=='Ready now'

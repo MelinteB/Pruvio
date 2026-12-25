@@ -43,7 +43,8 @@ def revoke(db,key):
 
 def revoke_user(db,uid):
     from app.models.react_session import ReactChallenge
-    db.query(ReactChallenge).filter(ReactChallenge.user_id==uid,ReactChallenge.purpose.in_(["android-device-key","android-device-login","android-device-enroll"])).delete(synchronize_session=False)
+    db.query(ReactChallenge).filter(ReactChallenge.user_id==uid,ReactChallenge.purpose.in_(["android-device-key","android-device-login","android-device-enroll",
+        "register","passkey-signup","receipt_review"])).delete(synchronize_session=False)
     db.query(PushDevice).filter_by(user_id=uid).update({'active':False,'test_hash':None})
     db.query(PushGrant).filter_by(user_id=uid).update({'active':False})
     db.query(ReactSession).filter_by(user_id=uid).delete()

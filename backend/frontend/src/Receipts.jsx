@@ -445,7 +445,7 @@ export function Upload() {
          {ro?'Salvează coordonatele afișate pe server pentru administratorii Pruvs, împreună cu acest bon.':'Save the displayed coordinates on the server with this receipt for Pruvs admins.'}
        </label>
        <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
-         <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>scanPosition.edit(key,e.target.value)}/>
+         <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>{setShareLocation(false);scanPosition.edit(key,e.target.value)}}/>
        </label>)}</div>
        {invalidPosition&&<small role="alert">{ro?'Verifică latitudinea (±90) și longitudinea (±180).':'Check latitude (±90) and longitude (±180).'}</small>}
        <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>{setShareLocation(false);scanPosition.refresh()}}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
