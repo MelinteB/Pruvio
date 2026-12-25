@@ -41,7 +41,80 @@ async function performRequest(path,options){
  return response.status===204?null:response.json();
 }
 export const send=(path,data={},method='POST',extra={})=>request(path,{...extra,method,body:JSON.stringify(data)});
-export function uploadFile(file,onProgress,signal,extra={}){return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','/api/v1/receipts/upload');for(const [k,v]of Object.entries(headers()))xhr.setRequestHeader(k,v);xhr.setRequestHeader('X-Pruvs-Use-Credits',extra.useCredits?'true':'false');if(extra.guidedReview)xhr.setRequestHeader('X-Pruvs-Receipt-Review','1');if(extra.groupId)xhr.setRequestHeader('X-Pruvs-Group-ID',String(extra.groupId));xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(Math.min(99,Math.floor(100*e.loaded/e.total)))};xhr.upload.onload=()=>onProgress(100);xhr.onload=()=>{let d;try{d=JSON.parse(xhr.responseText)}catch{};xhr.status<300?resolve(d):(()=>{const detail=d?.detail;const e=new Error(responseErrorMessage(d,'Upload failed.'));e.status=xhr.status;e.code=detail?.code;e.detail=detail;e.requestId=xhr.getResponseHeader('X-Pruvs-Request-ID')||'';if(e.requestId)lastFailureRequestId=e.requestId;reject(e)})()};xhr.onerror=()=>reject(new Error('Connection interrupted. Check History before retrying to avoid a duplicate receipt.'));xhr.onabort=()=>reject(new Error('Upload cancelled. Processing may continue if the server already received the file.'));signal?.addEventListener('abort',()=>xhr.abort(),{once:true});const body=new FormData();body.append('file',file);if(extra.adminLocation)body.append('admin_location',JSON.stringify(extra.adminLocation));if(extra.review)body.append('review',JSON.stringify(extra.review));xhr.send(body)})}
+// Retry once, only for the explicit pre-admission response from Core.
+// Lost responses, service errors and timeouts may already have saved a receipt.
+export async function uploadFile(file,onProgress,signal,extra={}){
+ const owner=identity.user?.id, csrf=identity.csrf;
+ const sameSession=()=>extra.canRetry?.()!==false&&identity.user?.id===owner&&identity.csrf===csrf;
+ const cancel=()=>new Error(extra.ro?'Încărcare anulată.':'Upload cancelled.');
+ if(signal?.aborted)throw cancel();
+ try{return await uploadOnce(file,onProgress,signal,extra)}
+ catch(e){
+  if(!e.retryDelay||!owner||!sameSession()||signal?.aborted)throw e;
+  const seconds=e.retryDelay+Math.floor(Math.random()*4);
+  extra.onWait?.(seconds);
+  try{
+   await new Promise((resolve,reject)=>{
+    const stop=()=>{clearTimeout(timer);reject(cancel())};
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve()},seconds*1000);
+    if(signal?.aborted)stop();
+    else signal?.addEventListener('abort',stop,{once:true});
+   });
+   if(!sameSession()||signal?.aborted)throw cancel();
+   onProgress(0);
+  }finally{extra.onWait?.(0)}
+  return uploadOnce(file,onProgress,signal,extra);
+ }
+}
+
+function uploadOnce(file,onProgress,signal,extra){
+ inFlight.clear();
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  const abort=()=>xhr.abort();
+  const done=(fn,value)=>{signal?.removeEventListener('abort',abort);fn(value)};
+  const unknown=()=>done(reject,new Error(extra.ro?
+   'Nu am primit confirmarea. Verifică istoricul înainte de a reîncerca.':
+   'No confirmation received. Check History before trying again.'));
+  xhr.open('POST','/api/v1/receipts/upload');
+  xhr.timeout=180000;
+  for(const [k,v]of Object.entries(headers()))xhr.setRequestHeader(k,v);
+  xhr.setRequestHeader('X-Pruvs-Use-Credits',extra.useCredits?'true':'false');
+  if(extra.guidedReview)xhr.setRequestHeader('X-Pruvs-Receipt-Review','1');
+  if(extra.groupId)xhr.setRequestHeader('X-Pruvs-Group-ID',String(extra.groupId));
+  xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(Math.min(99,Math.floor(100*e.loaded/e.total)))};
+  xhr.upload.onload=()=>onProgress(100);
+  xhr.onload=()=>{
+   let d;try{d=JSON.parse(xhr.responseText)}catch{}
+   if(xhr.status>=200&&xhr.status<300){
+    if(!d||typeof d!=='object')return unknown();
+    inFlight.clear();
+    return done(resolve,d);
+   }
+   if(!xhr.status)return unknown();
+   const detail=d?.detail;
+   const e=new Error(responseErrorMessage(d,'Upload failed.'));
+   e.status=xhr.status;e.code=detail?.code;e.detail=detail;
+   e.requestId=xhr.getResponseHeader('X-Pruvs-Request-ID')||'';
+   if(e.requestId)lastFailureRequestId=e.requestId;
+   if(e.status===503&&xhr.getResponseHeader('X-Pruvs-Scan-State')==='not-started'){
+    const delay=Number(xhr.getResponseHeader('Retry-After'));
+    if(Number.isInteger(delay)&&delay>=1&&delay<=30)e.retryDelay=delay;
+    e.message=extra.ro?'Serviciul este ocupat. Bonul nu a fost procesat. Reîncearcă în câteva momente.':
+     'Scanning is busy. Your receipt was not processed. Please try again shortly.';
+   }
+   done(reject,e);
+  };
+  xhr.onerror=xhr.ontimeout=unknown;
+  xhr.onabort=()=>done(reject,new Error(extra.ro?'Încărcare anulată. Verifică istoricul înainte de a reîncerca.':
+   'Upload cancelled. Processing may continue if the server already received the file.'));
+  const body=new FormData();body.append('file',file);
+  if(extra.adminLocation)body.append('admin_location',JSON.stringify(extra.adminLocation));
+  if(extra.review)body.append('review',JSON.stringify(extra.review));
+  signal?.addEventListener('abort',abort,{once:true});
+  xhr.send(body);
+ });
+}
 export function safeNext(path){return path?.startsWith('/')&&!path.startsWith('//')&&!path.includes('\\')?path:'/'}
 export function money(n,currency='RON'){return `${Number(n||0).toFixed(2)} ${currency}`}
 export function date(value){if(!value)return '—';return new Date(value.endsWith('Z')?value:value+'Z').toLocaleString()}

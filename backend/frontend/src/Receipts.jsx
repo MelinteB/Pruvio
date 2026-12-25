@@ -288,6 +288,9 @@ export function Upload() {
       h: 100
     });
   const abort = useRef();
+  const [retryIn,setRetryIn]=useState(0);
+  const leaving=useRef(false);
+  useEffect(()=>{leaving.current=false;return ()=>{leaving.current=true}},[]);
   const [projectOptions,setProjectOptions]=useState([]);
   const [projectId,setProjectId]=useState(fromProject||'');
   useEffect(()=>{
@@ -365,7 +368,7 @@ export function Upload() {
     }
   }
   async function upload(correction=null) {
-    if (!file || busy || detecting) return;
+    if (abort.current || !file || busy || detecting) return;
     setProgress(0);
     setBusy(true);
     setError('');
@@ -376,10 +379,11 @@ export function Upload() {
       if(membership?.plan==='free') await saveLocalReceipt(user.id,0,file);
       let r, savedLocally=true;
       try{if(abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
-        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true,
+        r=await uploadFile(file, setProgress, abort.current.signal, {useCredits,review:correction,guidedReview:true,ro,onWait:setRetryIn,canRetry:()=>!leaving.current,
           adminLocation:shareLocation&&fix.gps&&point(fix)?{...point(fix),source:"device"}:undefined});
         setProgress(101);
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
+        if(!r?.case_id)throw new Error(ro?'Verifică istoricul înainte de a reîncerca.':'Check History before trying again.');
         try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
         catch(storageError){
           savedLocally=false;
@@ -400,10 +404,12 @@ export function Upload() {
       if(e.status===402&&e.code==='subscription_limit'){nav(e.detail?.membership_url||'/account?limit=ocr#membership');return;}
       setError(e.message);
     } finally {
+      abort.current=null;
+      setRetryIn(0);
       setBusy(false);
     }
   }
-  const wait = busy && <ScanProgress upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current.abort()}/>;
+  const wait = busy && <ScanProgress retryIn={retryIn} upload={progress} saving={!!review} ro={ro} cancel={()=>abort.current?.abort()}/>;
   if(review)return <Panel>{wait}<ReceiptReview draft={review} busy={busy} submit={upload}
     preview={preview} pdf={file?.type==='application/pdf'} error={error}
     cancel={()=>{setReview(null);setError('')}}/></Panel>;
