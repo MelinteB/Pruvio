@@ -121,7 +121,7 @@ function AccountMembership(){
     if(!automatic){checkedReturn.current=null;return;}
     if(checkedReturn.current===location.key)return;
     const timer=setTimeout(()=>{
-      if(lock.current)return;
+      if(lock.current||checkedReturn.current===location.key)return;
       checkedReturn.current=location.key;
       recover();
     },350);
