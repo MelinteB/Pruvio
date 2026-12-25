@@ -1,3 +1,4 @@
+import SubscriptionCheck from './SubscriptionCheck';
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Bell, CalendarClock, CreditCard, FileBarChart, ReceiptText, RefreshCw, Users } from 'lucide-react';
 import { request } from './api';
@@ -203,13 +204,13 @@ export function SubscriptionOverview({ openUser }) {
       </form>
       {accounts.loading ? <Spinner/> : accounts.error ? null : !accounts.data?.rows.length ? <Empty>{t('No records found.')}</Empty>
         : <div className="core-admin-table-scroll"><table className="core-admin-table">
-          <thead><tr>{['Customer', 'Plan', 'Status', 'Last payment verified', 'Period ends', 'Renewal'].map(column => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
+          <thead><tr>{['Customer', 'Plan', 'Status', 'Last payment verified', 'Period ends', 'Renewal', 'Stripe'].map(column => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
           <tbody>{accounts.data.rows.map(row => <tr key={row.user_id}><td>
             <button type="button" className="core-admin-table-link" onClick={() => openUser(row.user_id)}>{row.name || row.email || '#' + row.user_id}</button>
             {row.name && row.email && <small>{row.email}</small>}</td><td>{planLabel(row.plan)}</td><td><StatusChip value={row.status}/></td>
             <td>{dateTime(row.last_payment_verified)}</td><td>{dateTime(row.period_end)}</td>
             <td>{row.period_end && !['canceled', 'incomplete_expired'].includes(row.status) ?
-              t(row.cancel_at_period_end ? 'Ends this period' : 'No cancellation scheduled') : '—'}</td></tr>)}</tbody>
+              t(row.cancel_at_period_end ? 'Ends this period' : 'No cancellation scheduled') : '—'}</td><td><SubscriptionCheck userId={row.user_id}/></td></tr>)}</tbody>
         </table></div>}
       <AdminPager offset={filters.offset} limit={25} total={accounts.data?.total || 0}
         setOffset={offset => update({ offset })} loading={accounts.loading}/>
