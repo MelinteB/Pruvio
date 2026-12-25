@@ -1,0 +1,32 @@
+name: Receipt capacity checks
+on:
+  pull_request:
+    paths:
+      - 'backend/app/receipt_upload_guard.py'
+      - 'backend/app/react_main.py'
+      - 'backend/app/react_app/api.py'
+      - 'backend/tests/test_receipt_upload_guard.py'
+      - 'backend/frontend/src/api.js'
+      - 'backend/frontend/src/Receipts.jsx'
+      - 'backend/frontend/src/ScanProgress.jsx'
+      - 'backend/frontend/src/receipt-capacity.test.jsx'
+      - '.github/workflows/receipt-capacity.yml'
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'fastapi>=0.116' python-multipart pytest
+      - run: python -m pytest -q tests/test_receipt_upload_guard.py
+        working-directory: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm test -- src/receipt-capacity.test.jsx
+        working-directory: backend/frontend

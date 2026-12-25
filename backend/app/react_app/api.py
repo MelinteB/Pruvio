@@ -573,10 +573,12 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
     from app.services.receipt_storage import ready
     if plan!='free' and not ready():
         raise HTTPException(503,'Paid receipt cloud storage is not configured. Please contact Pruvs support.')
+    admitted=False
     try:
-        # Admission precedes upload buffering and credit reservation. 503 does
+        # Admission precedes the in-memory file copy and credit reservation. 503 does
         # not consume credits or allocate a second full in-memory receipt copy.
         with ocr_capacity.admit():
+            admitted=True
             data=file.file.read(MAX_FILE_SIZE_BYTES+1)
             if len(data)>MAX_FILE_SIZE_BYTES:raise HTTPException(413,'Maximum upload size is 10 MB.')
             token=reserve(uid,'ocr',plan_catalog(db),plan,
@@ -607,7 +609,9 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
                 assign_group(group_id,result['case'].id,identity,db)
             return {'case_id':result['case'].id,'duplicate':result.get('duplicate',False),'restored_original':result.get('restored_original',False)}
     except OCRBusy as exc:
-        raise HTTPException(503,str(exc),headers={'Retry-After':'10'}) from exc
+        from app.receipt_upload_guard import BUSY_HEADERS
+        # The client may retry only if admission failed before reserving credits.
+        raise HTTPException(503,str(exc),headers={'Retry-After':'10'} if admitted else BUSY_HEADERS) from exc
 
 def owned_case(db,case_id,uid):
     c=db.get(Case,case_id)
