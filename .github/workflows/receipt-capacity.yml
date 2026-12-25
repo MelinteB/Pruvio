@@ -1,7 +1,13 @@
-name: Receipt capacity checks
+name: Receipt capacity and session checks
 on:
   pull_request:
     paths:
+      - 'backend/app/react_app/session_scope.py'
+      - 'backend/app/react_app/auth.py'
+      - 'backend/tests/test_session_scope.py'
+      - 'backend/frontend/src/main.jsx'
+      - 'backend/frontend/src/localReceipts.js'
+      - 'backend/frontend/src/session-isolation.test.jsx'
       - 'backend/app/receipt_upload_guard.py'
       - 'backend/app/react_main.py'
       - 'backend/app/react_app/api.py'
@@ -23,10 +29,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'fastapi>=0.116' python-multipart pytest
-      - run: python -m pytest -q tests/test_receipt_upload_guard.py
+      - run: python -m pytest -q tests/test_receipt_upload_guard.py tests/test_session_scope.py
         working-directory: backend
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci && npm test -- src/receipt-capacity.test.jsx
+      - run: npm ci && npm test -- src/receipt-capacity.test.jsx src/session-isolation.test.jsx
         working-directory: backend/frontend
