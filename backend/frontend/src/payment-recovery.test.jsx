@@ -36,3 +36,29 @@ it('does not offer an untrusted destination',async()=>{
  await screen.findByText('An existing invoice requires payment.');
  expect(screen.queryByText('Continue on Stripe')).toBeNull();
 });
+
+it('checks after return and offers authentication on the existing invoice',async()=>{
+ send.mockResolvedValue({state:'authenticate',url:'https://invoice.stripe.com/i/test'});
+ show();
+ await screen.findByText('Confirm with bank');
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(send).toHaveBeenCalledWith('/commerce/billing/recover');
+});
+it('does not send an authentication request to Checkout',async()=>{
+ send.mockResolvedValue({state:'authenticate',url:'https://checkout.stripe.com/c/pay/test'});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText(/Your bank needs/);
+ expect(screen.queryByText('Confirm with bank')).toBeNull();
+});
+it('rechecks pending payment and stops after confirmation',async()=>{
+ send.mockResolvedValueOnce({state:'pending'}).mockResolvedValueOnce({state:'verified'});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText(/Payment verified/,{},{timeout:4200});
+ expect(send).toHaveBeenCalledTimes(2);
+});
+it('keeps a failed check in review',async()=>{
+ send.mockRejectedValue(new Error('offline'));
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText(/Payment could not be confirmed/);
+ expect(screen.queryByText('Continue on Stripe')).toBeNull();
+});

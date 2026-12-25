@@ -4,6 +4,7 @@ export default function PaymentRecovery({result,busy,check,resume,ro}){
   const copy=(en,rom)=>ro?rom:en;
   const messages={
     open:copy('Your existing checkout is still open.','Plata inițială este încă deschisă.'),
+    authenticate:copy('Your bank needs you to confirm this payment on Stripe.','Banca îți cere să confirmi plata pe Stripe.'),
     invoice:copy('An existing invoice requires payment.','O factură existentă necesită plată.'),
     pending:copy('Waiting for Stripe confirmation. Check again before paying.','Așteptăm confirmarea Stripe. Verifică din nou înainte de a plăti.'),
     verified:copy('Payment verified. Your subscription has been refreshed.','Plată verificată. Abonamentul a fost actualizat.'),
@@ -21,9 +22,10 @@ export default function PaymentRecovery({result,busy,check,resume,ro}){
         {copy('Check payment','Verifică plata')}
       </button>
     </div>
-    {['open','invoice'].includes(result?.state)&&result.url&&
+    {['open','invoice','authenticate'].includes(result?.state)&&result.url&&
       <button type="button" className="psub-stripe" disabled={busy} onClick={()=>resume(result.url)}>
-        {copy('Continue on Stripe','Continuă pe Stripe')}
+        {result.state==='authenticate'?copy('Confirm with bank','Confirmă cu banca'):copy('Continue on Stripe','Continuă pe Stripe')}
       </button>}
   </section>;
 }
+

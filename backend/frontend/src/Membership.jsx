@@ -52,6 +52,11 @@ function ChangeQuote({quote,current,target,language,busy,onConfirm,onCancel}){
 }
 
 export default function Membership(){
+  const {user}=useApp();
+  return <AccountMembership key={user?.id ?? 'guest'}/>;
+}
+
+function AccountMembership(){
   const {membership,refreshMembership,user}=useApp();
   const location=useLocation();
   const params=new URLSearchParams(location.search);
@@ -104,12 +109,46 @@ export default function Membership(){
     try{await action();}catch(e){setError(t(e.message||'Could not complete the request.'));}finally{lock.current=false;setSaving(false);}
   }
   function refresh(){return run(async()=>{await refreshMembership?.();setNotice(t('Subscription status refreshed.'));});}
-  function recover(){
+  const mounted=React.useRef(false);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
+  const returned=['success','changed'].includes(stripeResult);
+  const automatic=available&&!!user?.id&&(returned||!!billing.pending_invoice_url);
+  const checkedReturn=React.useRef(null);
+  useEffect(()=>{
+    if(!automatic){checkedReturn.current=null;return;}
+    if(checkedReturn.current===location.key)return;
+    const timer=setTimeout(()=>{
+      if(lock.current)return;
+      checkedReturn.current=location.key;
+      recover();
+    },350);
+    return ()=>clearTimeout(timer);
+  },[automatic,location.key]);
+  const retries=React.useRef(0);
+  useEffect(()=>{
+    if(!available||saving||recovery?.state!=='pending'||retries.current>=3)return;
+    const timer=setTimeout(()=>{
+      retries.current+=1;
+      recover(true);
+    },2000*2**retries.current);
+    return ()=>clearTimeout(timer);
+  },[available,recovery,saving]);
+  function recover(retry=false){
     return run(async()=>{
       setQuote(null);
-      setRecovery(null);
-      const result=await send('/commerce/billing/recover');
-      setRecovery({...result,url:safeStripeUrl(result?.url)});
+      if(retry!==true)retries.current=0;
+      checkedReturn.current=location.key;
+      setRecovery({state:'pending'});
+      let result;
+      try{result=await send('/commerce/billing/recover');}
+      catch(e){setRecovery({state:'review'});throw e;}
+      if(!mounted.current)return;
+      const url=safeStripeUrl(result?.url);
+      const host=result?.state==='open'?'checkout.stripe.com':'invoice.stripe.com';
+      setRecovery({state:result?.state||'review',url:url&&new URL(url).host===host?url:null});
       setInterrupted(true);
       await refreshMembership?.();
     });
@@ -176,13 +215,12 @@ export default function Membership(){
     {exhausted&&<Message error={t('Your monthly allowance has been reached.')+' '+resourceLabel(exhausted)}/>}
     {error&&<Message error={error}/>}
     {notice&&<Message>{notice}</Message>}
-    {available&&(tab==='billing'||interrupted||stripeResult)&&<PaymentRecovery ro={language==='ro'} busy={saving}
+    {available&&(tab==='billing'||interrupted||stripeResult||automatic)&&<PaymentRecovery ro={language==='ro'} busy={saving}
       result={recovery} check={recover} resume={url=>run(()=>redirectToStripe(url))}/>}
-    {stripeResult==='success'&&!isPaying&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
-    {stripeResult==='changed'&&plan!=='business'&&<Message>{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</Message>}
+    {!recovery&&stripeResult==='success'&&!isPaying&&<Message>{t('Checkout returned to Pruvs. Your plan activates after verified Stripe payment. Refresh to check your subscription status.')}</Message>}
+    {!recovery&&stripeResult==='changed'&&plan!=='business'&&<Message>{t('Upgrade submitted to Stripe. The higher plan becomes active as soon as payment is verified, not at renewal. Refresh to confirm the active plan.')}</Message>}
     {!recovery&&stripeResult==='cancelled'&&<Message>{t('Checkout was cancelled. No plan change was made.')}</Message>}
-    {available&&!recovery&&billing.pending_invoice_url&&safeStripeUrl(billing.pending_invoice_url)&&
-      <button type="button" className="psub-stripe" onClick={()=>run(()=>redirectToStripe(billing.pending_invoice_url))}>{copy('Complete payment on Stripe','Finalizează plata pe Stripe')}</button>}
+
     {tab==='plans'&&isPaying&&available&&billing.cancel_at_period_end&&<section className="psub-section">
       <p>{copy('Renewal is off. Resume before changing plans.','Reînnoirea este oprită. Reia abonamentul înainte de schimbarea planului.')}</p>
       <button type="button" className="secondary" disabled={saving} onClick={()=>billingAction('resume',t('Resume automatic renewal?'))}>{t('Resume subscription')}</button>
@@ -200,7 +238,7 @@ export default function Membership(){
       <div className="psub-plans">{ORDER.map(key=>{
         const item=plans[key],paid=key!=='free',active=plan===key&&(!paid||isPaying);
         const changeAllowed=isPaying&&billing.can_change_plan===true;
-        const disabled=saving||active||(paid&&['open','pending','invoice','review'].includes(recovery?.state))||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
+        const disabled=saving||active||(paid&&(['open','pending','invoice','authenticate','review'].includes(recovery?.state)||(!recovery&&automatic)))||(!paid?(!isPaying||billing.pending_change||billing.cancel_at_period_end||!available):(!available||!item?.stripe_ready||(isPaying&&!changeAllowed)));
         const reason=active?t('Current plan'):!paid?(isPaying?t('Paid benefits remain until the end of the current billing period.'):t('Included with every account')):!available?t('Stripe checkout is disabled'):!item?.stripe_ready?t('Stripe price not published'):isPaying&&!changeAllowed?(billing.pending_change||billing.cancel_at_period_end?t('Resolve the existing subscription change or cancellation first.'):copy('Refresh billing to verify eligibility.','Reîncarcă datele de plată pentru verificare.')):'';
         return <article className="psub-plan" key={key} data-plan={key} data-current={active}>
           <div className="psub-plan-heading"><h3>{displayName(key)}</h3>{active&&<span className="psub-current">{t('Current plan')}</span>}</div>
@@ -260,3 +298,4 @@ export default function Membership(){
     </section>}
   </section>;
 }
+
