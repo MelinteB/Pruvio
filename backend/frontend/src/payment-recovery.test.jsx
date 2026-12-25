@@ -1,0 +1,38 @@
+import React from 'react';
+import {it,expect,vi,afterEach} from 'vitest';
+import {render,fireEvent,screen,cleanup} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import Membership from './Membership';
+import {send} from './api';
+
+vi.mock('./api',()=>({send:vi.fn(),request:vi.fn()}));
+vi.mock('./Motion',()=>({Mark:()=>null}));
+vi.mock('./i18n',()=>({t:s=>s,getLanguage:()=> 'en'}));
+vi.mock('./common',()=>({Message:({children,error})=>children||error||null,
+ useApp:()=>({user:{id:5},membership:{payment_available:true,plan:'free',billing:{},plans:{}},refreshMembership:async()=>{}})}));
+afterEach(()=>{cleanup();vi.resetAllMocks()});
+function show(){
+ render(<MemoryRouter initialEntries={['/account?stripe=success&session_id=untrusted']}><Membership/></MemoryRouter>);
+}
+it('checks only the authenticated account once despite a double click',async()=>{
+ send.mockResolvedValue({state:'open',url:'https://checkout.stripe.com/c/pay/test'});
+ show();
+ expect(send).not.toHaveBeenCalled();
+ const button=screen.getByText('Check payment');
+ fireEvent.click(button);fireEvent.click(button);
+ expect(await screen.findByText('Continue on Stripe')).toBeTruthy();
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(send).toHaveBeenCalledWith('/commerce/billing/recover');
+});
+it.each(['pending','verified','review','expired','none'])('does not redirect for %s',async state=>{
+ send.mockResolvedValue({state,url:'https://checkout.stripe.com/c/pay/test'});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText(/Waiting for Stripe confirmation|Payment verified|Payment could not be confirmed|previous checkout has expired|No unfinished checkout/);
+ expect(screen.queryByText('Continue on Stripe')).toBeNull();
+});
+it('does not offer an untrusted destination',async()=>{
+ send.mockResolvedValue({state:'invoice',url:'https://invoice.stripe.com.invalid/'});
+ show();fireEvent.click(screen.getByText('Check payment'));
+ await screen.findByText('An existing invoice requires payment.');
+ expect(screen.queryByText('Continue on Stripe')).toBeNull();
+});
