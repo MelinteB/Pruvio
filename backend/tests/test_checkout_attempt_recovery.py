@@ -92,3 +92,95 @@ def test_pre_migration_open_checkout_remains_reusable(checkout):
                                                         'url':'https://checkout.stripe.com/example'}
     assert start_or_resume(db,provider,1,params,'test')['session_id']=='legacy'
     provider.v1.checkout.sessions.create.assert_not_called()
+
+
+def test_uncertain_old_attempt_never_creates_a_second_checkout(checkout):
+    import json
+    db, provider, params = checkout
+    db.add(PruvsCheckoutAttempt(user_id=1,attempt_key='unknown',mode='test',
+        request_json=json.dumps(params),created_at=datetime.utcnow()-timedelta(days=2)))
+    db.commit()
+    provider.v1.checkout.sessions.list.return_value.auto_paging_iter.return_value=[]
+    with pytest.raises(HTTPException) as exc:
+        start_or_resume(db,provider,1,params,'test')
+    assert exc.value.status_code==409
+    provider.v1.checkout.sessions.create.assert_not_called()
+    assert db.get(PruvsCheckoutAttempt,1).attempt_key=='unknown'
+
+
+@pytest.fixture
+def recovery(checkout, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.react_app import billing
+    db, provider, params=checkout
+    monkeypatch.setattr(billing,'stripe_sdk',lambda **kw:provider)
+    monkeypatch.setattr(billing,'live_mode',lambda:False)
+    params['metadata'].update(pruvs_attempt='saved',pruvs_app='core',pruvs_user_id='1')
+    db.add(PruvsCheckoutAttempt(user_id=1,attempt_key='saved',mode='test',session_id='cs_1',
+        request_json=json.dumps(params)))
+    db.commit()
+    session=dict(id='cs_1',metadata=params['metadata'],status='complete',subscription='sub_1',
+                 customer='cus_1',mode='subscription',client_reference_id='1',livemode=False)
+    sub=dict(id='sub_1',customer='cus_1',status='active',livemode=False,latest_invoice='in_1',
+             metadata=params['metadata'],items={'data':[{'price':'price_1','quantity':1,
+             'current_period_start':1800000000,'current_period_end':1802592000}]})
+    invoice=dict(id='in_1',customer='cus_1',subscription='sub_1',livemode=False,status='paid',
+                 amount_paid=1999,amount_remaining=0,currency='ron')
+    api=provider.v1
+    api.checkout.sessions.retrieve.return_value=session
+    api.checkout.sessions.list.return_value={'data':[session]}
+    api.subscriptions.retrieve.return_value=sub
+    api.invoices.retrieve.return_value=invoice
+    yield SimpleNamespace(db=db,api=api,session=session,sub=sub,invoice=invoice,
+        check=lambda:billing.recover_payment(identity=(SimpleNamespace(id=1),None),db=db))
+    api.checkout.sessions.create.assert_not_called()
+    api.subscriptions.update.assert_not_called()
+    api.invoices.pay.assert_not_called()
+
+
+def test_verified_recovery_and_delayed_webhook_keep_one_allowance_period(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    r=recovery
+    assert r.check()=={'state':'verified'}
+    row=r.db.get(PruvsStripeAccount,1)
+    paid=row.paid_at
+    current=r.db.get(DemoSubscription,1)
+    start=current.activated_at
+    assert current.plan=='plus' and current.status=='stripe_paid'
+    assert r.check()=={'state':'verified'}
+    billing._on_event(r.db,{'type':'invoice.paid','data':{'object':r.invoice}},MagicMock(v1=r.api))
+    r.db.commit()
+    assert row.paid_at==paid and current.activated_at==start
+    assert r.db.query(PruvsStripeCheckout).count()==1
+    assert r.db.query(DemoSubscription).count()==1
+
+
+@pytest.mark.parametrize('where,key,value',[
+    ('session','client_reference_id','9'), ('session','livemode',True),
+    ('sub','customer','cus_other'), ('sub','id','sub_other'), ('sub','pending_update',{'pending':True}),
+    ('invoice','customer','cus_other'),('invoice','livemode',True),('invoice','subscription','sub_other'),
+    ('invoice','id','in_old'),('invoice','paid_out_of_band',True),('invoice','amount_remaining',1),
+    ('invoice','amount_paid',0),('invoice','status','void')])
+def test_unverified_payment_cannot_activate_a_plan(recovery,where,key,value):
+    from app.models.pruvs_commerce import DemoSubscription
+    getattr(recovery,where)[key]=value
+    assert recovery.check()['state'] in ('review','pending')
+    assert recovery.db.get(DemoSubscription,1) is None
+
+
+def test_resume_open_checkout_or_existing_invoice(recovery):
+    r=recovery
+    url='https://checkout.stripe.com/c/pay/abc'
+    r.session.update(status='open',url=url)
+    assert r.check()==dict(state='open',url=url)
+    r.session.update(status='complete')
+    url='https://invoice.stripe.com/i/abc'
+    r.invoice.update(status='open',amount_remaining=1999,attempted=True,hosted_invoice_url=url)
+    assert r.check()==dict(state='invoice',url=url)
+    r.invoice['hosted_invoice_url']='https://invoice.stripe.com.invalid/'
+    with pytest.raises(HTTPException) as exc:
+        r.check()
+    assert exc.value.status_code==503
