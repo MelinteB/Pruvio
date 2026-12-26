@@ -188,6 +188,13 @@ export default function Auth({
       setLinkChallenge(result.challenge_id);setLinkCode('');setLinkNotice(result.message);
     });
   }
+  if(mode==='register' && !linkMode && ['paused','invalid'].includes(config?.registration)){
+    return <div className="auth-layout"><section className="panel auth-card">
+      <Mark kind="register"/><h1>{language==='ro'?'Înscrierile sunt închise temporar':'Registration is paused'}</h1>
+      <p>{language==='ro'?'Ai deja cont? Te poți autentifica în continuare.':'Existing accounts can still sign in.'}</p>
+      <Link to={'/login?next='+encodeURIComponent(safeNext(returnTo))}>{language==='ro'?'Autentificare':'Sign in'}</Link>
+    </section></div>;
+  }
   if(linkMode)return <div className="auth-layout">
     <div className="auth-story"><span className="eyebrow">{t("STAY IN CONTROL")}</span><h1>{t("One account. More ways to sign in.")}</h1><p>{t("Keep your existing receipts, shared bills, projects and rewards. Verify your Pruvs email before connecting another sign-in method.")}</p></div>
     <section className="panel auth-card">
@@ -210,6 +217,7 @@ export default function Auth({
  {error && <Message error={error} />}
  {mode==='register'&&passkeySignup&&error&&<button type="button" className="secondary full" disabled={busy} onClick={()=>{setChallenge(null);setPasskeyOptions(null);setPasskeySignup(false);setError('');}}>{language==='ro'?'Continuă cu email și parolă':'Continue with email and password'}</button>}
  {socialNotice && <Message error={socialNotice}/>}
+ {mode==='register'&&config?.registration==='invite'&&!challenge&&<p role="status">{language==='ro'?'Folosește adresa de e-mail invitată în beta.':'Use the email address invited to the beta.'}</p>}
  {mode==='register'&&params.get('social')==='pending'&&!socialPending&&<div role="status"><p>{socialNotice?(language==='ro'?'Alege din nou serviciul de autentificare.':'Choose your sign-in provider again.'):(language==='ro'?'Verificăm contul ales…':'Checking your selected account…')}</p>{socialNotice&&<Link to={'/login?next='+encodeURIComponent(safeNext(returnTo))}>{language==='ro'?'Reîncepe autentificarea':'Restart sign-in'}</Link>}</div>}
  {params.get('social_error') && <Message error={params.get('social_error')==='existing_account'?'An account already exists. Sign in using your existing method, then connect the provider in Account.':`${({google:'Google',linkedin:'LinkedIn',yahoo:'Yahoo',facebook:'Facebook',tiktok:'TikTok'})[params.get('provider')]||'Social'} sign-in did not complete. Please try again or use another sign-in method.`}/>}
  {mode==='register'&&socialPending&&<p><Link to={'/login?social=link&next='+encodeURIComponent(safeNext(returnTo))}>{t("Already have a Pruvs account? Verify your email to connect this provider.")}</Link></p>}
