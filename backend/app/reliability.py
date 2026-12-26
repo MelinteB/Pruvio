@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-RELEASE = "7.2.37"
+RELEASE = "7.2.56"
 
 def bounded_seconds(name: str, default: float, minimum: float, maximum: float) -> float:
     """Use safe runtime polling limits even with an invalid environment value."""
@@ -72,7 +72,7 @@ class OCRCapacity:
             self._gate.release()
 
 
-ocr_capacity = OCRCapacity(bounded_integer('PRUVS_OCR_MAX_INFLIGHT', 2, 1, 8))
+ocr_capacity = OCRCapacity(bounded_integer('PRUVS_OCR_MAX_INFLIGHT', 1, 1, 8))
 
 
 # v7.1.20 - Reliable production build identification and readiness.

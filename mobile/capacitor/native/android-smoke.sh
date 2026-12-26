@@ -26,6 +26,8 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.H
 sleep 10
 adb logcat -c
 adb install delivery/pruvs-core-qa.apk
+adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d io.pruvs.core.qa://auth/complete -p io.pruvs.core.qa | grep -F 'io.pruvs.core.qa/'
+adb install -r delivery/pruvs-core-qa.apk
 adb shell am start -W -n io.pruvs.core.qa/io.pruvs.core.MainActivity
 # Poll boundedly for the actual rendered UI, not just a resumed native activity.
 ready=0

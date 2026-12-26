@@ -1,0 +1,26 @@
+import React from 'react';
+import {vi,it,expect} from 'vitest';
+import {render,screen,fireEvent,within} from '@testing-library/react';
+import {SubscriptionOverview} from './AdminDashboard';
+import {request} from './api';
+vi.mock('./api',()=>({request:vi.fn()}));
+const calls=vi.hoisted(()=>vi.fn());
+vi.mock('./common',()=>({Empty:()=>null,Spinner:()=>null,Message:()=>null,useLoad:(_,deps)=>(calls(deps[0]),{data:{summary:{discrepancies:1},dates:[],total:2,rows:typeof deps[0]==="number"?[]:[7,8].map(user_id=>({user_id,local_differences:user_id===8?['plan']:[],name:'Account '+user_id,plan:'plus',status:'active'}))}})}));
+vi.mock('./i18n',()=>({getLanguage:()=> 'ro',t:s=>s}));
+it('renders account checks only on request in Romanian and separates user rows',async()=>{
+ request.mockResolvedValue({state:'mismatch',differences:['expiry']});
+ render(<SubscriptionOverview openUser={()=>{}}/>);
+ expect(screen.getByText('Plan diferit')).toBeTruthy();
+ const toggle=screen.getByRole('button',{name:/Diferențe de acces · 1/});
+ fireEvent.click(toggle);
+ expect(calls).toHaveBeenCalledWith(expect.stringContaining('focus=discrepancies'));
+ expect(toggle.getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(toggle);
+ expect(toggle.getAttribute('aria-pressed')).toBe('false');
+ const controls=screen.getAllByText('Verifică accesul');
+ expect(request).not.toHaveBeenCalled();
+ fireEvent.click(controls[1]);
+ await within(controls[1].closest('tr')).findByText(/Acces diferit · data expirării/);
+ expect(within(controls[0].closest('tr')).queryByText(/Acces diferit/)).toBeNull();
+ expect(request).toHaveBeenCalledWith('/commerce/billing/admin/subscriptions/8/check');
+});
