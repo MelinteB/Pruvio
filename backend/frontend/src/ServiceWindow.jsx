@@ -31,7 +31,7 @@ export default function ServiceWindow(){
           ? (ro?'Adrese invitate':'Invited addresses')+' '+data.enrollment.invited+' / '+data.enrollment.limit
           : data.enrollment.mode==='invalid'?(ro?'Configurare invalidă. Înscrieri oprite.':'Invalid settings. Registration paused.')
           : data.enrollment.mode==='paused'?(ro?'Închise temporar':'Paused'):(ro?'Dezvoltare locală':'Local development')}
-      </p>
+      </p>}
       <p className="core-admin-muted">{ro?'Procesul curent':'Current worker'} · {data.seconds} s · {ro?'maximum':'up to'} {data.limit} {ro?'cereri pe categorie':'requests per category'}</p>
       <div className="core-admin-table-scroll"><table className="core-admin-table">
         <thead><tr>{(ro?['Categorie','Cereri','Succes','Erori 5xx','Refuzate','P95 succes']:['Category','Requests','Success','5xx errors','Busy refusals','Success p95']).map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
