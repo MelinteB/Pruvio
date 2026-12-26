@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: npm ci
+        working-directory: backend/business_frontend
       - name: Check merchant signup, checkout, QR and amount handling
         working-directory: backend/business_frontend
         run: node --test tests/merchantOnboarding.test.js tests/checkoutRecovery.test.js tests/campaignQR.test.js tests/saleAmount.test.js
