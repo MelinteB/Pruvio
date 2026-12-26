@@ -1,0 +1,16 @@
+name: Offline receipt benchmark
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/receipt_benchmark.py'
+      - 'backend/tests/test_receipt_benchmark.py'
+      - '.github/workflows/core-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tests -p test_receipt_benchmark.py
+        working-directory: backend
