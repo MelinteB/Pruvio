@@ -72,3 +72,33 @@ class InvoiceRecovery(unittest.TestCase):
         self.invoice['billing_reason']='subscription_cycle'
         self.intent['status']='processing'
         self.assertEqual(self.check(),dict(state='pending'))
+
+    def test_return_after_interrupted_challenge(self):
+        self.intent['amount'] = 1999
+        for status, expected in [('requires_action','authenticate'), ('requires_action','authenticate'),
+                                 ('processing','pending'), ('succeeded','pending')]:
+            self.intent['status'] = status
+            self.assertEqual(self.check()['state'], expected)
+        self.test_paid()
+        self.api.payment_intents.create.assert_not_called()
+        self.api.payment_intents.confirm.assert_not_called()
+
+    def test_reject_inconsistent_actionable_invoice(self):
+        for amount in (True, None, 1999.0, -1, "1999"):
+            self.invoice['amount_remaining'] = amount
+            self.assertEqual(self.check(),dict(state='review'))
+        self.invoice.update(amount_remaining=1999, paid=True)
+        self.assertEqual(self.check(),dict(state='review'))
+        self.invoice.update(paid=False, currency='usd')
+        self.intent.update(currency='usd')
+        self.assertEqual(self.check(),dict(state='review'))
+        self.invoice.update(currency='ron')
+        self.intent.update(currency='ron',amount=3999)
+        self.assertEqual(self.check(),dict(state='review'))
+
+    def test_euro_plan_can_continue_without_ron_label(self):
+        self.invoice.update(currency='eur',billing_reason='subscription_cycle')
+        self.intent.update(currency='eur')
+        result = self.check()
+        self.assertEqual(result['state'],'authenticate')
+        self.assertNotIn('ron_minor',result['renewal'])
