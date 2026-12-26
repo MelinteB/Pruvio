@@ -20,3 +20,12 @@ it('loads only on demand and clears stale figures on failure',async()=>{
  expect(screen.queryByText('42 ms')).toBeNull();
  expect(screen.queryByText('private')).toBeNull();
 });
+
+it('reports the beta cohort without showing addresses',async()=>{
+ const sample={requests:0,successes:0,errors:0,refused:0,p95_ms:null};
+ request.mockResolvedValueOnce({api:sample,uploads:sample,seconds:0,limit:4096,
+   enrollment:{mode:'invite',invited:12,limit:25}});
+ render(<ServiceWindow/>);
+ fireEvent.click(screen.getByText('Check now'));
+ expect(await screen.findByText(/Invited addresses 12 \/ 25/)).toBeTruthy();
+});

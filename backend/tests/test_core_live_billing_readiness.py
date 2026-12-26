@@ -242,3 +242,20 @@ def test_performance_window_route_is_admin_only():
     route=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='service_metrics')
     assert ast.unparse(route.args.defaults[0])=='Depends(admin)'
     assert route.decorator_list[0].args[0].value=='/admin/service-window'
+
+
+def test_beta_denies_uninvited_before_registration_writes(monkeypatch):
+    from app.services import onboarding_otp_service as otp
+    monkeypatch.setenv('PRUVS_BETA_MODE','paused')
+    db=MagicMock()
+    with pytest.raises(ValueError,match='beta'):
+        otp.create_or_update_registration_user(db,phone_number='+40712345678',display_name='Sample',
+            email='tester@example.com',accepted_privacy=True,accepted_terms=True)
+    for purpose in ('registration','passkey_registration'):
+        with pytest.raises(ValueError,match='beta'):
+            otp.create_verification_code(db,MagicMock(),'email','tester@example.com',purpose)
+        with pytest.raises(ValueError,match='beta'):
+            otp.verify_code(db,destination_type='email',destination='tester@example.com',code='000000',purpose=purpose)
+    assert not db.mock_calls
+    with pytest.raises(ValueError,match='this sign-in screen'):
+        otp.verify_code(db,destination_type='email',destination='tester@example.com',code='000000',purpose='login')

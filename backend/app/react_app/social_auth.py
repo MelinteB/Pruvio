@@ -977,6 +977,8 @@ def complete(data: CompleteSignup, request: Request, response: Response,
     if not data.accepted_terms or not data.accepted_privacy:
         raise HTTPException(422, "Accept the Terms and Privacy Notice")
     email = str(ticket["email"]).strip().lower()
+    from app.beta_enrollment import require_invitation
+    require_invitation(email)
     from app.services.identity_lock import lock_email
     lock_email(db, email)
     if db.query(User.id).filter(func.lower(User.email)==email).first():
