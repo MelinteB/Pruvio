@@ -69,6 +69,24 @@ def as_dict(row, key):
     return d
 
 
+def member_plan_copy(plans):
+    """Keep the live quota cards authoritative without rewriting admin settings."""
+    result = {}
+    for key, plan in plans.items():
+        item = result[key] = dict(plan)
+        default = DEFAULTS.get(key)
+        if not default:
+            continue
+        if (item.get('ocr_allowance') == default['ocr_allowance']
+                and item.get('expense_reports') == default['expense_reports']
+                and item.get('interval') == 'month' and item.get('interval_count') == 1):
+            continue
+        for field, text in [('description', default['description']), ('description_ro', RO_DESCRIPTIONS[key])]:
+            if (item.get(field) or '').strip() == text:
+                item[field] = text.split('. ', 1)[0] + '.'
+    return result
+
+
 def plan_catalog(db):
     rows = {r.key: r for r in db.query(PruvsPlanConfig).all()}
     return {key: as_dict(rows.get(key), key) for key in DEFAULTS}

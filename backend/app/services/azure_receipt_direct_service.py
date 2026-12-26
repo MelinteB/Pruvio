@@ -869,7 +869,8 @@ def _validation_status(
 
 def process_document_with_azure_receipt_direct(
     db: Session,
-    document_id: int
+    document_id: int,
+    *, review_data: bytes | None = None,
 ) -> dict:
     document = (
         db.query(Document)
@@ -953,7 +954,7 @@ def process_document_with_azure_receipt_direct(
             ReceiptItem.document_id == document.id
         ).delete(synchronize_session=False)
 
-        from app.services.receipt_recovery import cents, consistent, printed_rows
+        from app.services.receipt_recovery import cents, consistent, verified_replacement, has_discount, conflicting_rows
 
         def resolve(candidate, raw_text):
             structure = build_receipt_structure(
@@ -981,52 +982,114 @@ def process_document_with_azure_receipt_direct(
             return structure, net_items
 
         structure, net_items = resolve(result, raw_ocr_text)
+        discount_detected = has_discount(structure)
         recovery = 'structured'
         target = result.receipt_total
-        if not consistent(net_items, target):
-            # The original detected total remains authoritative for both passes.
-            for attempt in range(2):
+        conflict = False
+        first_pages = getattr(provider, 'last_pages', [])
+        from app.services.receipt_checks import columns, checked_rows, photo_band
+        evidence = band = None
+        # Always compare the printed columns before accepting a balanced scan.
+        # A second provider call is only needed if the first pass fails.
+        for attempt in range(2):
+            try:
+                if attempt:
+                    if review_data and result.provider == 'azure_receipt':
+                        if conflict and checked_rows(evidence, target, result.currency or 'RON'):
+                            # Already enough independent evidence for a manual comparison.
+                            # Leave conflict set so the rows cannot silently become a saved bill.
+                            logger.info('Core receipt review using checked printed amounts')
+                            break
+                        from app.services.receipt_vision import can_verify
+                        if can_verify(review_data, target):
+                            # offer_review checks printed evidence before any Vision request.
+                            logger.info('Core receipt deferred to independent review')
+                            break
+                    candidate = provider.process_document(document=document, request=external_request, retry=True)
+                    if cents(candidate.receipt_total) != cents(target) or candidate.currency != result.currency:
+                        break
+                    layout, items = resolve(candidate, provider.last_raw_content)
+                else:
+                    candidate, layout, items = result, structure, net_items
                 try:
+                    pages = getattr(provider, 'last_pages', [])
+                    if not attempt:
+                        band = photo_band(pages)
+                    candidate_rows = columns(pages, target)
+                    if candidate_rows and (not evidence or checked_rows(candidate_rows,target,result.currency)):
+                        evidence = candidate_rows
+                except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError):
+                    logger.info('Independent price column unavailable')
+                try:
+                    rows = verified_replacement(getattr(provider, 'last_pages', []), target,
+                                                result.currency or 'RON', items, layout)
+                except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
+                    logger.warning('Printed row check unavailable (%s)', type(exc).__name__)
+                    rows = []
+                if evidence and not rows and not consistent(items,target) and checked_rows(evidence,target,result.currency):
+                    # Trust this only as a review proposal, never silently save it.
+                    conflict = True
+                    break
+                if not rows and consistent(items, target):
+                    if conflicting_rows(getattr(provider, 'last_pages', []), items, layout):
+                        conflict = True
+                        continue
+                    # A second balanced sum alone cannot disprove conflicting
+                    # printed details. Require a verified layout or manual review.
+                    if conflict and attempt:
+                        continue
+                if rows or consistent(items, target):
+                    conflict = False
+                    discount_detected = has_discount(layout)
                     if attempt:
-                        second = provider.process_document(document=document, request=external_request, retry=True)
-                        if (cents(second.receipt_total) != cents(target)
-                                or second.currency != result.currency):
-                            break
-                        second_structure, second_items = resolve(second, provider.last_raw_content)
-                        if consistent(second_items, target):
-                            structure, net_items = second_structure, second_items
-                            result_dict = model_to_dict(second)
-                            raw_ocr_text = provider.last_raw_content
-                            recovery = 'retry'
-                            break
-                    rows = printed_rows(getattr(provider, 'last_pages', []), target, result.currency or 'RON')
+                        result_dict = model_to_dict(candidate)
+                        raw_ocr_text = provider.last_raw_content
                     if rows:
                         net_items = rows
                         structure = build_receipt_structure([], result.currency or 'RON')
-                        raw_ocr_text = provider.last_raw_content
                         recovery = 'printed_retry' if attempt else 'printed'
-                        break
-                except Exception as exc:
-                    logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
+                    elif attempt:
+                        structure, net_items = layout, items
+                        recovery = 'retry'
+                    break
+            except Exception as exc:
+                logger.warning('Receipt verification pass %s unavailable (%s)', attempt+1, type(exc).__name__)
+        # A partial correction must never authorize saving. If neither attempt
+        # reconciles, keep the better printed evidence for manual review.
+        if target and not consistent(net_items, target) and not discount_detected:
+            from app.services.receipt_recovery import receipt_columns
+            try:
+                draft = receipt_columns(first_pages, result.currency or 'RON', net_items, structure)
+                def gap(lines):
+                    return abs(sum(cents(i['total_price']) for i in lines) - cents(target))
+                if draft and 0 < gap(draft) < gap(net_items):
+                    net_items = draft
+                    conflict = True
+                    recovery = 'columns_for_review'
+            except (TypeError, ValueError, AttributeError, ArithmeticError, KeyError) as exc:
+                logger.warning('Receipt column review unavailable (%s)', type(exc).__name__)
         logger.info('Receipt verification method=%s rows=%d balanced=%s',
                     recovery, len(net_items), consistent(net_items, target))
 
         saved_items = []
 
-        translation = translate_receipt_item_names(
-            [net_item["name"] for net_item in net_items]
-        )
-
-        if translation.error:
-            print(f"Receipt translation skipped: {translation.error}")
+        receipt_total = round(float(result.receipt_total or 0), 2)
+        is_valid = not conflict and consistent(net_items, receipt_total)
+        translation = None
+        if is_valid and net_items:
+            translation = translate_receipt_item_names(list(dict.fromkeys(
+                item["name"] for item in net_items
+            )))
+            if translation.error:
+                logger.info('Receipt translation unavailable')
 
         for net_item in net_items:
             item = ReceiptItem(
                 case_id=document.case_id,
                 document_id=document.id,
                 name=net_item["name"],
-                translated_name=translation.translated_names.get(net_item["name"]),
-                source_language=translation.source_language,
+                translated_name=translation.translated_names.get(net_item["name"]) if translation else None,
+                source_language=translation.source_language if translation else None,
                 quantity=net_item["quantity"],
                 unit_price=net_item["unit_price"],
                 total_price=net_item["total_price"],
@@ -1036,11 +1099,6 @@ def process_document_with_azure_receipt_direct(
 
             db.add(item)
             saved_items.append(item)
-
-        receipt_total = round(
-            float(result.receipt_total or 0),
-            2,
-        )
 
         items_total = round(
             sum(
@@ -1060,8 +1118,6 @@ def process_document_with_azure_receipt_direct(
             2,
         )
 
-        is_valid = consistent(net_items, receipt_total)
-
         validation_status = _validation_status(
             items_total=items_total,
             receipt_total=receipt_total,
@@ -1070,7 +1126,10 @@ def process_document_with_azure_receipt_direct(
 
         warnings = []
 
-        if not is_valid:
+        if conflict:
+            validation_status = 'check_printed_items'
+            warnings.append('Check merged descriptions, repeated items and printed unit prices.')
+        elif not is_valid:
             warnings.append(
                 "Receipt total does not match the sum of resolved items. "
                 "Pruvs did not invent a missing discount or charge."
@@ -1090,6 +1149,7 @@ def process_document_with_azure_receipt_direct(
 
         audit_payload = {
             "recovery_method": recovery,
+            "discount_detected": discount_detected,
             "provider_result": result_dict,
             "raw_ocr_text": raw_ocr_text,
             "adjustments": {
@@ -1133,6 +1193,9 @@ def process_document_with_azure_receipt_direct(
             "merchant_name": result.merchant_name,
             "receipt_identity":receipt_identity,
             "items_replaced": True,
+            "_receipt_columns": evidence if not is_valid else None,
+            "_photo_band": band if not is_valid else None,
+            "discount_detected": discount_detected,
             "items_count": len(saved_items),
             "receipt_total": receipt_total,
             "items_total": items_total,

@@ -123,3 +123,122 @@ def test_free_account_skips_stripe(verification):
     state=verification.check()
     assert state['verification_status']=='not_required'
     verification.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize('status,plan,expected,fields',[
+    ('stripe_paid','plus','verified',[]),
+    ('stripe_paid','business','mismatch',['plan']),
+    ('admin_assigned','business','override',[]),
+    ('expired','plus','mismatch',['access']),
+])
+def test_admin_check_compares_access_without_writes(verification,status,plan,expected,fields):
+    db=MagicMock()
+    row=verification.row
+    access=SimpleNamespace(status=status,plan=plan,expires_at=row.current_period_end)
+    db.get.side_effect=lambda model,key: row if model is billing.PruvsStripeAccount else access
+    result=billing.check_subscription(1,db=db)
+    assert result['state']==expected and result['differences']==fields
+    assert set(result)=={'state','differences','checked_at'}
+    if status=='stripe_paid':
+        access.expires_at=None
+        assert 'expiry' in billing.check_subscription(1,db=db)['differences']
+    db.commit.assert_not_called()
+    db.add.assert_not_called()
+
+
+def test_admin_check_has_admin_dependency_and_redacts_invoice(verification):
+    from inspect import signature
+    assert signature(billing.check_subscription).parameters['identity'].default.dependency is billing.admin
+    db=MagicMock()
+    db.get.return_value=verification.row
+    verification.invoice.update(status='open',hosted_invoice_url='https://invoice.stripe.com/i/private')
+    result=billing.check_subscription(1,db=db)
+    assert result['state']=='payment_required'
+    assert set(result)=={'state','differences','checked_at'}
+    verification.sub['customer']='cus_other'
+    assert billing.check_subscription(1,db=db)['state']=='review'
+    db.get.return_value=None
+    with pytest.raises(HTTPException) as exc:
+        billing.check_subscription(1,db=db)
+    assert exc.value.status_code==404
+
+
+def test_quota_copy_preserves_admin_and_custom_terms():
+    from app.react_app.plan_catalog import DEFAULTS, RO_DESCRIPTIONS, member_plan_copy
+    row=dict(DEFAULTS['plus'], description_ro=RO_DESCRIPTIONS['plus'],interval='month',interval_count=1)
+    assert member_plan_copy({'plus':row})['plus']==row
+    row['ocr_allowance']=12
+    plan=member_plan_copy({'plus':row})['plus']
+    assert plan['ocr_allowance']==12 and '15' not in plan['description_ro']+plan['description']
+    assert '15' in row['description_ro']
+    row['description_ro']='Plan personalizat'
+    assert member_plan_copy({'plus':row})['plus']['description_ro']=='Plan personalizat'
+
+
+def test_synthetic_printed_receipts_exact_cent_balance():
+    from app.services.receipt_checks import checked_rows
+    for i in range(1,101):
+        # Known totals in bani. Mix weighted produce, two deposits and a discount.
+        weight=100+i*3
+        price=999+2*i
+        line=(weight*price+500)//1000
+        items=[dict(name='Mere',quantity=f'0,{weight:03}',unit_price=f'{price/100:.2f}',printed=line),
+               dict(name='Garanție',quantity='2',unit_price='0,50',printed=100),
+               dict(name='Reducere',quantity='1',unit_price='0,25',kind='discount',printed=-25)]
+        assert checked_rows(items,(line+75)/100,'RON')
+        assert not checked_rows(items,(line+76)/100,'RON')
+        items[0]['printed']+=1
+        assert not checked_rows(items,(line+76)/100,'RON')
+
+
+@pytest.mark.parametrize('target',[
+    '/api/v1/receipts/123/private', '/api/v1/auth/callback?code=private',
+    '/join/private', '/business/v1/session/private', '/health?query=private'])
+def test_private_server_access_logs(target):
+    from app.access_privacy import PrivateAccess
+    import logging
+    record=logging.LogRecord('uvicorn.access',20,'',1,'%s - "%s %s HTTP/%s" %d',
+                             ('client-private','GET',target,'1.1',200),None)
+    assert PrivateAccess().filter(record)
+    assert 'private' not in record.getMessage() and '200' in record.getMessage()
+    if target.startswith('/health'):
+        assert 'GET /health HTTP' in record.getMessage()
+
+
+def test_private_socket_invite_and_plain_startup_logs():
+    import logging
+    from app.access_privacy import PrivateAccess
+    record=logging.LogRecord('uvicorn.error',20,'',1,'%s - "WebSocket %s" [accepted]',
+                             ('client-private','/api/v1/live/private'),None)
+    assert PrivateAccess().filter(record)
+    assert 'private' not in record.getMessage()
+    plain=logging.LogRecord('uvicorn.error',20,'',1,'Ready %s',('now',),None)
+    assert PrivateAccess().filter(plain) and plain.getMessage()=='Ready now'
+
+
+def test_service_window_limits_retention_and_does_not_store_paths():
+    from app.service_window import Window
+    now=[0.0]
+    window=Window(clock=lambda:now[0],limit=20)
+    window.record('/api/v1/admin/service-window',200,100)
+    window.record('/api/v1/live/private',200,9999)
+    for i in range(1,21):
+        window.record('/api/v1/receipts/123/private',200,i)
+    window.record('/api/v1/receipts/upload',503,2000,True)
+    window.record('/api/v1/receipts/upload/',400,100)
+    data=window.snapshot()
+    assert data['api']==dict(requests=20,successes=20,errors=0,refused=0,p95_ms=19)
+    assert data['uploads']==dict(requests=2,successes=0,errors=1,refused=1,p95_ms=None)
+    assert 'private' not in repr(window.samples)
+    now[0]=901
+    assert window.snapshot()['api']['requests']==0
+    assert window.snapshot()['uploads']['requests']==0
+
+
+def test_performance_window_route_is_admin_only():
+    import ast
+    from pathlib import Path
+    tree=ast.parse((Path(__file__).resolve().parents[1]/'app/react_app/api.py').read_text(encoding='utf-8'))
+    route=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='service_metrics')
+    assert ast.unparse(route.args.defaults[0])=='Depends(admin)'
+    assert route.decorator_list[0].args[0].value=='/admin/service-window'

@@ -462,7 +462,7 @@ def stripe_readiness(identity=Depends(admin),db=Depends(get_db)):
 def admin_subscriptions(
     days: Literal['7', '30', '90'] = '30', q: str = Query('', max_length=120),
     plan: Literal['', 'plus', 'business'] = '', status: str = Query('', max_length=32),
-    focus: Literal['', 'renewing', 'ending', 'attention', 'active'] = '',
+    focus: Literal['', 'renewing', 'ending', 'attention', 'active', 'discrepancies'] = '',
     offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
     identity=Depends(admin), db=Depends(get_db),
 ):
@@ -475,17 +475,29 @@ def admin_subscriptions(
     renewing = active & account.cancel_at_period_end.is_(False) & (account.current_period_end <= renewal_cutoff)
     ending = (account.current_period_end > now) & account.cancel_at_period_end.is_(True)
     attention = account.status.in_(('past_due', 'unpaid', 'incomplete', 'paused'))
+    # Compare local records in SQL before pagination. A live provider lookup is
+    # reserved for the explicit per-account admin check.
+    access = DemoSubscription
+    eligible = active & (account.status == 'active') & access.status.is_distinct_from('admin_assigned')
+    missing = eligible & access.status.is_distinct_from('stripe_paid')
+    paid_access = eligible & (access.status == 'stripe_paid')
+    wrong_plan = paid_access & access.plan.is_distinct_from(account.plan)
+    wrong_end = paid_access & access.expires_at.is_distinct_from(account.current_period_end)
+    discrepancies = missing | wrong_plan | wrong_end
     base = db.query(account).filter(linked)
     distribution = base.with_entities(account.plan, account.status, func.count()).group_by(
         account.plan, account.status).order_by(account.status, account.plan).all()
     start, _ = day_window(int(days))
     snapshot = {
         'linked': sum(row[2] for row in distribution),
+        'discrepancies': base.outerjoin(access, access.user_id == account.user_id).filter(discrepancies).count(),
         'active': base.filter(active).count(), 'renewing': base.filter(renewing).count(),
         'ending': base.filter(ending).count(), 'attention': base.filter(attention).count(),
         'checkouts': db.query(PruvsStripeCheckout).filter(PruvsStripeCheckout.created_at >= start).count(),
     }
-    query = db.query(account, User.name, User.email).outerjoin(User, User.id == account.user_id).filter(linked)
+    query = (db.query(account, User.name, User.email, missing, wrong_plan, wrong_end)
+             .outerjoin(User, User.id == account.user_id)
+             .outerjoin(access, access.user_id == account.user_id).filter(linked))
     if q.strip():
         needle = '%' + escaped_like(q.strip()) + '%'
         query = query.filter(or_(User.name.ilike(needle, escape='\\'), User.email.ilike(needle, escape='\\'),
@@ -495,17 +507,47 @@ def admin_subscriptions(
     if status:
         query = query.filter(account.status == status)
     if focus:
-        query = query.filter({'renewing': renewing, 'ending': ending, 'attention': attention, 'active': active}[focus])
+        query = query.filter({'renewing': renewing, 'ending': ending, 'attention': attention, 'active': active,
+                              'discrepancies': discrepancies}[focus])
     rows = query.order_by(account.updated_at.desc(), account.user_id).offset(offset).limit(limit)
     return {
         'summary': snapshot,
         'distribution': [{'plan': p, 'status': state, 'count': count} for p, state, count in distribution],
         'total': query.count(),
         'rows': [{'user_id': row.user_id, 'name': name, 'email': email, 'plan': row.plan,
+                  'local_differences': [key for key, differs in (('access', no_access), ('plan', plan_diff),
+                                                                 ('expiry', expiry_diff)) if differs],
                   'status': row.status, 'last_payment_verified': row.paid_at,
                   'period_end': row.current_period_end, 'cancel_at_period_end': row.cancel_at_period_end}
-                 for row, name, email in rows],
+                 for row, name, email, no_access, plan_diff, expiry_diff in rows],
     }
+
+
+@router.get('/admin/subscriptions/{user_id}/check')
+def check_subscription(user_id: int, identity=Depends(admin), db=Depends(get_db)):
+    """Read one linked account on demand. No payment actions or entitlement writes."""
+    row = db.get(PruvsStripeAccount, user_id)
+    if not row or not row.subscription_id:
+        raise HTTPException(404, 'No linked subscription.')
+    snapshot = billing_snapshot(db, user_id)
+    result = snapshot['verification_status']
+    differences = []
+    if result == 'verified':
+        access = db.get(DemoSubscription, user_id)
+        if access and access.status == 'admin_assigned':
+            result = 'override'
+        elif not access or access.status != 'stripe_paid':
+            differences.append('access')
+        else:
+            if access.plan != row.plan:
+                differences.append('plan')
+            if access.expires_at != row.current_period_end:
+                differences.append('expiry')
+        if differences:
+            result = 'mismatch'
+    # Never forward the customer-facing invoice URL, provider identifiers or payloads.
+    return {'state': result, 'differences': differences,
+            'checked_at': datetime.utcnow().isoformat() + 'Z'}
 
 
 @router.get('/admin/subscription-acquisitions')
@@ -746,6 +788,12 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     customer_id = identifier(read(subscription, 'customer'))
     if not sub_id or not customer_id:
         return None
+    if (not invoice or not identifier(invoice) or _invoice_subscription_id(invoice)!=sub_id
+            or identifier(read(invoice,'customer'))!=customer_id
+            or read(invoice,'amount_remaining',0)!=0 or read(invoice,'paid_out_of_band')
+            or read(invoice,'livemode',live_mode()) is not live_mode()
+            or read(subscription,'livemode',live_mode()) is not live_mode()):
+        return None
     # A Checkout request for this user and plan must exist. No arbitrary
     # subscription to the Stripe account can grant Pruvs entitlements.
     plan = read(read(subscription,'metadata'), 'pruvs_plan')
@@ -780,9 +828,10 @@ def _sync_paid(db, subscription, stripe, invoice=None):
     expected_price=checkout.price_id if checkout else previous.price_id
     if len(items)!=1 or read(items[0],'quantity',1)!=1 or not paid_price_id or not period_end(subscription):
         return None
-    if invoice is None or identifier(read(subscription,'latest_invoice')) not in (None,identifier(invoice)):
+    if identifier(read(subscription,'latest_invoice'))!=identifier(invoice):
         return None
-    if identifier(read(invoice,'customer')) not in (None,customer_id):
+    if (previous and previous.subscription_id==sub_id and previous.current_period_end
+            and period_end(subscription)<previous.current_period_end):
         return None
     if checkout:
         if paid_price_id!=expected_price or int(read(invoice,'amount_paid',0) or 0)<=0:
@@ -876,10 +925,14 @@ def _on_event(db, event, stripe):
                     return None
             status = read(data,'status')
             if event_type == 'customer.subscription.deleted' or status in ('canceled','incomplete_expired','unpaid'):
-                row.status = 'canceled'
+                # Unpaid is still a linked Stripe subscription. Keep the checkout
+                # guard until cancellation or verified recovery of this subscription.
+                unpaid = status == 'unpaid' and event_type != 'customer.subscription.deleted'
+                row.status = 'unpaid' if unpaid else 'canceled'
                 active = db.get(DemoSubscription,row.user_id)
                 if active and active.status=='stripe_paid':
-                    active.plan='free';active.status='stripe_canceled'
+                    active.plan='free'
+                    active.status='stripe_unpaid' if unpaid else 'stripe_canceled'
             else:
                 row.status = str(status)
                 items=read(read(data,'items'),'data',[]) or []

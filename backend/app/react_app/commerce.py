@@ -89,7 +89,8 @@ def account_snapshot(db,user_id):
        .filter(Case.user_id==user_id,Case.module=='split_bill',Case.created_at>=begin, Case.created_at<period.end,
                Case.status.notin_(['processing','processing_failed']))
        .scalar() or 0)
-    plans=plan_catalog(db)
+    from app.react_app.plan_catalog import member_plan_copy
+    plans=member_plan_copy(plan_catalog(db))
     billing=billing_snapshot(db,user_id)
     pc_costs=credit_costs(db)
     refs=db.query(Referral).filter_by(owner_id=user_id)

@@ -1,4 +1,7 @@
 import base64
+from typing import Annotated
+from app.receipt_upload_guard import wait_for_scan_slot
+from app.react_app.receipt_location import parse_location
 import csv
 import io
 import json
@@ -33,6 +36,14 @@ from app.services.username_service import update_username
 from app.react_app.auth import current,admin,profile,issue,revoke,revoke_user,limit,digest,secure,COOKIE,CSRF_COOKIE
 from app.reliability import RELEASE
 router=APIRouter(prefix='/api/v1')
+
+
+@router.get('/admin/service-window')
+def service_metrics(identity=Depends(admin)):
+    from app.service_window import window
+    return window.snapshot()
+
+
 
 class Payload(BaseModel):
     data:dict=Field(default_factory=dict)
@@ -368,7 +379,7 @@ def delete_confirm(body:dict,response:Response,identity=Depends(current),db=Depe
 
 @router.get('/bill-management')
 def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all',
-                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20, layout:str="flat", group_key:str=""):
+                    origin:str='all', merchant:str='', identity=Depends(current), db=Depends(get_db), page_size:int=20, layout:str="flat", group_key:str="", include_unsplit:bool=False):
     """Operational bills only. Authorize and page before calculating allocations."""
     from sqlalchemy import and_, func
     from app.models.history_visibility import HistoryVisibility
@@ -394,7 +405,8 @@ def bill_management(offset:int=Query(0,ge=0), view:str='active', status:str='all
     search=merchant.strip().casefold()[:180]
     if layout == 'groups':
         from app.react_app.bill_library import merchants
-        return merchants(db, query, uid, ' '.join(search.split()), offset, group_key, page_size)
+        return merchants(db, query, uid, ' '.join(search.split()), offset, group_key, page_size,
+                         pending=include_unsplit and status=='open' and view=='active' and origin!='received')
     if search:
         case_ids=[row[0] for row in query.with_entities(S.case_id).distinct().all()]
         matches=[]
@@ -454,11 +466,16 @@ def home_activity(identity=Depends(current), db=Depends(get_db), compact:bool=Fa
 def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=None,group_id:str|None=None,identity=Depends(current),db=Depends(get_db),origin:str='all',merchant:str='',compact:bool=False):
     from app.models.history_visibility import HistoryVisibility
     from app.react_app.receipt_labels import receipt_labels
-    if view not in ('active','archived','removed'):raise ValueError('Unknown history view.')
+    if view not in ('active','archived','removed','all'):raise ValueError('Unknown history view.')
     if split_status not in (None,'open','settled'):raise ValueError('Unknown split status.')
     uid=identity[0].id
     states={(r.kind,r.source_id):r for r in db.query(HistoryVisibility).filter_by(user_id=uid).all()}
-    def include(kind,source_id):return (states.get((kind,source_id)).state if (kind,source_id) in states else 'active')==view
+    def visibility(kind,source_id):
+        row=states.get((kind,source_id))
+        return row.state if row else 'active'
+    def include(kind,source_id):
+        state=visibility(kind,source_id)
+        return state in ('active','archived') if view=='all' else state==view
     case_query=db.query(Case).filter_by(user_id=uid).order_by(Case.created_at.desc())
     selected=[c for c in case_query.all() if include('receipt',c.id)] if not split_status else []
     if compact:
@@ -519,6 +536,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
     if compact:
         cards=previews(db,cases)
     receipt_rows=[{**(cards[c.id] if compact else receipts.get_receipt_view(db,c.id,user_id=uid,ensure_translations=False)),
+                   'history_state':visibility('receipt',c.id),
                    'history_note':states.get(('receipt',c.id)).note if ('receipt',c.id) in states else '',
                    'scan_date':c.created_at.isoformat() if c.created_at else None,
                    'group_id':group_by_case.get(c.id)} for c in cases]
@@ -531,6 +549,7 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
                 'source_owned':case_by_id[b['case_id']].user_id==uid,
                 'group_id':group_by_case.get(b['case_id']) if case_by_id[b['case_id']].user_id==uid else None,
                 'scan_date':case_by_id[b['case_id']].created_at.isoformat() if case_by_id[b['case_id']].created_at else None,
+                'history_state':visibility('bill',b['session_id']),
                 'history_note':states.get(('bill',b['session_id'])).note if ('bill',b['session_id']) in states else ''}
                for b in page_bills if b['case_id'] in page_ids]
     return {'receipts':receipt_rows,'receipt_count':len(selected),'bills':bill_rows,
@@ -538,8 +557,13 @@ def history(offset:int=Query(0,ge=0),view:str='active',split_status:str|None=Non
             'bill_counts':{'open':sum(b['status']=='open' for b in visible_bills),
                                                'settled':sum(b['status']=='settled' for b in visible_bills)}}
 
-@router.post('/receipts/upload')
-def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None)):
+@router.post('/receipts/upload', dependencies=[Depends(wait_for_scan_slot)])
+def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),db=Depends(get_db),review:str|None=Form(None),
+           admin_location:Annotated[str|None,Form()]=None):
+    try:
+        location=parse_location(admin_location)
+    except ValueError:
+        raise HTTPException(422,'Invalid receipt coordinates.') from None
     from app.react_app.commerce import account_plan
     from app.react_app.plan_catalog import plan_catalog
     from app.react_app.usage import reserve, finish
@@ -558,16 +582,19 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
     from app.services.receipt_storage import ready
     if plan!='free' and not ready():
         raise HTTPException(503,'Paid receipt cloud storage is not configured. Please contact Pruvs support.')
+    admitted=False
     try:
-        # Admission precedes upload buffering and credit reservation. 503 does
+        # Admission precedes the in-memory file copy and credit reservation. 503 does
         # not consume credits or allocate a second full in-memory receipt copy.
         with ocr_capacity.admit():
+            admitted=True
             data=file.file.read(MAX_FILE_SIZE_BYTES+1)
             if len(data)>MAX_FILE_SIZE_BYTES:raise HTTPException(413,'Maximum upload size is 10 MB.')
             token=reserve(uid,'ocr',plan_catalog(db),plan,
                           use_credits=request.headers.get('X-Pruvs-Use-Credits','false').lower()=='true')
             try:
-                result=receipts.create_standalone_receipt_case(db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review)
+                from app.workload_limits import ocr
+                result=ocr.call(receipts.create_standalone_receipt_case,db,file_bytes=data,original_filename=file.filename or 'receipt.jpg',mime_type=file.content_type,user_id=uid,deduplicate=True,storage_plan=plan,review=review,**({"admin_location":location} if location else {}))
             except HTTPException as exc:
                 finish(token,False)
                 detail=exc.detail if isinstance(exc.detail,dict) else {}
@@ -591,7 +618,9 @@ def upload(request:Request,file:UploadFile=File(...),identity=Depends(current),d
                 assign_group(group_id,result['case'].id,identity,db)
             return {'case_id':result['case'].id,'duplicate':result.get('duplicate',False),'restored_original':result.get('restored_original',False)}
     except OCRBusy as exc:
-        raise HTTPException(503,str(exc),headers={'Retry-After':'10'}) from exc
+        from app.receipt_upload_guard import BUSY_HEADERS
+        # The client may retry only if admission failed before reserving credits.
+        raise HTTPException(503,str(exc),headers={'Retry-After':'10'} if admitted else BUSY_HEADERS) from exc
 
 def owned_case(db,case_id,uid):
     c=db.get(Case,case_id)

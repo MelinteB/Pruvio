@@ -112,3 +112,19 @@ it('hides obsolete retry times and clears the invoice after payment',async()=>{
  expect(screen.queryByText('Subscription renewal')).toBeNull();
  expect(screen.queryByText('Confirm with bank')).toBeNull();
 });
+
+it('opens an existing bank challenge through the mobile browser only on request',async()=>{
+ const url='https://invoice.stripe.com/i/continuation';
+ const open=vi.fn().mockResolvedValue(undefined);
+ vi.stubGlobal('pruvsStripe',open);
+ try {
+  send.mockResolvedValue({state:'authenticate',url});
+  show();fireEvent.click(screen.getByText('Check payment'));
+  const button=await screen.findByText('Confirm with bank');
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await vi.waitFor(()=>expect(open).toHaveBeenCalledWith(url));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
+ } finally {vi.unstubAllGlobals()}
+});
