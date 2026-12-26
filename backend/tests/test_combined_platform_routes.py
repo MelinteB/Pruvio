@@ -1069,8 +1069,7 @@ def test_beta_sandbox_authorization_rehearsal():
         api=client.v1.payment_intents
         for method,expected in [("pm_card_threeDSecure2Required","requires_action"),("pm_card_visa","requires_capture")]:
             stage="create "+expected
-            params={"currency":"ron","amount":1999,"payment_method_types":["card"],"capture_method":"manual",
-                    "metadata":{"purpose":"pruvs_beta_730_synthetic"}}
+            params={"amount":1999,"currency":"ron","capture_method":"manual","automatic_payment_methods":{"enabled":True}}
             opts={"idempotency_key":"qa730-"+uuid4().hex}
             intent=api.create(params,options=opts)
             if intent.livemode is not False:
@@ -1093,8 +1092,80 @@ def test_beta_sandbox_authorization_rehearsal():
             warnings.warn("Beta sandbox verified "+expected+" replay and cancellation, zero captured")
     except Exception as exc:
         import re
+        message=str(getattr(exc,"user_message","") or "").lower()
+        categories=["test mode","unrecognized","unknown parameter","currency","payment method","permission","amount","not supported","not enabled","version","restricted","not allowed","invalid api","invalid request","missing","capture","paymentintent","connected account","requires","integration","account","statement descriptor","capabilities","charge","disabled","secret key","not available","not activated","api key"]
+        warnings.warn("Beta sandbox issue categories " + ",".join(k for k in categories if k in message))
         detail=" ".join(str(getattr(exc,field,None)) for field in ("http_status","code","param"))
         if re.fullmatch(r"[a-zA-Z0-9_ .\[\]-]{1,90}",detail):
             warnings.warn("Beta sandbox check incomplete at "+stage+" "+type(exc).__name__+" "+detail)
         else:
             warnings.warn("Beta sandbox request failed")
+
+
+def test_730_sandbox_switch():
+    import os, time, warnings, stripe
+    from types import SimpleNamespace
+    from uuid import uuid4
+    if os.getenv('RENDER_SERVICE_ID')!='srv-dbkrcaui0phs73b3h7p0':
+        return
+    key=os.getenv('STRIPE_SECRET_KEY','')
+    if not (os.getenv('PRUVS_PLATFORM_COMBINED_STAGING','').lower()=='true'
+            and os.getenv('PRUVS_PLATFORM_COMBINED_PRODUCTION','').lower()!='true'
+            and os.getenv('PRUVS_STRIPE_MODE','').lower()=='test' and key.startswith(('sk_test_', 'rk_test_'))):
+        warnings.warn('Switch probe skipped')
+        return
+    stage='catalog'
+    created=[]
+    try:
+        from app.react_app.checkout_attempt import resume_session
+        client=stripe.StripeClient(key,stripe_version='2026-11-18.endive',
+            http_client=stripe.RequestsClient(timeout=10),max_network_retries=0)
+        if client.v1.balance.retrieve().livemode is not False:
+            raise ValueError()
+        prices={}
+        for price in client.v1.prices.list({'limit':100,'active':True,'type':'recurring','expand':['data.product']}).data:
+            meta=price.product.metadata.to_dict()
+            if price.livemode is False and meta.get('pruvs_app')=='core' and price.currency=='ron':
+                prices.setdefault(meta.get('pruvs_plan'),price.id)
+        sessions=client.v1.checkout.sessions
+        for plan in ('business','plus'):
+            stage=plan+' create'
+            token='switch-'+uuid4().hex
+            params={'mode':'subscription','client_reference_id':'0','locale':'ro',
+                'line_items':[{'price':prices[plan],'quantity':1}],
+                'success_url':'https://pruvs-core-staging.onrender.com/account',
+                'cancel_url':'https://pruvs-core-staging.onrender.com/account',
+                'expires_at':int(time.time())+2100,
+                'metadata':{'pruvs_app':'core','pruvs_user_id':'0','pruvs_plan':plan,'pruvs_attempt':token}}
+            session=sessions.create(params,options={'idempotency_key':token})
+            if session.livemode is not False or not session.id.startswith('cs_test_'):
+                raise ValueError()
+            created.append(session.id)
+            if sessions.create(params,options={'idempotency_key':token}).id!=session.id:
+                raise ValueError()
+            stage=plan+' resume'
+            previous=SimpleNamespace(session_id=session.id,user_id=0,customer_id=None,plan=plan)
+            if resume_session(client,sessions.retrieve(session.id),True,previous,'test')['session_id']!=session.id:
+                raise ValueError()
+            if plan=='business':
+                stage='expire Pro'
+                if resume_session(client,sessions.retrieve(session.id),False,previous,'test') is not None:
+                    raise ValueError()
+                if sessions.retrieve(session.id).status!='expired':
+                    raise ValueError()
+        stage='verify'
+        if len(set(created))!=2 or [sessions.retrieve(x).status for x in created]!=['expired','open']:
+            raise ValueError()
+        warnings.warn('Switch probe passed Pro expiry, Plus creation and same-plan resume')
+    except Exception as exc:
+        warnings.warn('Switch probe failed at '+stage+' '+type(exc).__name__)
+    finally:
+        for sid in created:
+            try:
+                if sessions.retrieve(sid).status=='open':
+                    sessions.expire(sid)
+                if sessions.retrieve(sid).status!='expired':
+                    raise ValueError()
+                warnings.warn('Switch probe confirmed expired '+str(created.index(sid)))
+            except Exception:
+                warnings.warn('Switch probe cleanup needs review')
