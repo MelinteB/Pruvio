@@ -51,6 +51,7 @@ def columns(pages,target):
     qty=None
     for y,_,_,text,h in _word_lines(left,slope):
         if FOOTER.match(text):
+            footer_y=y if re.match(r'^TOTAL\b',text,re.I) else None
             break
         match=QTY.fullmatch(text)
         if match and not match[3] and not qty:
@@ -94,6 +95,13 @@ def columns(pages,target):
                     continue
             reduced.append((name,q,unit,y))
         labels=reduced
+    # A one-line discount can put the printed TOTAL within the last item's
+    # search band. Ignore just one extra, aligned, independently matched total.
+    if (footer_y is not None and len(prices)==len(labels)+1 and prices[-1][1]==cents(target)
+            and abs(prices[-1][0]-footer_y)<.2*pitch
+            and footer_y-labels[-1][3]>.35*pitch
+            and abs(prices[-2][0]-labels[-1][3])<.2*pitch):
+        prices.pop()
     if len(prices)!=len(labels) or sum(p for _,p in prices)!=cents(target):
         return None
     offsets=[p[0]-r[3] for p,r in zip(prices,labels)]

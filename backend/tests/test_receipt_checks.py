@@ -82,3 +82,30 @@ class ReceiptChecks(unittest.TestCase):
         self.assertEqual(rows[0]['quantity'],100)
         rows.append(rows[0])
         self.assertIsNone(supported_corrections(result,reading))
+
+class TillGeometry(unittest.TestCase):
+    def read(self, total_text='8.00', marker='Xx', last='-1.00'):
+        words=[]
+        def at(x,y,text):
+            w=5*len(text)
+            words.append(SimpleNamespace(content=text,polygon=[x,y,x+w,y,x+w,y+10,x,y+10]))
+        for i in range(6):
+            y=i*30
+            for x,value in [(0,'2'),(30,marker),(70,'0.75')]:
+                at(x,y,value)
+            at(0,y+15,'LAPTE')
+            at(300,y+15,'1.50')
+        at(0,180,'REDUCERE')
+        if last:
+            at(300,180,last)
+        at(0,195,'TOTAL')
+        at(300,195,total_text)
+        return checked_rows(columns([SimpleNamespace(words=words)],'8.00'),'8.00','RON')
+
+    def test_close_footer_and_doubled_multiply(self):
+        rows=self.read()
+        self.assertEqual([cents(r['total_price']) for r in rows],[150]*6+[-100])
+
+    def test_missing_or_conflicting_amount_cannot_balance(self):
+        for kwargs in [dict(last=None),dict(last='-2.00'),dict(total_text='9.00'),dict(marker='xxx')]:
+            self.assertIsNone(self.read(**kwargs))

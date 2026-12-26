@@ -35,13 +35,14 @@ from app.services.auth_service import authenticate_with_password
 from app.services.username_service import update_username
 from app.react_app.auth import current,admin,profile,issue,revoke,revoke_user,limit,digest,secure,COOKIE,CSRF_COOKIE
 from app.reliability import RELEASE
+from app.beta_enrollment import enrollment, require_invitation
 router=APIRouter(prefix='/api/v1')
 
 
 @router.get('/admin/service-window')
 def service_metrics(identity=Depends(admin)):
     from app.service_window import window
-    return window.snapshot()
+    return {**window.snapshot(),'enrollment':enrollment().report()}
 
 
 
@@ -51,7 +52,7 @@ class Payload(BaseModel):
 @router.get('/config')
 def config():
     from app.services.receipt_currency_service import CURRENCY_OPTIONS
-    return {'version':RELEASE,'passkeys':passkeys.passkeys_enabled(),'passkey_signup':passkeys.passkeys_enabled() and os.getenv('PASSKEY_SIGNUP_ENABLED','false').lower()=='true','currencies':CURRENCY_OPTIONS,
+    return {'version':RELEASE,'registration':enrollment().mode,'passkeys':passkeys.passkeys_enabled(),'passkey_signup':passkeys.passkeys_enabled() and os.getenv('PASSKEY_SIGNUP_ENABLED','false').lower()=='true','currencies':CURRENCY_OPTIONS,
             'support_email':os.getenv('PRUVIO_SUPPORT_EMAIL','')}
 
 @router.get('/me')
@@ -143,6 +144,7 @@ def _passkey_signup_user(db, request, body, *, verified=False):
         raise HTTPException(409,'Registration changed or expired. Start again.')
     if row.expires_at < datetime.utcnow():
         raise HTTPException(409,'Registration expired. Start again.')
+    require_invitation(user.email)
     return user,row,binding
 
 @router.post('/auth/passkey/signup/start')
@@ -153,6 +155,7 @@ def passkey_signup_start(body:dict,request:Request,response:Response,db=Depends(
     if _has_live_pruvs_session(request,db):raise HTTPException(409,'Sign out before creating an account.')
     from app.services.identity_lock import lock_email
     email=onboarding.normalize_email(body.get('email',''))
+    require_invitation(email)
     if not email:raise ValueError('Email is required.')
     lock_email(db,email)
     existing=onboarding.find_user_by_email(db,email)

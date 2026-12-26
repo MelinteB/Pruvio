@@ -1,3 +1,4 @@
+from app.beta_enrollment import require_invitation
 import hashlib
 import hmac
 import os
@@ -161,6 +162,8 @@ def create_verification_code(
 ) -> tuple[VerificationCode, str]:
     if destination_type != "email":
         raise ValueError("Only email OTP is supported.")
+    if purpose in ("registration", "passkey_registration"):
+        require_invitation(destination)
     _assert_send_allowed(db, user, destination_type, purpose)
     expire_previous_codes(db, user.id, destination_type, purpose)
     code = generate_otp_code()
@@ -206,6 +209,7 @@ def create_or_update_registration_user(
 ) -> User:
     phone = normalize_signup_phone(phone_number, phone_country)
     normalized_email = normalize_email(email)
+    require_invitation(normalized_email)
     name = " ".join((display_name or "").split())
     if not name:
         raise ValueError("Full name is required.")
@@ -304,6 +308,8 @@ def verify_code(
     if not normalized:
         raise ValueError("Verification destination is required.")
 
+    if purpose in ("registration", "passkey_registration"):
+        require_invitation(normalized)
     if purpose == "login" and not challenge_id:
         raise ValueError("Request a code from this sign-in screen first.")
     row = (
