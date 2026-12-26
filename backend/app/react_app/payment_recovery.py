@@ -81,7 +81,14 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
     if (invoice.get('id')!=iid or invoice.get('livemode') is not live
             or ident(invoice.get('customer'))!=customer or invoice_subscription(invoice)!=sid):
         return review
-    if invoice.get('status')=='open' and invoice.get('amount_remaining',0)>0:
+    # A missing balance or a currency shared by two unrelated objects is
+    # insufficient evidence to offer a Core payment action.
+    balance = invoice.get('amount_remaining')
+    if type(balance) is not int or balance < 0 or invoice.get('currency') not in ('ron','eur'):
+        return review
+    if invoice.get('status')=='open' and balance>0:
+        if invoice.get('paid_out_of_band') or invoice.get('paid') is True:
+            return review
         url=invoice.get('hosted_invoice_url')
         if not url or invoice.get('attempted') is not True:
             return pending
@@ -99,6 +106,8 @@ def recover(api, uid, live, account, attempt, bind, invoice_subscription, reconc
                 return pending
             if (intent.get('livemode') is not live or ident(intent.get('customer')) != customer
                     or intent.get('currency') != invoice.get('currency')):
+                return review
+            if 'amount' in intent and (type(intent['amount']) is not int or intent['amount'] != balance):
                 return review
             status = intent.get('status')
             if status not in ('requires_action', 'requires_payment_method'):

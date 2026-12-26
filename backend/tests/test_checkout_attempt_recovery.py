@@ -422,3 +422,33 @@ def test_account_recovery_invalidates_old_sessions_and_pending_enrollment_only_f
     assert not db.get(PushGrant,'1').active and db.get(PushGrant,'2').active
     assert [r.purpose for r in db.query(ReactChallenge).filter_by(user_id=1)]==['core-plan-change']
     assert db.query(ReactChallenge).filter_by(user_id=2).count()==len(purposes)
+
+
+def test_invoice_email_retries_same_delivery_without_reissuing(monkeypatch):
+    from app.react_app import billing
+    from types import SimpleNamespace
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setenv('PRUVS_SANDBOX_EMAIL_ENABLED','false')
+    monkeypatch.setenv('PRUVS_INVOICE_FROM_EMAIL','sandbox@example.invalid')
+    monkeypatch.setenv('RESEND_API_KEY','fixture')
+    monkeypatch.delenv('STRIPE_OWNER_EMAIL',raising=False)
+    notice=SimpleNamespace(user_id=1,state='pending',attempts=0,email='customer@example.invalid',
+                           hosted_invoice_url='https://invoice.stripe.com/i/fixture')
+    session=MagicMock()
+    session.return_value.__enter__.return_value.get.side_effect=lambda cls,key: (
+        notice if cls is billing.PruvsInvoiceEmail else SimpleNamespace(name='Tester'))
+    monkeypatch.setattr(billing,'SessionLocal',session)
+    post=MagicMock(side_effect=[TimeoutError(),MagicMock()])
+    monkeypatch.setattr(billing.requests,'post',post)
+    assert not billing.send_invoice_notice('in_test')
+    post.assert_not_called()
+    monkeypatch.setenv('PRUVS_SANDBOX_EMAIL_ENABLED','true')
+    assert not billing.send_invoice_notice('in_test')
+    assert notice.state=='error'
+    assert billing.send_invoice_notice('in_test')
+    assert not billing.send_invoice_notice('in_test')
+    assert notice.state=='sent' and notice.attempts==post.call_count==2
+    for call in post.call_args_list:
+        assert call.kwargs['headers']['Idempotency-Key']=='pruvs-invoice-in_test'
+        assert call.kwargs['json']['to']==[notice.email]
+        assert notice.hosted_invoice_url in call.kwargs['json']['html']
