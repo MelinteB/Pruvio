@@ -100,6 +100,39 @@ def verify(conn):
         raise RuntimeError("Core staging checkout table is missing application grants")
 
 
+RECEIPT_TABLES = ('pruvs_pdf_jobs', 'pruvs_pdf_parts', 'pruvs_receipt_location')
+RECEIPT_FILES = ('c1_pdf_jobs.sql', 'c1_receipt_location.sql',
+                 'c1_admin_receipt_location.sql', 'c1_location_history.sql')
+
+
+def receipts_ready(conn):
+    for name in (*RECEIPT_TABLES, 'pruvs_location_history'):
+        table = 'public.' + name
+        if not conn.execute('SELECT to_regclass(%s) IS NOT NULL', (table,)).fetchone()[0]:
+            return False
+        rights = ('INSERT',) if name == 'pruvs_location_history' else ('SELECT','INSERT','UPDATE','DELETE')
+        for right in rights:
+            if not conn.execute('SELECT has_table_privilege(%s,%s,%s)', (APP_ROLE,table,right)).fetchone()[0]:
+                return False
+    return conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.pruvs_receipt_location') "
+        "AND conname='receipt_location_source_v2' AND convalidated)"
+    ).fetchone()[0]
+
+
+def migrate_receipts(conn, owner):
+    if receipts_ready(conn):
+        return
+    for filename in RECEIPT_FILES:
+        conn.execute((DDL.parent / filename).read_text(encoding='utf-8'))
+    if owner != APP_ROLE:
+        conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON public.pruvs_pdf_jobs, "
+            "public.pruvs_pdf_parts, public.pruvs_receipt_location TO {}").format(sql.Identifier(APP_ROLE)))
+        conn.execute(sql.SQL("GRANT INSERT ON public.pruvs_location_history TO {}").format(sql.Identifier(APP_ROLE)))
+    if not receipts_ready(conn):
+        raise RuntimeError('Staging receipt schema or permissions incomplete')
+
+
 def run():
     if (os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() != "true"
             or os.getenv("PRUVS_PLATFORM_COMBINED_PRODUCTION", "").strip().lower() == "true"):
@@ -114,7 +147,7 @@ def run():
         if checkout_exists:
             verify(app_conn)
             print("Core staging checkout attempts schema already verified.", flush=True)
-        if checkout_exists and logo_ready(app_conn) and chat_ready(app_conn):
+        if checkout_exists and logo_ready(app_conn) and chat_ready(app_conn) and receipts_ready(app_conn):
             verify_logo(app_conn)
             verify_chat(app_conn)
             print("Core staging bill chat schema already verified.", flush=True)
@@ -133,6 +166,7 @@ def run():
                 conn.execute("SET LOCAL statement_timeout TO '30s'")
                 if not conn.execute("SELECT pg_try_advisory_xact_lock(76114621, 7183)").fetchone()[0]:
                     raise RuntimeError("Another Core staging migration is running")
+                migrate_receipts(conn, owner_id[1])
                 if not checkout_exists:
                     allowed = conn.execute(
                         "SELECT has_schema_privilege(current_user, 'public', 'CREATE') AND "
@@ -168,6 +202,8 @@ def run():
         verify(app_conn)
         verify_logo(app_conn)
         verify_chat(app_conn)
+        if not receipts_ready(app_conn):
+            raise RuntimeError('Core staging receipt migration did not complete')
     print("Core staging checkout attempts migration applied and verified.", flush=True)
     print("Core staging expense company logo migration applied and verified.", flush=True)
     print("Core staging bill chat migration applied and verified.", flush=True)

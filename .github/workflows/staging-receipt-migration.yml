@@ -1,0 +1,39 @@
+name: Check staging receipt migration
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/apply_staging_core_checkout_migration.py'
+      - '.github/workflows/staging-receipt-migration.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install 'psycopg[binary]' sqlalchemy
+      - working-directory: backend/scripts
+        run: |
+          set -eu
+          export PATH="$(pg_config --bindir):$PATH"
+          tmp=$(mktemp -d)
+          trap 'pg_ctl -D "$tmp/db" -m fast stop' EXIT
+          initdb -D "$tmp/db" -A trust >/dev/null
+          pg_ctl -D "$tmp/db" -l "$tmp/log" -o "-c listen_addresses='' -k $tmp" start
+          PGHOST="$tmp" python - <<'PY'
+          import apply_staging_core_checkout_migration as m
+          with m.psycopg.connect(dbname='postgres') as conn:
+              conn.execute('CREATE ROLE pruvs_core_stage')
+              for table in ('users','cases','pruvs_expense_reports'):
+                  conn.execute('CREATE TABLE '+table+' (id integer primary key)')
+              assert not m.receipts_ready(conn)
+              m.migrate_receipts(conn,conn.info.user)
+              assert m.receipts_ready(conn)
+              conn.execute('INSERT INTO cases VALUES(1)')
+              conn.execute('SET ROLE pruvs_core_stage')
+              conn.execute("INSERT INTO pruvs_receipt_location VALUES(1,44,26,'admin')")
+              conn.execute('RESET ROLE')
+              m.migrate_receipts(conn,conn.info.user)
+              assert conn.execute("SELECT count(*) FROM pruvs_receipt_location").fetchone()[0]==1
+          PY
