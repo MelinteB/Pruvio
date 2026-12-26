@@ -1,0 +1,59 @@
+name: Verify production QA Android upgrade
+on:
+  pull_request:
+    paths: ['.github/workflows/qa-upgrade.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51787417266
+          name: pruvs-core-android-1.0.53-production
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51898191688
+          name: pruvs-core-android-1.0.54-production
+          path: delivery
+      - name: Pin both signed APKs and prepare the upgrade test
+        run: |
+          echo '1b8465f7853806a520025b57c2467e71a9a6d14b458bbfb788fdf2ba212324fa  previous/pruvs-core-qa.apk' | sha256sum -c -
+          echo '037fe7a732647c5e1bb49b71f1bb3fe3211e450bab451bf67722a6b63dba20ce  delivery/pruvs-core-qa.apk' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          script=Path('mobile/capacitor/native/android-smoke.sh').read_text()
+          install='adb install delivery/pruvs-core-qa.apk'
+          assert script.count(install)==1
+          Path('delivery-smoke.sh').write_text(script.replace(install, '''
+          adb install previous/pruvs-core-qa.apk
+          adb shell dumpsys package io.pruvs.core.qa | grep -F 'versionName=1.0.53'
+          adb shell am start -W -n io.pruvs.core.qa/io.pruvs.core.MainActivity
+          sleep 8
+          adb shell am force-stop io.pruvs.core.qa
+          adb install -r delivery/pruvs-core-qa.apk
+          adb shell dumpsys package io.pruvs.core.qa | grep -F 'versionName=1.0.54'
+          '''))
+          PY
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            bash delivery-smoke.sh
