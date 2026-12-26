@@ -1,6 +1,8 @@
+import {cropReceipt} from './receiptAutoCrop.mjs';
 import ReceiptCamera from './ReceiptCamera';
 import ReceiptReview from './ReceiptReview';
-import {useReceiptPosition,point} from './receiptPosition';
+import './customer-code-v12.css';
+import {useReceiptPosition,savedPosition,point} from './receiptPosition';
 import {Segments,ReceiptRow,Original} from './ReceiptLibrary';
 import {SlidersHorizontal} from 'lucide-react';
 import {Mark} from './Motion';
@@ -11,7 +13,6 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowUpRight, ScanLine, ReceiptText, Users, UploadCloud, RotateCw, ChevronDown, CalendarDays, UserRoundPlus, Minus, Plus, Wallet, FolderKanban, Coins, PencilLine, Archive, Trash2, ExternalLink } from 'lucide-react';
 import { request, send, uploadFile, money } from './api';
 import { useApp, useLoad, Title, Panel, Spinner, Message, Field, Badge, Empty } from './common';
-import {cropReceipt} from './receiptAutoCrop.mjs';
 import CropEditor, {cropToImagePixels} from './CropEditor';
 import { ReceiptPaper } from './ReceiptPaper';
 import ScanProgress from './ScanProgress';
@@ -261,19 +262,6 @@ export function Upload() {
   const location=useLocation();
   const fromProject=new URLSearchParams(location.search).get('project_id');
   const {membership,refreshMembership,user}=useApp();
-  const scanPosition=useReceiptPosition();
-  const fix=scanPosition.state;
-  const [shareLocation,setShareLocation]=useState(false);
-  function resetLocation(){
-    setShareLocation(false);
-    scanPosition.reset();
-  }
-
-  const revision=useRef(0);
-  const [detecting,setDetecting]=useState(false);
-  const [autoFile,setAutoFile]=useState(null);
-  const ro=getLanguage()==='ro';
-  useEffect(()=>()=>{revision.current++},[]);
   const [file, setFile] = useState(null),
     [original, setOriginal] = useState(null),
     [preview, setPreview] = useState(''),
@@ -287,6 +275,19 @@ export function Upload() {
       w: 100,
       h: 100
     });
+  const scanPosition=useReceiptPosition();
+  const revision=useRef(0);
+  const [detecting,setDetecting]=useState(false);
+  const [autoFile,setAutoFile]=useState(null);
+  useEffect(()=>()=>{revision.current++},[]);
+  const fix=scanPosition.state;
+  const [shareLocation,setShareLocation]=useState(false);
+  function resetLocation(){
+    setShareLocation(false);
+    scanPosition.reset();
+  }
+  const invalidPosition=!!fix.gps&&!point(fix);
+  const ro=getLanguage()==='ro';
   const abort = useRef();
   const [retryIn,setRetryIn]=useState(0);
   const leaving=useRef(false);
@@ -325,6 +326,7 @@ export function Upload() {
       setError('Maximum file size is 10 MB.');
       return;
     }
+    setReview(null);
     resetLocation();
     revision.current++;
     setAutoFile(null);
@@ -361,6 +363,7 @@ export function Upload() {
       }
       img.close();
       const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('Could not prepare the image.')),'image/jpeg',.92));
+      setReview(null);
       setFile(new File([blob],(original?.name||'receipt').replace(/\.[^.]+$/,'')+(rotate?'-rotated':'-cropped')+'.jpg',{type:'image/jpeg'}));
       setCrop({x:0,y:0,w:100,h:100});
     } catch (e) {
@@ -368,7 +371,7 @@ export function Upload() {
     }
   }
   async function upload(correction=null) {
-    if (abort.current || !file || busy || detecting) return;
+    if (abort.current || !file || busy || detecting || fix.loading || invalidPosition) return;
     setProgress(0);
     setBusy(true);
     setError('');
@@ -380,11 +383,12 @@ export function Upload() {
       let r, savedLocally=true;
       try{if(leaving.current||abort.current.signal.aborted)throw new Error(t('Upload cancelled.'));
         r=await uploadFile(file, setProgress, abort.current.signal, {ownerId:user.id,useCredits,review:correction,guidedReview:true,ro,onWait:setRetryIn,canRetry:()=>!leaving.current,
-          adminLocation:shareLocation&&fix.gps&&point(fix)?{...point(fix),source:"device"}:undefined});
+          adminLocation:shareLocation&&fix.gps&&point(fix)
+            ?{...point(fix),source:fix.source==='manual'?'manual':'device'}:undefined});
         setProgress(101);
         if(r?.status==='review_required'&&r.review){setReview(r.review);return;}
-        if(!r?.case_id)throw new Error(ro?'Verifică istoricul înainte de a reîncerca.':'Check History before trying again.');
-        try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:scanPosition.state.gps)}
+        if(!r?.case_id)throw new Error(getLanguage()==='ro'?'Verifică totalul și fotografiază toate prețurile.':'Check the total and include all printed prices.');
+        try{await saveLocalReceipt(user.id,r.case_id,file,r.duplicate?(await getLocalReceipt(user.id,r.case_id))?.position:savedPosition(scanPosition.state))}
         catch(storageError){
           savedLocally=false;
           // Paid accounts still have their private cloud copy. A Free scan
@@ -393,6 +397,7 @@ export function Upload() {
         }
       }finally{if(membership?.plan==='free')await deleteLocalReceipt(user.id,0).catch(()=>{});}
       if(leaving.current)return;
+      setReview(null);
       await refreshMembership?.();
       if(leaving.current)return;
       if(projectId&&CORE_PROJECTS_ENABLED){
@@ -425,20 +430,28 @@ export function Upload() {
    <label className="dropzone pruvs-v7150-dropzone" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy)choose(e.dataTransfer.files[0])}}>
      <UploadCloud size={22} aria-hidden="true"/><small>{t("JPG, PNG, WebP or PDF · up to 10 MB")}</small>
      <span className="pruvs-v7150-file-button">{t("Choose receipt")}</span><span className="pruvs-v7150-selected-file">{file?.name}</span>
-     <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
+     <input aria-label={t("Choose receipt file")} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy} onChange={e=>choose(e.target.files[0])}/>
    </label>
    {file?.type.startsWith('image/')&&<div className="receipt-position">
      <small>{ro?'Opțional pentru recompense. Locația se salvează pe acest dispozitiv cu bonul.':'Optional for rewards. Store location with this receipt on this device.'}</small>
      <button type="button" className="secondary" disabled={busy} onClick={()=>scanPosition.state.gps||scanPosition.state.loading?resetLocation():scanPosition.refresh()}>
        {scanPosition.state.loading?t("Cancel"):scanPosition.state.gps?(ro?'Elimină locația':'Remove location'):(ro?'Adaugă locația GPS':'Add GPS location')}
      </button>
-     {fix.gps&&<label className="check"><input type="checkbox" checked={shareLocation} disabled={busy||fix.loading}
+     {fix.loading&&<small role="status">{t("Finding location…")}</small>}
+     {fix.failed&&<small role="alert">{ro?'GPS indisponibil. Permite accesul la locație sau continuă fără GPS.':'GPS unavailable. Allow location access or continue without GPS.'}</small>}
+     {fix.gps&&<>
+       <label className="check"><input type="checkbox" checked={shareLocation} disabled={busy||fix.loading}
          onChange={e=>setShareLocation(e.target.checked)}/>
          {ro?'Salvează coordonatele afișate pe server pentru administratorii Pruvs, împreună cu acest bon.':'Save the displayed coordinates on the server with this receipt for Pruvs admins.'}
-       </label>}
-     <small role="status">{scanPosition.state.loading?t("Finding location…"):scanPosition.state.failed?t("Location unavailable."):scanPosition.state.gps&&[scanPosition.state.latitude,scanPosition.state.longitude].join(', ')}</small>
+       </label>
+       <div className="receipt-pair">{['latitude','longitude'].map(key=><label key={key}>{t(key==='latitude'?'Latitude':'Longitude')}
+         <input type="text" autoComplete="off" disabled={busy||fix.loading} value={fix[key]} onChange={e=>{setShareLocation(false);scanPosition.edit(key,e.target.value)}}/>
+       </label>)}</div>
+       {invalidPosition&&<small role="alert">{ro?'Verifică latitudinea (±90) și longitudinea (±180).':'Check latitude (±90) and longitude (±180).'}</small>}
+       <button type="button" className="secondary" disabled={busy||fix.loading} onClick={()=>{setShareLocation(false);scanPosition.refresh()}}>{ro?'Actualizează prin GPS':'Refresh GPS'}</button>
+     </>}
    </div>}
-   {detecting?<p role="status">{ro?'Detectăm marginile bonului…':'Finding receipt edges…'}</p>:file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<>{file===autoFile&&<p role="status">{ro?'Bon decupat automat. Verifică primul produs, prețurile din dreapta și totalul.':'Auto-cropped. Check the first item, right-hand prices and total.'}</p>}<CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
+   {detecting?<p role="status">{ro?'Detectăm marginile bonului…':'Finding receipt edges…'}</p>:file&&<div className="capture-preview" aria-label={t("Receipt preview before processing" )}><h3>{file ? t("Receipt preview")+' · '+file.name : t("Receipt preview")}</h3>{!file?<p className="muted">{t("Choose or photograph a receipt to see it here before processing.")}</p>:file.type==='application/pdf'?<iframe title={t("Receipt PDF preview")} src={preview} className="pdf-preview"/>:<>{file===autoFile&&<p role="status">{ro?'Bon decupat automat. Verifică primul produs, prețurile din dreapta și totalul.':'Auto-cropped. Check the first item, right-hand prices and total.'}</p>}<CropEditor preview={preview} crop={crop} onChange={setCrop}/><div className="row wrap"><button disabled={busy} onClick={()=>transform(false)}>{t("Apply crop")}</button><button disabled={busy} onClick={()=>transform(true)}><RotateCw size={16}/> {t("Rotate")}</button><button disabled={busy||file===original} onClick={()=>{setReview(null);setFile(original);setCrop({x:0,y:0,w:100,h:100})}}>{t('Restore original')}</button><button disabled={busy} onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>{t('Reset selection')}</button></div></>}</div>
   }<div className="pruvs-v7150-scan-meta">
    {CORE_PROJECTS_ENABLED&&<details open={!!projectId}><summary>{t("Project")}</summary><section className="pruvs-v7150-project-choice" aria-label={t("Project assignment")}><label htmlFor="pruvs-upload-project"><FolderKanban size={17}/> {t("Project")}</label>
      <select id="pruvs-upload-project" value={projectId} disabled={busy} onChange={e=>setProjectId(e.target.value)}><option value="">{t("No project")}</option>{projectOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -449,7 +462,10 @@ export function Upload() {
      <label className="pruvs-v7150-credit-opt"><input type="checkbox" checked={useCredits} onChange={e=>setUseCredits(e.target.checked)}/><span>{t("Use 2 PC only if the allowance is exhausted")}</span></label>
    </section>}
    </div>
-   {error&&<Message error={error}/>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}</Panel></>;
+   {error&&<div role="alert" ref={el=>el?.scrollIntoView?.({block:'center'})} style={{padding:14,border:'1px solid currentColor',borderRadius:14,marginBottom:12}}>
+     <strong>{error}</strong>
+     {file&&<p>{getLanguage()==='ro'?'Verifică dacă se văd totalul și prețurile din dreapta. Evită reflexiile și păstrează toate rândurile în cadru.':'Check that the total and right-hand prices are visible. Avoid glare and keep every row in the frame.'}</p>}
+   </div>}{file&&!detecting&&<small className="muted" style={{display:'block',marginBlock:8}}>{ro?'Dacă rezultatul Azure este neclar, bonul este trimis la OpenAI pentru o a doua citire.':'If Azure can’t reconcile the items, the receipt is sent to OpenAI for a second reading.'}</small>}{file&&<button className="primary full" disabled={!file||busy||detecting||scanPosition.state.loading||invalidPosition} onClick={()=>upload()}>{busy?progress<100?`${t('Uploading securely')} ${progress}%`:t("Reading your receipt…"):t("Process receipt")}</button>}</Panel></>;
 
 }
 export function Receipt() {

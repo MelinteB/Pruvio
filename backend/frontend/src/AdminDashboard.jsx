@@ -1,8 +1,10 @@
+import ServiceWindow from './ServiceWindow';
+import SubscriptionCheck from './SubscriptionCheck';
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Bell, CalendarClock, CreditCard, FileBarChart, ReceiptText, RefreshCw, Users } from 'lucide-react';
 import { request } from './api';
 import { Empty, Message, Spinner, useLoad } from './common';
-import { t } from './i18n';
+import { getLanguage, t } from './i18n';
 
 export const CORE_DATASETS = [
   ['users', 'Users', Users],
@@ -90,6 +92,7 @@ export function OperationsOverview({ openRecords }) {
     <div className="core-admin-section-head"><div><h2>{t('Platform activity')}</h2><p>{t('Review new records by date and drill into current statuses.')}</p></div>
       <DateWindow days={days} setDays={setDays}/></div>
     {overview.error && <Message error={overview.error} />}
+    <ServiceWindow/>
     <div className="core-admin-metrics">
       {CORE_DATASETS.map(([key, label, Icon]) => <button type="button" key={key} aria-pressed={key === metric}
         className="core-admin-kpi" onClick={() => setMetric(key)}>
@@ -117,6 +120,11 @@ const FOCUS = [
 ];
 
 export function SubscriptionOverview({ openUser }) {
+  const ro=getLanguage()==='ro';
+  const differenceLabels=ro
+    ? {access:'Lipsește accesul plătit',plan:'Plan diferit',expiry:'Data expirării diferă'}
+    : {access:'Paid access missing',plan:'Plan mismatch',expiry:'Expiry date mismatch'};
+  const issueLabel=ro?'Diferențe de acces':'Access discrepancies';
   const [days, setDays] = useState(30);
   const [filters, setFilters] = useState({ q: '', plan: '', status: '', focus: '', offset: 0 });
   const [search, setSearch] = useState('');
@@ -191,6 +199,16 @@ export function SubscriptionOverview({ openUser }) {
         {accounts.data ? number(accounts.data.total) + ' ' + t('matching records') : '—'}</span></div>
         <button className="core-admin-icon-btn" type="button" onClick={accounts.reload} disabled={accounts.loading} aria-label={t('Refresh records')}><RefreshCw size={16}/></button>
       </div>
+      <div className="row wrap">
+        <button type="button" className={filters.focus==='discrepancies'?'primary':'secondary'}
+          disabled={accounts.loading} aria-pressed={filters.focus==='discrepancies'}
+          onClick={()=>update({focus:filters.focus==='discrepancies'?'':'discrepancies'})}>
+          {issueLabel} · {summary?number(summary.discrepancies):'—'}
+        </button>
+        <small className="core-admin-muted">{ro
+          ? 'Total pentru toate abonamentele active plătite. Comparăm datele salvate în Pruvs. Verifică fiecare caz în Stripe.'
+          : 'Total across active paid subscriptions. Based on saved Pruvs records. Check each flagged account against Stripe.'}</small>
+      </div>
       <form className="core-admin-sub-filters" onSubmit={event => { event.preventDefault(); update({ q: search.trim() }); }}>
         <label>{t('Search')}<input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('Name, email or user ID')} maxLength={120}/></label>
         <label>{t('Plan')}<select value={filters.plan} onChange={event => update({ plan: event.target.value })}>
@@ -198,18 +216,19 @@ export function SubscriptionOverview({ openUser }) {
         <label>{t('Status')}<select value={filters.status} onChange={event => update({ status: event.target.value })}>
           <option value="">{t('All statuses')}</option>{Object.keys(counts).map(status => <option key={status} value={status}>{stateLabel(status)}</option>)}</select></label>
         <label>{t('Renewal and payment')}<select value={filters.focus} onChange={event => update({ focus: event.target.value })}>
-          <option value="">{t('All subscription records')}</option>{FOCUS.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></label>
+          <option value="">{t('All subscription records')}</option><option value="discrepancies">{issueLabel}</option>{FOCUS.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select></label>
         <button className="primary" type="submit">{t('Search')}</button>
       </form>
       {accounts.loading ? <Spinner/> : accounts.error ? null : !accounts.data?.rows.length ? <Empty>{t('No records found.')}</Empty>
         : <div className="core-admin-table-scroll"><table className="core-admin-table">
-          <thead><tr>{['Customer', 'Plan', 'Status', 'Last payment verified', 'Period ends', 'Renewal'].map(column => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
+          <thead><tr>{['Customer', 'Plan', 'Status', 'Last payment verified', 'Period ends', 'Renewal', 'Stripe'].map(column => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
           <tbody>{accounts.data.rows.map(row => <tr key={row.user_id}><td>
             <button type="button" className="core-admin-table-link" onClick={() => openUser(row.user_id)}>{row.name || row.email || '#' + row.user_id}</button>
-            {row.name && row.email && <small>{row.email}</small>}</td><td>{planLabel(row.plan)}</td><td><StatusChip value={row.status}/></td>
+            {row.name && row.email && <small>{row.email}</small>}</td><td>{planLabel(row.plan)}</td><td><StatusChip value={row.status}/>
+              {row.local_differences?.map(code=><small key={code}>{differenceLabels[code]}</small>)}</td>
             <td>{dateTime(row.last_payment_verified)}</td><td>{dateTime(row.period_end)}</td>
             <td>{row.period_end && !['canceled', 'incomplete_expired'].includes(row.status) ?
-              t(row.cancel_at_period_end ? 'Ends this period' : 'No cancellation scheduled') : '—'}</td></tr>)}</tbody>
+              t(row.cancel_at_period_end ? 'Ends this period' : 'No cancellation scheduled') : '—'}</td><td><SubscriptionCheck userId={row.user_id}/></td></tr>)}</tbody>
         </table></div>}
       <AdminPager offset={filters.offset} limit={25} total={accounts.data?.total || 0}
         setOffset={offset => update({ offset })} loading={accounts.loading}/>

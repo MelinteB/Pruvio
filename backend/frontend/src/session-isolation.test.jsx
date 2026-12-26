@@ -77,3 +77,14 @@ it('preserves valid IndexedDB keys and reserves case zero for preflight',()=>{
  }
  expect(()=>receiptKey(0,1)).toThrow();
 });
+
+it.each(['/commerce/billing/recover','/commerce/billing/checkout','/commerce/billing/admin/subscriptions/5/check'])(
+ 'discards late billing results on account switch for %s',async path=>{
+   const pending=deferred();
+   vi.stubGlobal('fetch',vi.fn().mockReturnValueOnce(pending.promise));
+   const response=request(path,path.includes('/admin/')?{}:{method:'POST',body:'{}'});
+   setIdentity(bob);
+   pending.finish(success({state:'open',url:'https://checkout.stripe.com/c/pay/old'}));
+   await expect(response).rejects.toMatchObject({code:'session_changed'});
+   expect(fetch).toHaveBeenCalledTimes(1);
+ });
