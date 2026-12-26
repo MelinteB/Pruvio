@@ -5,7 +5,7 @@ from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 
 # Some providers combine the quantity header and the product on one line.
-QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS|EA|LB|G)?\s*[x×*@]\s*(\d{1,7}[.,]\d{2})(?:\s+(.+))?$", re.I)
+QTY = re.compile(r"^(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:BUC\.?|KG|L|PCS|EA|LB|G)?\s*(?:[x×*@]|xx)\s*(\d{1,7}[.,]\d{2})(?:\s+(.+))?$", re.I)
 PRICE = re.compile(r"(?<![\d.,+-])(\d{1,7}[.,]\d{2})\s*([A-F])?$", re.I)
 
 
