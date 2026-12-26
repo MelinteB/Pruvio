@@ -295,3 +295,130 @@ def test_switch_requires_confirmed_expiry(switching,outcome):
     if outcome=='timeout':
         assert choose('plus')=='cs_2'
         assert api.create.call_count==2
+
+
+def test_admin_access_filter_scans_before_pagination_without_stripe(checkout, monkeypatch):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    db, _, _ = checkout
+    client = MagicMock()
+    monkeypatch.setattr(billing,'stripe_sdk',client)
+    now = datetime.utcnow()
+    end = now + timedelta(days=14)
+    for uid in range(1,10):
+        if uid > 1:
+            db.add(User(id=uid, phone_number='+4071000000'+str(uid), username='member'+str(uid),name='Member '+str(uid)))
+        db.add(PruvsStripeAccount(user_id=uid, subscription_id='sub_'+str(uid),
+               plan='plus', status='past_due' if uid==7 else 'active',
+               paid_at=None if uid==8 else now, updated_at=now,
+               current_period_end=now-timedelta(days=1) if uid==9 else end))
+        if uid<=5:
+            db.add(DemoSubscription(user_id=uid,plan='business' if uid in (2,4,5) else 'plus',
+                   status='admin_assigned' if uid==5 else 'stripe_paid',
+                   expires_at=None if uid in (3,4) else end))
+    db.commit()
+    def read(**kwargs):
+        args=dict(focus='discrepancies',offset=0,limit=25,status='',q='',db=db)
+        return billing.admin_subscriptions(**{**args,**kwargs})
+    result=read()
+    assert result['summary']['discrepancies']==result['total']==4
+    assert {row['user_id']:row['local_differences'] for row in result['rows']}=={
+        2:['plan'],3:['expiry'],4:['plan','expiry'],6:['access']}
+    assert read(offset=2,limit=1)['rows'][0]['user_id']==4
+    assert read(q='Member 6')['total']==1
+    assert read(plan='business')['total']==0
+    assert read(focus='attention')['total']==1
+    assert read(focus='')['total']==9
+    client.assert_not_called()
+
+
+def test_unpaid_renewal_blocks_new_checkout_and_recovers_once(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    from app.models.pruvs_commerce import DemoSubscription
+    r=recovery
+    assert r.check()['state']=='verified'
+    r.sub.update(status='unpaid',latest_invoice='in_2')
+    provider=MagicMock(v1=r.api)
+    billing._on_event(r.db,{'type':'customer.subscription.updated','data':{'object':r.sub}},provider)
+    r.db.commit()
+    assert r.db.get(PruvsStripeAccount,1).status=='unpaid'
+    assert r.db.get(DemoSubscription,1).plan=='free'
+    r.sub.update(status='active')
+    r.invoice.update(id='in_2')
+    item=r.sub['items']['data'][0]
+    item.update(current_period_start=1802592000,current_period_end=1805011200)
+    assert r.check()['state']=='verified'
+    assert r.db.get(DemoSubscription,1).plan=='plus'
+    assert r.db.get(PruvsStripeAccount,1).status=='active'
+    assert r.db.query(PruvsStripeCheckout).count()==1
+
+
+@pytest.mark.parametrize('bad', [
+    {'customer':'cus_unrelated'}, {'customer':None}, {'amount_remaining':1},
+    {'livemode':True}, {'paid_out_of_band':True}, {'id':'in_older'}])
+def test_bad_paid_event_does_not_grant_access(recovery,bad):
+    from app.react_app import billing
+    from app.models.pruvs_commerce import DemoSubscription
+    r=recovery
+    event={'type':'invoice.paid','data':{'object':dict(r.invoice,**bad)}}
+    billing._on_event(r.db,event,MagicMock(v1=r.api))
+    assert r.db.get(DemoSubscription,1) is None
+
+
+def test_delayed_paid_event_cannot_shorten_renewal(recovery):
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeAccount
+    r=recovery
+    assert r.check()['state']=='verified'
+    end=r.db.get(PruvsStripeAccount,1).current_period_end
+    r.sub['items']['data'][0]['current_period_end']-=86400
+    billing._on_event(r.db,{'type':'invoice.paid','data':{'object':r.invoice}},MagicMock(v1=r.api))
+    r.db.commit()
+    assert r.db.get(PruvsStripeAccount,1).current_period_end==end
+
+
+def test_signature_validation_and_event_replay_with_stripe_sdk(recovery,monkeypatch):
+    import asyncio, time, json, hmac, hashlib
+    from unittest.mock import AsyncMock
+    from app.react_app import billing
+    from app.models.pruvs_billing import PruvsStripeEvent
+    r=recovery
+    secret='whsec_local_fixture_only'
+    monkeypatch.setattr(billing,'webhook_secret',lambda:secret)
+    monkeypatch.setenv('PRUVS_STRIPE_MODE','test')
+    monkeypatch.setattr(billing,'send_invoice_notice',MagicMock())
+    body=json.dumps({'id':'evt_local','object':'event','type':'invoice.paid','livemode':False,
+                     'data':{'object':dict(r.invoice,object='invoice')}}).encode()
+    timestamp=str(int(time.time()))
+    sig=hmac.new(secret.encode(),timestamp.encode()+b'.'+body,hashlib.sha256).hexdigest()
+    request=MagicMock()
+    request.headers={'stripe-signature':'t='+timestamp+',v1='+sig}
+    request.body=AsyncMock(return_value=body)
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True}
+    assert asyncio.run(billing.webhook(request,r.db))=={'received':True,'duplicate':True}
+    assert r.db.query(PruvsStripeEvent).count()==1
+    assert r.api.subscriptions.retrieve.call_count==1
+
+
+def test_account_recovery_invalidates_old_sessions_and_pending_enrollment_only_for_owner(checkout):
+    from app.models.react_session import ReactSession, ReactChallenge
+    from app.models.push_notification import PushGrant
+    from app.react_app.auth import revoke_user
+    db,_,_=checkout
+    end=datetime.utcnow()+timedelta(minutes=10)
+    purposes=['register','passkey-signup','android-device-enroll','receipt_review','core-plan-change']
+    for uid in (1,2):
+        db.add(ReactSession(token_hash=str(uid),csrf_hash='fixture',user_id=uid,expires_at=end))
+        db.add(PushGrant(token_hash=str(uid),user_id=uid,expires_at=end,active=True))
+        for purpose in purposes:
+            db.add(ReactChallenge(id=str(uid)+purpose,purpose=purpose,user_id=uid,
+                                  challenge='fixture',binding_hash='fixture',expires_at=end))
+    db.commit()
+    revoke_user(db,1)
+    db.commit()
+    assert db.get(ReactSession,'1') is None and db.get(ReactSession,'2') is not None
+    assert not db.get(PushGrant,'1').active and db.get(PushGrant,'2').active
+    assert [r.purpose for r in db.query(ReactChallenge).filter_by(user_id=1)]==['core-plan-change']
+    assert db.query(ReactChallenge).filter_by(user_id=2).count()==len(purposes)

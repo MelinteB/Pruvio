@@ -2,7 +2,8 @@ import React,{useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ScanLine, Users, ReceiptText, MoreHorizontal, Clock3, CircleCheck, AlertCircle, Minus, Plus} from 'lucide-react';
 import {headers,money} from './api';
-import {t} from './i18n';
+import {t,getLanguage} from './i18n';
+import {receiptFile,saveReceipt} from './receiptDownload.mjs';
 import {getLocalReceipt} from './localReceipts';
 
 export function Segments({label,options,value,select}){
@@ -45,10 +46,21 @@ export function ReceiptRow({entry,formatDate,preferBill,children}){
   </article>
 }
 
-export function Original({receipt,id,uid,children}){
+export function Original({receipt,id,uid}){
+  const [file,setFile]=useState(null);
+  const [status,setStatus]=useState('');
+  const ro=getLanguage()==='ro';
+  async function download(){
+    setStatus('saving');
+    try { setStatus(await saveReceipt(file)); }
+    catch { setStatus('failed'); }
+  }
   const [preview,setPreview]=useState(null);
   const [zoom,setZoom]=useState(1);
   useEffect(()=>{
+    setFile(null);
+    setStatus('');
+    setPreview(null);
     let url,disposed=false;
     const controller=new AbortController();
     async function load(){
@@ -57,7 +69,9 @@ export function Original({receipt,id,uid,children}){
         await fetch('/api/v1/receipts/'+id+'/original',{headers:headers(),signal:controller.signal,cache:'no-store'})
           .then(r=>r.ok?r.blob():null);
       if(disposed)return;
-      if(!['image/png','image/jpeg','image/webp'].includes(blob?.type)){
+      const copy=receiptFile(blob,receipt.original_filename,id);
+      setFile(copy);
+      if(!copy?.type.startsWith('image/')){
         setPreview(false);return;
       }
       url=URL.createObjectURL(blob);
@@ -78,7 +92,14 @@ export function Original({receipt,id,uid,children}){
       </div>
       <div className="original-scroll" tabIndex={0}><img src={preview} alt={t('Original receipt')} onError={()=>setPreview(false)} style={{width:zoom*100+'%',maxWidth:'none'}}/></div>
     </>}
-    {preview===false&&receipt.original_available&&<p>{t('Open the saved copy to inspect this document.')}</p>}
-    {children}
+    {preview===false&&file&&<p>{t('Open the saved copy to inspect this document.')}</p>}
+    {file&&<button type="button" className="secondary" disabled={status==='saving'} onClick={download}>
+      {status==='saving'?(ro?'Se salvează…':'Saving…'):t('Download saved copy')}
+    </button>}
+    {status==='saved'&&<p role="status">{ro?'Fișier salvat.':'File saved.'}</p>}
+    {status==='started'&&<p role="status">{ro?'Descărcare pornită.':'Download started.'}</p>}
+    {(status==='failed'||(preview===false&&!file))&&<p role="alert">
+      {ro?'Fișierul nu a putut fi salvat. Redeschide bonul și încearcă din nou.':'Could not save this file. Reopen the receipt and try again.'}
+    </p>}
   </section>
 }

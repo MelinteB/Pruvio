@@ -1,0 +1,70 @@
+name: Expense dates
+on:
+  pull_request:
+    paths:
+      - 'backend/frontend/src/expense*'
+      - 'backend/frontend/src/Expenses.jsx'
+      - 'backend/frontend/src/ExpensePictures.jsx'
+      - 'backend/app/react_app/expense*'
+      - 'backend/app/services/expense_rates.py'
+      - 'backend/app/react_app/pdf_jobs.py'
+      - 'backend/tests/test_expense*'
+      - '.github/workflows/expense-dates.yml'
+permissions:
+  contents: read
+jobs:
+  dates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m unittest discover -s tests -p test_expense_archives.py
+        working-directory: backend
+      - run: npm ci && npm test -- src/expenseDates.test.js src/expenseTools.test.js src/expensePictures.test.jsx src/expenseQueue.test.jsx
+        working-directory: backend/frontend
+      - name: Check public archive compatibility without sending receipt data
+        working-directory: backend
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          from datetime import date
+          from app.services.expense_rates import tables_for
+          day = date(2025, 6, 11)
+          errors = []
+          for provider in ('bnr', 'ecb'):
+              try:
+                  published, table = tables_for(provider, {day})[day]
+                  print(provider, published, len(table))
+                  assert published == day.isoformat() and 'RON' in table and 'EUR' in table
+              except Exception as exc:
+                  print(provider, repr(exc), repr(exc.__cause__))
+                  errors.append(provider)
+          assert not errors, errors
+          PY
+  queue:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: localtest
+          POSTGRES_DB: queue_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      PRUVS_QUEUE_CI: '1'
+      DATABASE_URL: postgresql+psycopg://postgres:localtest@localhost:5432/queue_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install fastapi sqlalchemy 'psycopg[binary]' python-dotenv
+      - run: python -m unittest discover -s tests -p test_pdf_queue.py -v
+        working-directory: backend

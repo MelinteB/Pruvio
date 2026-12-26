@@ -16,7 +16,7 @@ function dateLabel(value){if(!value)return '—';const date=new Date(value);retu
 function safeStripeUrl(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&(u.hostname==='stripe.com'||u.hostname.endsWith('.stripe.com'))?u.href:null;}catch{return null;}
 }
-function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));window.location.assign(url);}
+function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));if(typeof globalThis.pruvsStripe==='function')return globalThis.pruvsStripe(url);window.location.assign(url);}
 function Meter({title,value,unit}){
   if(!value)return <div className="psub-meter"><strong>{title}</strong><small>{t('Loading usage…')}</small></div>;
   const pct=value.allowance>0?Math.max(0,Math.min(100,100*value.used/value.allowance)):100;
@@ -251,7 +251,11 @@ function AccountMembership(){
           <div className="psub-price">{item?.price_display||'—'} <small>/ {item?.interval_count>1?item.interval_count+' ':''}{t(item?.interval||'month')}</small></div>
           <p className="psub-muted">{(language==='ro'?item?.description_ro:item?.description)||t('Plan description not configured for this language.')}</p>
           <div className="psub-quota-grid"><div className="psub-quota"><ScanLine size={17}/><strong>{item?.ocr_allowance??'—'}</strong><small>{t('Receipts / month')}</small></div><div className="psub-quota"><FileText size={17}/><strong>{item?.expense_reports??'—'}</strong><small>{t('Reports / month')}</small></div></div>
-          <ul className="psub-features"><li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
+          <ul className="psub-features">
+            <li><Check size={15}/><span>{paid
+              ?copy('Edit saved expense reports without using another report credit','Editezi deconturile salvate fără să consumi încă un raport din plan')
+              :copy('View and download saved expense reports. Editing requires Plus or Pro.','Poți vizualiza și descărca deconturile salvate. Editarea necesită Plus sau Pro.')}</span></li>
+            <li><Check size={15}/><span>{key==='free'?t('Device-only receipt storage'):t('Private cloud backup and local copies')}</span></li>{((language==='ro'?item?.features_ro:item?.features)||[]).map((feature,i)=><li key={i}><Check size={15}/><span>{t(feature)}</span></li>)}</ul>
           {quote?.plan===key&&available&&changeAllowed?<ChangeQuote quote={quote} current={displayName(plan)}
             target={displayName(key)} language={language} busy={saving} onConfirm={confirmChange} onCancel={()=>setQuote(null)}/>:
           <div className="psub-actions"><button type="button" className={paid&&!active?'psub-stripe':'secondary'} disabled={disabled} onClick={()=>paid?startCheckout(key):billingAction('cancel',t('Cancel renewal at the end of the current paid period? You will keep paid benefits until then.'))}>{active?t('Current plan'):!paid?(isPaying?t('Switch to Free at renewal'):t('Included')):isPaying&&plan==='business'&&key==='plus'?copy('Review downgrade','Verifică schimbarea'):isPaying&&plan==='plus'&&key==='business'?copy('Review upgrade','Verifică actualizarea'):isPaying?t('Review plan change'):t('Subscribe with Stripe')}</button>

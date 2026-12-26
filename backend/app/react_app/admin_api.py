@@ -16,6 +16,7 @@ from app.models.social_identity import SocialAccount
 from app.models.document import Document
 from app.services import admin_dashboard_service as d
 from app.react_app.auth import admin,revoke_user
+from app.react_app.receipt_location import attach_locations
 from app.react_app.admin_reporting import activity_summary, filter_records, sort_records
 
 router=APIRouter(prefix='/api/v1/admin')
@@ -82,7 +83,10 @@ def records(entity: str, q: str = '', offset: int = Query(0, ge=0),
             identity=Depends(admin), db=Depends(get_db)):
     query, pk, cols = filtered(db, entity, q, field, value, conditions, include_deleted)
     ordered = sort_records(query, {column.name: column for column in cols}, pk, sort, direction)
-    return {'total': query.count(), 'rows': [d.serialize(row) for row in ordered.offset(offset).limit(limit)]}
+    rows = [d.serialize(row) for row in ordered.offset(offset).limit(limit)]
+    if entity == 'cases':
+        attach_locations(db, rows)
+    return {'total': query.count(), 'rows': rows}
 
 
 @router.get('/records/{entity}/export')
@@ -111,7 +115,10 @@ def record(entity:str,record_id:str,identity=Depends(admin),db=Depends(get_db)):
     if len(inspect(model).primary_key)!=1 or pk.name not in [c.name for c in cols]:raise HTTPException(403,'Security record details are restricted.')
     key=key_value(pk,record_id);row=db.get(model,key)
     if not row:raise HTTPException(404,'Record not found.')
-    return {'record':d.serialize(row),'revision':d.revision(row),'related':d.related_records(db,identity[0].id,entity,key)}
+    data = d.serialize(row)
+    if entity == 'cases':
+        attach_locations(db, [data])
+    return {'record':data,'revision':d.revision(row),'related':d.related_records(db,identity[0].id,entity,key)}
 
 @router.patch('/records/{entity}/{record_id}')
 def update(entity:str,record_id:int,body:dict,identity=Depends(admin),db=Depends(get_db)):
@@ -162,11 +169,14 @@ def revoke_user_social(uid:int,provider:str,body:dict,identity=Depends(admin),db
 
 @router.get('/users/{uid}/bills')
 def user_bills(uid:int,offset:int=Query(0,ge=0),identity=Depends(admin),db=Depends(get_db)):
-    total,rows=d.list_user_bills(db,identity[0].id,uid,offset=offset);return {'total':total,'rows':rows}
+    total,rows=d.list_user_bills(db,identity[0].id,uid,offset=offset)
+    return {'total':total,'rows':attach_locations(db,rows,'case_id')}
 
 @router.get('/users/{uid}/bills/{cid}')
 def user_bill(uid:int,cid:int,identity=Depends(admin),db=Depends(get_db)):
-    return d.user_bill_details(db,identity[0].id,uid,cid)
+    result = d.user_bill_details(db,identity[0].id,uid,cid)
+    attach_locations(db, [result['case']])
+    return result
 
 @router.post('/users/{uid}/{action}')
 def user_action(uid:int,action:str,body:dict,identity=Depends(admin),db=Depends(get_db)):
@@ -268,3 +278,54 @@ def management_overview(days: Literal['7', '30', '90'] = '30', identity=Depends(
     from app.models.split_bill_session import SplitBillSession
 
     return activity_summary(db, (User, Case, SplitBillSession, ExpenseReport, PushEvent), int(days))
+
+
+@router.post('/receipts/{case_id}/location')
+def assign_receipt_location(case_id:int, body:dict, identity=Depends(admin), db=Depends(get_db)):
+    """Insert a missing location or explicitly correct the version shown to the admin."""
+    from uuid import uuid4
+    from app.models.case import Case
+    from app.react_app.receipt_location import locations, parse_location, corrections_enabled
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+    editing = 'previous' in body
+    if editing and not corrections_enabled():
+        raise HTTPException(403, 'Location corrections are disabled.')
+    coords = {k:v for k,v in body.items() if k != 'previous'}
+    if set(coords) != {'latitude', 'longitude'}:
+        raise HTTPException(422, 'Enter both coordinates.')
+    try:
+        values = parse_location(json.dumps({**coords, 'source':'manual'}))
+    except ValueError:
+        raise HTTPException(422, 'Invalid receipt coordinates.') from None
+    case = db.query(Case).filter(Case.id == case_id, Case.module == 'split_bill').with_for_update().first()
+    if not case:
+        raise HTTPException(404, 'Receipt not found.')
+    current = db.execute(locations.select().where(locations.c.case_id == case_id).with_for_update()).first()
+    values['source'] = 'admin'
+    conflict = 'Location changed. Reopen this receipt before saving.'
+    if editing:
+        if not current or body['previous'] != dict(latitude=current.latitude, longitude=current.longitude, source=current.source):
+            raise HTTPException(409, conflict)
+        if (current.latitude,current.longitude) == (values['latitude'],values['longitude']):
+            raise HTTPException(422, 'Change at least one coordinate.')
+        db.execute(text("""
+            INSERT INTO pruvs_location_history
+                (id, case_id, actor_id, old_latitude, old_longitude, old_source, new_latitude, new_longitude)
+            VALUES (:id, :cid, :actor, :lat, :lon, :source, :new_lat, :new_lon)
+        """),dict(id=uuid4().hex,cid=case_id,actor=identity[0].id,
+                 lat=current.latitude,lon=current.longitude,source=current.source,
+                 new_lat=values['latitude'],new_lon=values['longitude']))
+        db.execute(locations.update().where(locations.c.case_id == case_id).values(**values))
+    else:
+        if current:
+            raise HTTPException(409, conflict)
+        try:
+            db.execute(locations.insert().values(case_id=case_id, **values))
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, conflict) from None
+    action = 'correct_location' if editing else 'set_location'
+    d.add_audit(db, identity[0].id, 'react', action, 'cases', case_id, ['latitude','longitude'])
+    db.commit()
+    return {'latitude':values['latitude'], 'longitude':values['longitude'], 'location_source':'admin'}

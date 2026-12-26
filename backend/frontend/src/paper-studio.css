@@ -202,6 +202,7 @@ html[data-appearance=dark] .app.paper-core.core-experience{
 
 /* Home campaign gestures. Keep the controls reachable by Tab and assistive tech. */
 @media screen {
+ .paper-core #main-content .welcome-stage.home-dashboard-v2 {container:home-row / inline-size}
  .paper-core #main-content .home-stories .campaign-carousel {position:relative;isolation:isolate}
  .paper-core #main-content .home-stories .campaign-carousel-touch-area {
    overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;
@@ -221,11 +222,13 @@ html[data-appearance=dark] .app.paper-core.core-experience{
  .paper-core #main-content .home-stories .home-feature-art .pruvs-campaign-playback {top:8px;left:8px;right:auto}
  .paper-core #main-content .home-stories .home-feature-art .pruvs-media-stepper {top:10px;left:56px;right:auto}
  .paper-core #main-content .home-stories .campaign-carousel-navigation {margin-top:42px}
+ @container home-row (max-width:619px) {
  .paper-core #main-content .home-stories[data-tools=closed]:not(:has(:focus-visible))
  :is(.campaign-carousel-navigation,.pruvs-media-stepper,.pruvs-campaign-playback,.feature-copy,.discovery-nav) {
    position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;
    margin:-1px!important;padding:0!important;overflow:hidden!important;clip-path:inset(50%)!important;
    border:0!important;white-space:nowrap;pointer-events:none!important;
+ }
  }
 }
 @media screen and (prefers-reduced-motion:no-preference) {
@@ -237,4 +240,99 @@ html[data-appearance=dark] .app.paper-core.core-experience{
    --story-from:100%;animation:home-story-slide .38s cubic-bezier(.22,.74,.18,1) backwards;
  }
  .paper-core #main-content .home-stories .campaign-carousel-slide[data-direction=previous] {--story-from:-100%}
+}
+
+
+/* Each campaign keeps a phone-sized canvas even when the row has spare room. */
+@media screen {
+ .paper-core #main-content .home-dashboard-v2 .intro-shell.paper-arrival:has(.home-stories) {
+   width:100%;max-width:1508px;box-sizing:border-box;
+ }
+ .paper-core #main-content .paper-arrival .welcome-copy .greeting,
+ .paper-core #main-content .paper-arrival .welcome-copy .resume-bill {max-width:760px}
+ .paper-core #main-content .home-stories .campaign-carousel[data-home-row] {
+   grid-template-columns:minmax(0,1fr);width:100%;min-width:0;
+ }
+ .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport {
+   grid-template-columns:repeat(var(--campaigns-visible,1),minmax(0,360px));
+   gap:16px;justify-content:center;align-items:start;
+ }
+ .paper-core #main-content .home-stories .campaign-carousel-slide {
+   container-type:inline-size;min-width:0;--gutter:14px;
+ }
+ .paper-core #main-content .home-stories .feature-visual {min-height:clamp(320px,100cqw,360px)}
+ .paper-core #main-content .home-stories .feature-image-heading h3 {font-size:clamp(1.15rem,5.6cqw,1.4rem)}
+ .paper-core #main-content .home-stories .home-feature .feature-actions {gap:8px;justify-content:space-between}
+ .paper-core #main-content .home-stories .campaign-carousel-touch-area {overflow:hidden;min-width:0}
+ .paper-core #main-content .home-stories .campaign-carousel[data-home-row][data-overflow=false] .campaign-carousel-status {display:none}
+ @container home-row (max-width:619px) {
+   .paper-core #main-content .home-stories .campaign-carousel[data-home-row] {
+     max-width:400px;justify-self:center;
+   }
+   .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport {
+     grid-template-columns:minmax(0,1fr);
+   }
+ }
+ @container home-row (min-width:620px) {
+   .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-status {
+     position:static;flex-direction:row;align-items:center;justify-content:center;
+     width:auto;margin:6px auto 10px;gap:12px;
+   }
+   .paper-core #main-content .home-stories .campaign-carousel-navigation {margin:0;gap:10px}
+   .paper-core #main-content .home-stories .campaign-carousel-navigation button {width:44px;height:44px}
+   .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-slide {animation:none}
+ }
+}
+
+.paper-core #main-content .reward-widgets {
+ container:home-row / inline-size;min-width:0;width:100%;max-width:1508px;margin-inline:auto;
+ --home-bg:var(--stock);--offer-ink:var(--print);--offer-accent:var(--action);--offer-secondary:var(--dim);
+}
+.paper-core #main-content .reward-widgets .home-stories {display:grid;grid-template-columns:minmax(0,1fr)}
+.paper-core #main-content .reward-widgets .program-link {width:auto;white-space:normal;border-radius:16px}
+.paper-core #main-content .reward-widgets .paper-placeholder {display:none}
+
+
+/* Align the campaign artwork and action rows without clipping longer offers. */
+@container home-row (min-width:620px) {
+  .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport {
+    align-items:stretch;
+  }
+  .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport > .campaign-carousel-slide > .home-feature {
+    height:100%;
+    grid-template-rows:1fr auto;
+    align-items:stretch;
+  }
+}
+
+@container home-row (min-width:620px) {
+  @supports (grid-template-rows:subgrid) {
+    .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport {
+      grid-template-rows:auto auto;
+      row-gap:0;
+    }
+    .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport > .campaign-carousel-slide,
+    .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .campaign-carousel-viewport > .campaign-carousel-slide > .home-feature {
+      container-type:normal;
+      display:grid;
+      grid-template-rows:subgrid;
+      grid-row:span 2;
+      height:auto;
+      min-height:0;
+    }
+    .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .feature-visual {
+      container-type:inline-size;
+      min-height:320px;
+    }
+  }
+}
+
+
+/* On phones the carousel mounts one offer at a time. Let the clear area
+   above the headline absorb wrapping before the artwork grows. */
+@container home-row (max-width:619px) {
+  .paper-core #main-content .home-stories .campaign-carousel[data-home-row] .home-feature[data-media-state=ready]:not(:has(video[controls])) .feature-visual {
+    grid-template-rows:minmax(90px,1fr) auto auto;
+    min-height:clamp(320px,100cqw,360px);
+  }
 }

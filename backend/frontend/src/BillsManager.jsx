@@ -7,11 +7,9 @@ import {Title,Message,Spinner,Empty,useLoad,useApp} from './common';
 import './bills-manager.css';
 
 const options={
-  status:['Bill status',['all','All'],['open','Open'],['settled','Closed']],
   origin:['Bill ownership',['all','All'],['mine','My bills'],['received','Received bills']],
-  view:['Bill visibility',['active','Active'],['archived','Archived'],['removed','Removed']]
 };
-const defaults={status:'all',origin:'all',view:'active',merchant:'',offset:0,expanded:{}};
+const defaults={status:'open',origin:'all',view:'active',merchant:'',offset:0,expanded:{}};
 const visits=new Map();
 const date=value=>{const parsed=new Date(value||'');return Number.isNaN(parsed.getTime())?'—':new Intl.DateTimeFormat(getLanguage()==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'short',year:'2-digit'}).format(parsed)};
 const url=params=>'/bill-management?'+new URLSearchParams({layout:'groups',...params});
@@ -113,7 +111,14 @@ function Records({params,group,offset,go,refresh}){
   if(loading)return <Spinner/>;
   if(error)return <><Message error={error}/><button onClick={reload}>{t('Retry')}</button></>;
   return <div className="bm-records">
-    {data.bills.map(b=><BillRow key={b.session_id} b={b} view={params.view} refresh={async moved=>{await reload();if(moved)await refresh()}}/>)}
+    {data.bills.map(b=>b.status==='unsplit'?
+      <article className="bm-row" key={'scan-'+b.case_id}>
+        <Link className="bm-link" style={{display:'flex',justifyContent:'space-between',gridColumn:'1/-1',flexWrap:'wrap'}} to={'/receipt/'+b.case_id}>
+          <span>{date(b.created_at)}</span>
+          <span><ScanLine size={14}/> {getLanguage()==='ro'?'Neîmpărțit':'Not split yet'}</span>
+          <strong>{money(b.bill_total,b.currency)}</strong>
+        </Link>
+      </article>:<BillRow key={b.session_id} b={b} view={params.view} refresh={async moved=>{await reload();if(moved)await refresh()}}/>)}
     <Pager offset={offset} size={12} count={data.count} go={go}/>
   </div>
 }
@@ -126,7 +131,7 @@ export default function BillsManager(){
 function Workspace({visit}){
   const [state,setState]=useState(()=>visits.get(visit)||defaults);
   const {view,status,merchant,origin,offset,expanded}=state;
-  const params={view,status,merchant,origin};
+  const params={view,status,merchant,origin,include_unsplit:true};
   const path=url({...params,offset,page_size:6});
   const {data,loading,error,reload}=useLoad(()=>request(path),[path]);
   useEffect(()=>{
@@ -141,6 +146,7 @@ function Workspace({visit}){
   const groups=data?.groups||[];
   return <section className="bill-manager">
     <Title title={t('Bill workspace')} action={<Link className="primary" to="/upload"><ScanLine size={17}/>{t('Scan')}</Link>}/>
+    <p className="muted">{getLanguage()==='ro'?'Împărțiri deschise și bonuri încă neîmpărțite.':'Open splits and receipts you haven’t split yet.'}</p>
     <Filters state={state} change={change}/>
     <div className="bm-links">
       <Link to="/history"><Archive size={16}/>{t('Receipt history')}</Link>

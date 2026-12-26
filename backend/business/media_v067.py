@@ -361,45 +361,10 @@ def import_website_images(payload:WebsiteImagesImportIn,staff:Staff=Depends(merc
     return {'assets':assets,'imported_count':len(assets)}
 
 
-def _story_caption(text):
-    clean=' '.join(str(text or '').split()).strip()
-    return clean[:72]
+from threading import BoundedSemaphore
+from .campaign_story import export_story
 
-
-def _story_frame(photo, index, frame_count, caption, watermark='Pruvs Business'):
-    # Vertical-first 9:16 composition for mobile campaign surfaces and social video.
-    w,h=480,854
-    progress=index/max(1,frame_count-1)
-    zoom=1.06+0.10*progress
-    direction=caption[1] if isinstance(caption,tuple) else 'right'
-    caption=caption[0] if isinstance(caption,tuple) else caption
-    horizontal=(.76-.42*progress) if direction=='left' else (.24+.42*progress)
-    vertical=(.62+.22*progress) if direction=='up' else (.62-.22*progress)
-    source=ImageOps.fit(photo,(round(w*zoom),round(h*zoom)),method=Image.Resampling.LANCZOS,
-                        centering=(horizontal,vertical))
-    dx,dy=source.width-w,source.height-h
-    x=round(dx*progress);y=round(dy*(1-progress))
-    canvas=source.crop((x,y,x+w,y+h)).convert('RGB')
-    draw=ImageDraw.Draw(canvas,'RGBA')
-    try:font=ImageFont.truetype('DejaVuSans-Bold.ttf',24)
-    except OSError:font=ImageFont.load_default()
-    draw.rounded_rectangle((24,28,210,76),radius=24,fill=(5,28,24,165))
-    try:watermark_font=ImageFont.truetype('DejaVuSans-Bold.ttf',16)
-    except OSError:watermark_font=ImageFont.load_default()
-    label=' '.join((watermark or 'Pruvs Business').split())[:24].upper()
-    draw.text((42,43),label,font=watermark_font,fill=(255,255,255,238))
-    draw.rounded_rectangle((24,660,456,830),radius=22,fill=(5,28,24,194))
-    lines=[];line=''
-    for word in caption.split():
-        candidate=(line+' '+word).strip()
-        if draw.textlength(candidate,font=font)>372 and line:
-            lines.append(line);line=word
-        else:line=candidate
-    if line:lines.append(line)
-    for row,text in enumerate(lines[:3]):
-        draw.text((40,687+row*34),text,font=font,fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,120))
-    return canvas
-
+_story_slot = BoundedSemaphore(1)
 
 @router.post('/v1/merchant/promotions/media/story')
 def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_actor),db:Session=Depends(get_db)):
@@ -412,65 +377,51 @@ def render_gallery_story(payload:GalleryStoryIn,staff:Staff=Depends(merchant_act
     from .media_assets_v0725 import media_registry_ready,register_media
     if not media_registry_ready(db):
         raise HTTPException(503,'Campaign media registry is not ready. Apply the reviewed additive migration.')
+    from .campaign_copy_v0624 import validate_campaign_copy
+    try:
+        validate_campaign_copy(payload.headline,payload.message)
+        validate_campaign_copy(payload.cta,'')
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+    if not _story_slot.acquire(blocking=False):
+        raise HTTPException(503,'Story renderer busy. Your photos are safe. Retry shortly.')
+    try:
+        return _render_story(payload,staff,db,register_media)
+    finally:
+        _story_slot.release()
+
+
+def _render_story(payload,staff,db,register_media):
+    try:
+        import imageio_ffmpeg
+        encoder=imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        raise HTTPException(503,'Video renderer is not configured') from None
+    total=0
     photos=[]
     for key in payload.gallery_keys:
         raw=read_merchant_campaign_source(staff,key)
+        total+=len(raw)
+        if total>12_000_000:
+            raise HTTPException(413,'Combined campaign pictures exceed the storage limit.')
         try:
             with Image.open(io.BytesIO(raw)) as original:
+                original.draft('RGB',(960,960))
                 photo=original.convert('RGB')
                 photo.thumbnail((1280,1280),Image.Resampling.LANCZOS)
                 photos.append(photo)
         except (ValueError,OSError,Image.DecompressionBombError):
             raise HTTPException(422,'A selected campaign photo is invalid') from None
-    # The final edited campaign text is authoritative for visible story captions.
-    # The AI storyboard only steers restrained camera movement.
-    beats=[_story_caption(payload.headline),_story_caption(payload.message),_story_caption(payload.cta)]
-    storyboard=payload.motion_storyboard.lower()
-    if 'pan left' in storyboard or 'move left' in storyboard: direction='left'
-    elif 'pan up' in storyboard or 'move up' in storyboard: direction='up'
-    else: direction='right'
-    # Every selected photo becomes a scene. Keep a six-second, 15fps timeline,
-    # with a short crossfade between scenes and steady Ken Burns movement.
-    fade_frames=6;target_frames=90
-    frames_per_photo=max(1,(target_frames+fade_frames*(len(photos)-1)+len(photos)-1)//len(photos))
-    sequence=[]
-    for index,photo in enumerate(photos):
-        scene=[]
-        for i in range(frames_per_photo):
-            timeline=(index*frames_per_photo+i)/max(1,len(photos)*frames_per_photo-1)
-            stage=min(2,round(timeline*2))
-            scene.append(_story_frame(photo,i,frames_per_photo,
-                (beats[stage],direction if index%2==0 else ('left' if direction=='right' else 'right')),
-                payload.watermark_text))
-        if sequence:
-            overlap=min(fade_frames,len(sequence),len(scene))
-            prior=sequence[-overlap:]
-            for n,old in enumerate(prior):
-                alpha=(n+1)/(overlap+1)
-                sequence[-overlap+n]=Image.blend(old,scene[n],alpha)
-            sequence.extend(scene[overlap:])
-        else:sequence.extend(scene)
     client,cfg=storage()
     key=f'campaigns/{staff.merchant_id}/renders/{uuid4().hex}.{payload.format}'
-    if payload.format=='gif':
-        output=io.BytesIO();sequence[0].save(output,format='GIF',save_all=True,append_images=sequence[1:],
-            duration=167,loop=0,optimize=True,disposal=2)
-        media_type='image/gif';data=output.getvalue()
-    else:
-        try:
-            import imageio_ffmpeg
-            encoder=imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:raise HTTPException(503,'Video renderer is not configured') from None
-        with tempfile.TemporaryDirectory(prefix='pruvs-campaign-story-') as temp:
-            for i,im in enumerate(sequence):im.save(Path(temp)/f'frame_{i:03d}.jpg',format='JPEG',quality=82)
-            out=Path(temp)/'story.mp4'
-            command=[encoder,'-nostdin','-hide_banner','-loglevel','error','-y','-framerate','15',
-                '-i',str(Path(temp)/'frame_%03d.jpg'),'-c:v','libx264','-threads','2','-preset','veryfast',
-                '-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',str(out)]
-            try:subprocess.run(command,check=True,timeout=45,capture_output=True)
-            except (OSError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
-                raise HTTPException(503,'Campaign story export is temporarily unavailable') from None
-            data=out.read_bytes();media_type='video/mp4'
+    media_type='image/gif' if payload.format=='gif' else 'video/mp4'
+    try:
+        data=export_story(photos,payload,encoder)
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        logger.warning('Story export failed: %s',type(exc).__name__)
+        raise HTTPException(503,'Campaign story export is temporarily unavailable') from None
+    if not data:
+        raise HTTPException(503,'Campaign story export is temporarily unavailable')
     if len(data)>16_000_000:raise HTTPException(413,'Generated campaign story is too large')
     register_media(db,staff.merchant_id,key,'render')
     try:return put(client,cfg,key,data,media_type)

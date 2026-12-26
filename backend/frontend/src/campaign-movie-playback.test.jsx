@@ -145,3 +145,42 @@ it('reserves enough Welcome time for every photo and the story',async()=>{
  expect(campaignDwell(promotion)).toBeGreaterThan(31000);
  expect(campaignDwell({})).toBe(8000);
 });
+
+it.each([
+  ['Short video',photos],
+  ['Picture 1',photos.slice(1)],
+  ['Picture 3',photos.filter((_,i)=>i!==2)],
+])('detaches %s from the preview and saves only the remaining draft media',async(name,remaining)=>{
+  vi.useRealTimers();
+  const api=vi.fn(async url=>({ok:true,json:async()=>url.endsWith('/promotions')?[promotion]:{}}));
+  vi.stubGlobal('fetch',api);
+  render(<PromotionConsole token="test" programs={[{id:'program',status:'published',title:'Coffee loyalty',reward_minor:500,min_purchase_minor:100,stamps_required:3}]} initialView="library"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+  for(let i=1;i<4;i++)fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+  fireEvent.click(screen.getByRole('button',{name:'Remove '+name}));
+  expect(screen.queryByRole('link',{name:'Open movie'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Update promotion draft'}));
+  await screen.findByRole('heading',{name:'My campaigns'});
+  const saved=api.mock.calls.find(([,options])=>options?.method==='PATCH');
+  const body=JSON.parse(saved[1].body);
+  expect(body.gallery_keys).toEqual(remaining.map(p=>p.media_key));
+  expect(body.media_url).toBe(remaining[0].media_url);
+  expect(body.rendered_media_key).toBeNull();
+  expect(api.mock.calls.some(([,options])=>options?.method==='DELETE')).toBe(false);
+});
+
+it('previews each customer placement and never enables a real join',()=>{
+  render(<CorePromotionPreview program={{stamps_required:2,min_purchase_minor:500,reward_minor:100,currency:'RON'}}
+    merchantName="Cafe" storeName="Central" headline={promotion.headline} message={promotion.message}
+    mediaUrl={movie.media_url} mediaType={movie.media_type} gallery={photos}/>);
+  expect(document.querySelector('.home-feature')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Rewards'}));
+  expect(screen.getByRole('button',{name:'Join promoted program'}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Short video'}));
+  expect(document.querySelector('video').getAttribute('src')).toBe(movie.media_url);
+  for(const name of ['Compact','Full card']){
+    fireEvent.click(screen.getByRole('button',{name}));
+    expect(document.querySelector('.pruvs-campaign-creative')).toBeTruthy();
+    expect(Boolean(document.querySelector('.pruvs-campaign-creative-compact'))).toBe(name==='Compact');
+  }
+});

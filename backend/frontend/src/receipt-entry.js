@@ -11,6 +11,9 @@ export function decimal(value) {
 }
 
 export function draftRow(row={}) {
+  if(Number(row.total_price)<0 && Number(row.quantity??1)===1)
+    return {name:cleanName(String(row.name||'')),kind:'discount',quantity:'1',
+      unit_price:String(-Number(row.total_price)),detected:row.total_price};
   const quantity=decimal(row.quantity ?? 1);
   const unit_price=row.unit_price == null ?
     (row.total_price && Number(quantity)>0 ? String(Number((row.total_price/Number(quantity)).toFixed(2))) : '') :
@@ -23,10 +26,11 @@ export function amount(row) {
   if(!/^\d{1,5}(\.\d{1,3})?$/.test(qty)||!/^\d{1,7}(\.\d{1,2})?$/.test(price))return 0;
   const units = BigInt(Math.round(Number(qty)*1000));
   const cents = BigInt(Math.round(Number(price)*100));
-  return Number((units*cents+500n)/1000n);
+  const value=Number((units*cents+500n)/1000n);
+  return row.kind==='discount' && value ? -value : value;
 }
 
 
-export function reviewItem({name,quantity,unit_price}) {
-  return {name:cleanName(name),quantity:decimal(quantity),unit_price:decimal(unit_price)};
+export function reviewItem({name,quantity,unit_price,kind}) {
+  return {...(kind==='discount'?{kind}:{}),name:cleanName(name),quantity:decimal(quantity),unit_price:decimal(unit_price)};
 }

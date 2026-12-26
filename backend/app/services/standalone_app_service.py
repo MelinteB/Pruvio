@@ -64,6 +64,7 @@ def create_standalone_receipt_case(
     deduplicate: bool = False,
     storage_plan: str | None = None,
     review: str | None = None,
+    admin_location: dict | None = None,
 ) -> dict[str, Any]:
     """Create a case, save the upload and immediately process it with Azure OCR."""
     if user_id is not None:
@@ -134,6 +135,7 @@ def create_standalone_receipt_case(
         else:
             ocr_result = process_document_with_azure_receipt_direct(
                 db=db, document_id=document.id,
+                review_data=file_bytes if user_id is not None else None,
             )
 
         from app.services.receipt_cleanup import delete_case
@@ -172,7 +174,11 @@ def create_standalone_receipt_case(
         if storage_plan:
             from app.services.receipt_storage import finalize_original
             finalize_original(db,case,document,owner.id,storage_plan)
-        case.status = 'needs_confirmation' 
+        # Only new, validated receipts reach this point. Duplicate uploads keep their original location.
+        if admin_location is not None:
+            from app.react_app.receipt_location import locations
+            db.execute(locations.insert().values(case_id=case.id, **admin_location))
+        case.status = 'needs_confirmation'
         from app.services.push_service import enqueue
         merchant = str(ocr_result.get('merchant_name') or original_filename)[:100]
         total = ocr_result.get('receipt_total')
@@ -269,6 +275,7 @@ def _parse_ocr_metadata(request: ExternalOCRRequest | None) -> dict[str, Any]:
         "currency": payload.get("currency_override") or provider_result.get("currency"),
         "provider_confidence": provider_result.get("provider_confidence"),
         "validation_status": validation.get("status"),
+        "discount_detected": bool(payload.get("discount_detected", provider_result.get("discount_detected"))),
     }
 
 
@@ -326,6 +333,7 @@ def get_receipt_view(
         "currency": currency,
         "provider_confidence": metadata.get("provider_confidence"),
         "validation_status": metadata.get("validation_status"),
+        "discount_detected": metadata.get("discount_detected", False),
         "items": [
             {
                 "id": item.id,

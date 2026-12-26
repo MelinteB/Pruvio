@@ -25,6 +25,7 @@ from app.models.document import Document
 from app.models.receipt_fingerprint import ReceiptFingerprint
 from app.services.receipt_duplicates import fingerprint, same_image
 from app.react_app.auth import current
+from app.react_app.campaign_location import campaign_position, stored_point, in_range
 from app.services import standalone_app_service as receipts
 from app.services.document_service import resolve_document_path
 from app.services.receipt_storage import is_cloud, read_paid
@@ -228,7 +229,11 @@ def customer_code_v12_eligibility(case_id:int,program_id:str=Query(...,min_lengt
         return {'eligible':False,'reason':'minimum_not_met','message':f'This receipt is below the program minimum of {minimum/100:.2f} {currency}.',
                 'amount_minor':amount_minor,'min_purchase_minor':minimum,'currency':currency}
     policy=dict(eligible.get('location') or {'required':False})
-    policy['allow_manual']=manual_location_allowed()
+    policy['allow_manual']=manual_location_allowed() and policy.get('allow_manual',True)
+    if policy.get('required'):
+        saved=stored_point(db,case_id)
+        if saved:
+            policy['saved_receipt']={'source':saved['source'],'in_range':in_range(saved,policy)}
     return {'eligible':True,'reason':'eligible','location':policy,
             'message':'Check your receipt location before submitting.' if policy['required'] else 'This receipt meets the selected program conditions.',
             'program_id':program_id,'store_id':eligible.get('store_id'),'amount_minor':amount_minor,
@@ -270,7 +275,7 @@ def _submit_customer_receipt(case_id,payload,identity,db,*,with_code):
         raise HTTPException(422,'Receipt does not meet this program’s eligibility requirements')
     store_id=eligible.get('store_id')
     if not isinstance(store_id,str) or not store_id:raise HTTPException(502,'Merchant program validation unavailable')
-    location=receipt_location(payload)
+    location=campaign_position(db,case_id,eligible.get('location') or {},payload,receipt_location)
     if (eligible.get('location') or {}).get('required') and location is None:
         raise HTTPException(422,'Location required. Update Pruvs and enable location for this receipt.')
     if payload.photo_base64:

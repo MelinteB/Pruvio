@@ -53,7 +53,16 @@ class AzureReceiptOCRProvider(ExternalOCRProvider):
         if self.locale and self.locale.lower() != "auto":
             analyze_kwargs["locale"] = self.locale
 
-        with (retry_stream if retry else receipt_ocr_stream)(file_path) as receipt_file:
+        if retry:
+            from app.services.receipt_checks import photo_band
+            try:
+                band = photo_band(getattr(self, 'last_pages', []))
+            except (TypeError, AttributeError, ValueError, ArithmeticError):
+                band = None
+            stream = retry_stream(file_path, band=band) if band else retry_stream(file_path)
+        else:
+            stream = receipt_ocr_stream(file_path)
+        with stream as receipt_file:
             poller = client.begin_analyze_document(
                 "prebuilt-receipt",
                 body=receipt_file,
@@ -131,6 +140,7 @@ class AzureReceiptOCRProvider(ExternalOCRProvider):
             " CHF": "CHF",
         }
 
+        content = " " + " ".join(content.split())
         for marker, currency in currency_markers.items():
             if marker in content:
                 return currency

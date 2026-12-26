@@ -1,7 +1,11 @@
 import React from 'react';
+import {createPortal} from 'react-dom';
+import {ChevronDown} from 'lucide-react';
+import './allocationRows.css';
+import {groupLines} from '../billGroups';
 import { t } from '../i18n';
 import {money} from '../api';
-import {participantColors,participantStyle} from '../participant-colors';
+import {participantColors,participantStyle,allocationStrike} from '../participant-colors';
 import {initials} from './RoundTable';
 import {Users,ClipboardList,ClipboardCheck,LockKeyhole,Wallet,CheckCircle2,Clock,Crown,Bell,RotateCcw,Filter,Coins,ExternalLink} from 'lucide-react';
 
@@ -48,9 +52,108 @@ export function OwnerToolbar({settled,busy,active,onSelect}) {
 export const itemIsComplete=item=>Number(item.quantity)>0&&Number(item.remaining_quantity)<=.0001;
 export const filterUnassigned=(items,enabled)=>items.filter(i=>!enabled||!itemIsComplete(i)).slice().sort((a,b)=>Number(itemIsComplete(a))-Number(itemIsComplete(b)));
 export function UnassignedSwitch({checked,count,onChange}) {return <button type="button" className="mobile-unassigned-switch" role="switch" aria-checked={checked} aria-label={t('Only unassigned')} onClick={()=>onChange(!checked)}><Filter size={18} aria-hidden="true"/><strong>{t('Only unassigned')}</strong><small>{count}</small><span className="mobile-switch-track" aria-hidden="true"><span/></span></button>;}
-export function AllocationItemName({name,fullyAllocated}) {return <strong className={fullyAllocated?'mobile-allocated-name':''}>{name}</strong>;}
+export function allocationGroups(items, pid, onlyUnassigned, equal, ro){
+  const unassigned=[], partial=[], mine=[], shared=[], others=[];
+  const visible=onlyUnassigned&&!equal?items.filter(i=>!itemIsComplete(i)):items;
+  for(const item of groupLines(visible)){
+    const people=new Set((item.assignments||[]).filter(a=>Number(a.quantity)>0).map(a=>String(a.participant_id)));
+    if(!equal&&!itemIsComplete(item)){
+      (people.size?partial:unassigned).push(item);
+    }else if(equal||item.shared_item||people.size>1){
+      shared.push(item);
+    }else{
+      (people.has(String(pid))?mine:others).push(item);
+    }
+  }
+  const groups=[[...unassigned,...partial],mine,shared,others];
+  const labels=ro?['De împărțit','Alese de mine','Împărțite','Restul produselor']:['Left to split','My items','Shared','Other items'];
+  const show=groups.filter(g=>g.length).length>1;
+  return groups.flatMap((group,i)=>group.map((item,k)=>({item,heading:show&&k===0?labels[i]:null})));
+}
 
-export function AllocationItemCard({item,currency,fullyAllocated,firstCompleted,children}) {return <div data-allocation-item={item.item_id} data-completed={String(fullyAllocated)} className={fullyAllocated?'mobile-completed-item':'mobile-pending-item'}>{fullyAllocated?<>{firstCompleted&&<div className="mobile-completed-heading"><CheckCircle2 size={16} aria-hidden="true"/>{t('Completed items')}<small>{t('Tap to edit')}</small></div>}<details key={item.item_id} className="mobile-completed-details"><summary><CheckCircle2 size={16} aria-hidden="true"/><AllocationItemName name={item.name} fullyAllocated/><span>{money(item.total_price,currency)}</span><small>{t('Edit')}</small></summary>{children}</details></>:children}</div>;}
+function Initial({assignment,colors,currency,byAmount}){
+  const label=assignment.assigned_to?.trim()||'?';
+  const portion=byAmount?money(assignment.amount,currency):assignment.quantity;
+  const [pos,setPos]=React.useState(null);
+  const button=React.useRef(null);
+  function show(){
+    const b=button.current.getBoundingClientRect();
+    const margin=Math.min(134,window.innerWidth/2);
+    setPos({left:Math.max(margin,Math.min(window.innerWidth-margin,b.left+b.width/2)),
+      top:b.top>80?b.top-6:b.bottom+6,transform:b.top>80?'translate(-50%,-100%)':'translateX(-50%)'});
+  }
+  React.useEffect(()=>{
+    if(!pos)return;
+    const hide=()=>setPos(null);
+    const outside=e=>{if(!button.current?.contains(e.target))hide()};
+    window.addEventListener('scroll',hide,true);
+    window.addEventListener('resize',hide);
+    document.addEventListener('pointerdown',outside);
+    return ()=>{
+      window.removeEventListener('scroll',hide,true);
+      window.removeEventListener('resize',hide);
+      document.removeEventListener('pointerdown',outside);
+    };
+  },[pos]);
+  return <button type="button" ref={button} className="allocation-initial" style={participantStyle(colors,assignment.participant_id)}
+    aria-label={label+' · '+portion} onPointerEnter={e=>{if(e.pointerType!=='touch')show()}}
+    onPointerLeave={e=>{if(e.pointerType!=='touch')setPos(null)}}
+    onFocus={show} onBlur={()=>setPos(null)} onKeyDown={e=>{if(e.key==='Escape')setPos(null)}}
+    onClick={e=>{e.preventDefault();e.stopPropagation();show()}}>
+    {Array.from(label)[0].toLocaleUpperCase()}
+    {pos&&createPortal(<span className="allocation-person-tip" role="tooltip" style={pos}>{label} · {portion}</span>,document.body)}
+  </button>;
+}
+
+export function AllocationItemName({name,fullyAllocated,item,colors,currency,byAmount}){
+  const owners=Array.from(new Map((item?.assignments||[]).filter(a=>Number(a.quantity)>0)
+    .map(a=>[a.participant_id,a])).values());
+  const style=owners.length&&colors?participantStyle(colors,owners[0].participant_id):{};
+  const line=owners.length&&colors?allocationStrike(item,colors):undefined;
+  if(owners.length>1&&line){
+    for(const shade of ['text','soft']){
+      const palette=Object.fromEntries(owners.map(a=>[a.participant_id,{edge:colors[a.participant_id]?.[shade]}]));
+      style['--share-'+shade]=allocationStrike(item,palette);
+    }
+  }
+  return <span className="allocation-caption" style={style}>
+    {colors&&owners.map(a=><Initial key={a.participant_id} assignment={a} colors={colors}
+      currency={currency} byAmount={byAmount||item.shared_item}/>)}
+    <strong className={fullyAllocated?'mobile-allocated-name':''}
+      style={line?{backgroundImage:fullyAllocated?line:undefined,color:'var(--participant-text)'}:undefined}>
+      <span style={owners.length>1&&line?{backgroundImage:'var(--share-ink, var(--share-text))',backgroundClip:'text',WebkitBackgroundClip:'text',color:'transparent'}:undefined}>{name}</span>
+    </strong>
+  </span>;
+}
+
+export function GroupBreakdown({complete,name,render}){
+  const [expanded,setExpanded]=React.useState(false);
+  const stop=e=>e.stopPropagation();
+  return <>
+    {!complete&&<button type="button" className="allocation-expand allocation-toggle"
+      aria-label={t('Edit')+' '+name} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      <ChevronDown size={16}/>
+    </button>}
+    {(complete||expanded)&&<div className="allocation-originals" onPointerDown={stop}
+      onPointerUp={stop} onPointerMove={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
+      {render()}
+    </div>}
+  </>;
+}
+
+export function AllocationItemCard({item,currency,fullyAllocated,colors,editableSelection,children,byAmount}){
+  if(!fullyAllocated)return children;
+  return <details className="allocation-compact">
+    <summary onClick={e=>{
+      if(editableSelection&&e.detail>0&&!e.target.closest('.allocation-expand'))e.preventDefault();
+    }}>
+      <AllocationItemName name={item.name} item={item} colors={colors} currency={currency} byAmount={byAmount} fullyAllocated/>
+      <span className="allocation-price">{item.lines&&<small>{item.quantity} × {money(item.unit_price,currency)}</small>}{money(item.total_price,currency)}</span>
+      <span className="allocation-expand" onPointerDown={e=>e.stopPropagation()} title={t('Edit')}><ChevronDown size={16}/></span>
+    </summary>
+    <div className="allocation-controls">{children}</div>
+  </details>;
+}
 
 // Animate reordering using the last committed positions; no animation changes item data.
 export function AllocationItemList({children}) {

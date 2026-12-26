@@ -15,7 +15,7 @@ class PruvsInboxRead(Base):
     read_at=Column(DateTime,nullable=False,default=datetime.utcnow)
 
 router=APIRouter(prefix='/api/v1/inbox')
-KINDS=('split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')
+KINDS=('receipt_pdf_ready','split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')
 
 def incoming(db,uid):
     # Includes historical v6.12 kind names. Current membership is checked on opening.
@@ -36,6 +36,10 @@ def mark(db,uid,e):
     e.read_at=datetime.utcnow()
 
 def destination(db,uid,url):
+    pdf=re.fullmatch(r'/expenses/([1-9][0-9]{0,11})\?pdf=([0-9a-f]{32})',url or '')
+    if pdf:
+        from app.models.expense import ExpenseReport
+        return url if db.query(ExpenseReport.id).filter_by(user_id=uid,id=int(pdf[1])).first() else None
     project_match = re.fullmatch(r'/projects/([1-9][0-9]{0,11})\?view=(settlement|chat)',url or '')
     if project_match:
         from app.models.group_project_v7141 import BillProjectMember

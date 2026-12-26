@@ -127,11 +127,15 @@ def _receipt_candidates(identity,db,*,search='',offset=0,paged=False):
 
 
 @router.get('/promotions')
-def promotions(response:Response, limit:int=Query(12,ge=1,le=30), identity=Depends(current)):
+def promotions(response:Response, limit:int=Query(12,ge=1,le=30), identity=Depends(current),
+               surface:str='default'):
     # Explicit no-store: a paused merchant campaign must not remain visible
     # from an intermediary or browser cache on the authenticated customer feed.
     response.headers['Cache-Control']='private, no-store, max-age=0'
-    return call_business('/v1/promotions',params={'limit':limit})
+    if surface not in ('default','home'):raise HTTPException(422,'Invalid promotion surface')
+    params={'limit':limit}
+    if surface=='home':params['surface']='home'
+    return call_business('/v1/promotions',params=params)
 
 @router.get('/places/{place_id}')
 def merchant_place_details(place_id:str,identity=Depends(current)):

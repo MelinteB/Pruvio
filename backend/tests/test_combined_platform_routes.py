@@ -395,14 +395,14 @@ def test_core_paid_plan_change_only_from_matching_invoice_and_application():
     from app.models.pruvs_billing import PruvsStripeAccount
     from app.models.pruvs_commerce import DemoSubscription
     db=Mock()
-    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active')
+    row=SimpleNamespace(user_id=7,customer_id='cus_core',subscription_id='sub_core',price_id='price_plus',plan='plus',status='active',current_period_end=None)
     member=SimpleNamespace(plan='plus',status='stripe_paid')
     db.query.return_value.filter_by.return_value.first.return_value=row
     db.get.side_effect=lambda model,key: row if model is PruvsStripeAccount else member if model is DemoSubscription else None
     stripe=Mock()
     sub={'id':'sub_core','customer':'cus_core','status':'active','latest_invoice':'in_change',
          'items':{'data':[{'price':{'id':'price_pro'},'quantity':1,'current_period_end':2000000000}]}}
-    invoice={'id':'in_change','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
+    invoice={'id':'in_change','subscription':'sub_core','customer':'cus_core','currency':'ron','amount_paid':2000,'lines':{'data':[{'price':'price_pro','amount':2000}]}}
     stripe.v1.prices.retrieve.return_value={'livemode':False,'currency':'ron','product':{'metadata':{'pruvs_app':'business','pruvs_plan':'business'}}}
     assert _sync_paid(db,sub,stripe,invoice) is None
     assert row.plan=='plus'
@@ -915,3 +915,134 @@ def test_upload_review_protocol_and_usage(monkeypatch):
     assert finishes==[('reservation',False)]*2
 
 from test_receipt_coordinates import ReceiptCoordinates as TestReceiptCoordinates
+
+
+def test_home_widget_location_bypass_is_display_only(monkeypatch, scenario):
+    from datetime import timedelta
+    from business import pilot_v05, pilot_readiness_v069 as readiness
+    from business.models import Promotion, Store, utcnow
+    db, staff, program, *_ = scenario
+    store = db.get(Store, program.store_id)
+    store.active = False
+    now = utcnow()
+    promo = Promotion(merchant_id=program.merchant_id, program_id=program.id,
+                      headline='Coffee campaign', message='Three visits',
+                      status='published', published_at=now-timedelta(hours=1),
+                      expires_at=now+timedelta(days=1))
+    db.add(promo)
+    db.commit()
+    monkeypatch.setenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED','false')
+    monkeypatch.setattr(readiness, 'acquisition_gate_enabled', lambda: True)
+    report = dict(program_scoped=True, merchant_pilot_schema_ready=True,
+                  receipt_review_ready=False,
+                  blocked_by=['merchant_allowlisted','program_approval_required'])
+    monkeypatch.setattr(readiness, 'merchant_receipt_report', lambda *args: report)
+    # Strict receipt eligibility must remain false, even while the widget is public.
+    assert not readiness.merchant_acquisition_ready(db, program.merchant_id, program.id)
+    assert pilot_v05.public_promotions(limit=12, db=db) == []
+    result = pilot_v05.public_promotions(limit=12, db=db, surface='home')
+    assert [row['id'] for row in result] == [promo.id]
+    assert result[0]['widget_visible'] is True
+    assert result[0]['is_live'] is False
+    assert result[0]['receipt_activation_ready'] is False
+    # Active location without scoped approval is also display-only.
+    store.active = True
+    db.commit()
+    assert pilot_v05.public_promotions(limit=12, db=db) == []
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home')[0]['widget_visible']
+    # Unrelated readiness blockers, legacy merchant allowlists and expired/paused
+    # campaigns must not be bypassed.
+    report['blocked_by'].append('campaign_media_migrated')
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    report['blocked_by'].pop()
+    report['program_scoped'] = False
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    report['program_scoped'] = True
+    for status, expiry in [('paused',now+timedelta(days=1)),('published',now-timedelta(days=1))]:
+        promo.status, promo.expires_at = status, expiry
+        db.commit()
+        assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+    promo.status, promo.expires_at = 'published', now+timedelta(days=1)
+    db.commit()
+    monkeypatch.setenv('PRUVS_HOME_WIDGET_LOCATION_CHECK_ENABLED','true')
+    assert pilot_v05.public_promotions(limit=12, db=db, surface='home') == []
+
+
+def test_core_home_widget_surface_forwarded_only_when_requested(monkeypatch):
+    from fastapi import Response
+    from app.react_app import loyalty_api
+    calls=[]
+    monkeypatch.setattr(loyalty_api, 'call_business',
+                      lambda path, **kwargs: calls.append((path, kwargs)) or [])
+    loyalty_api.promotions(Response(), limit=12, identity=None)
+    loyalty_api.promotions(Response(), limit=12, identity=None, surface='home')
+    assert calls == [('/v1/promotions', {'params': {'limit': 12}}),
+                     ('/v1/promotions', {'params': {'limit': 12, 'surface': 'home'}})]
+
+
+def test_public_widget_diagnostic_identifies_stage_of_exclusion(monkeypatch, scenario):
+    from datetime import timedelta
+    from business import pilot_v05, pilot_readiness_v069 as readiness
+    from business.models import Promotion, Store, utcnow
+    db, staff, program, *_ = scenario
+    now=utcnow()
+    p=Promotion(merchant_id=program.merchant_id,program_id=program.id,
+        headline='Live',message='Offer',status='published',published_at=now,
+        expires_at=now+timedelta(days=1))
+    db.add(p);db.commit()
+    monkeypatch.setattr(readiness,'acquisition_gate_enabled',lambda:True)
+    monkeypatch.setattr(readiness,'merchant_receipt_report',lambda *args:
+                        {'blocked_by':['customer_claim_codes']})
+    summary=pilot_v05.promotion_visibility_summary(db,now,[p])
+    assert summary['total']==summary['current']==summary['location_active']==1
+    assert summary['readiness_blockers']=={'customer_claim_codes':1}
+    p.expires_at=now-timedelta(seconds=1);db.commit()
+    summary=pilot_v05.promotion_visibility_summary(db,now,[])
+    assert summary['published']==1 and summary['current']==0
+    assert summary['readiness_blockers']=={}
+
+def test_open_and_unsplit_workspace_and_complete_history(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.react_app import api, bill_library, receipt_labels
+    from app.models.history_visibility import HistoryVisibility
+    engine = create_engine('sqlite://')
+    for model in (api.Case, api.SplitBillSession, api.SplitBillParticipant, HistoryVisibility,
+                  api.ReceiptItem, api.ReceiptGroupMembership):
+        model.__table__.create(engine)
+    def labels(db, ids):
+        return {i: 'Cafe' for i in ids}
+    monkeypatch.setattr(receipt_labels, 'receipt_labels', labels)
+    monkeypatch.setattr(bill_library, 'receipt_labels', labels)
+    monkeypatch.setattr(bill_library, 'previews', lambda db, cases: {c.id:dict(case_id=c.id) for c in cases})
+    monkeypatch.setattr(bill_library, 'rows', lambda db, sessions, uid, names:
+                        [dict(session_id=s.id,case_id=s.case_id,status=s.status) for s in sessions])
+    with Session(engine) as db:
+        for i in range(1,9):
+            db.add(api.Case(id=i,user_id=2 if i in (6,7) else 1,created_at=datetime(2026,1,i)))
+            db.add(api.ReceiptItem(id=i,case_id=i,document_id=i,name='Tea',total_price=10,currency='RON'))
+        for i,status in [(2,'open'),(3,'closed'),(4,'settled'),(6,'open'),(8,'open')]:
+            db.add(api.SplitBillSession(id=i,case_id=i,owner_user_id=2 if i==6 else 1,
+                       token=f'b{i}',status=status,created_at=datetime(2026,1,i)))
+            db.add(api.SplitBillParticipant(id=i,session_id=i,user_id=1,display_name='Test',
+                       participant_token=f'p{i}',status='joined'))
+        for kind,i,state in [('receipt',5,'archived'),('bill',8,'archived'),('receipt',4,'removed')]:
+            db.add(HistoryVisibility(user_id=1,kind=kind,source_id=i,state=state))
+        db.commit()
+        auth=dict(db=db,identity=(SimpleNamespace(id=1),))
+        def queue(**kw):
+            return api.bill_management(status='open',include_unsplit=True,layout='groups',**auth,**kw)
+        group=queue(offset=0)['groups'][0]
+        assert group['count']==3 and float(group['totals']['RON'])==30
+        assert queue(offset=0,origin='received')['groups'][0]['count']==1
+        assert queue(offset=0,merchant='other')['count']==0
+        assert [b['case_id'] for b in queue(offset=0,group_key=group['key'])['bills']]==[6,2,1]
+        assert queue(offset=2,page_size=2,group_key=group['key'])['bills'][0]['status']=='unsplit'
+        all_rows=api.history(offset=0,view='all',compact=True,**auth)
+        assert all_rows['group_order']==[8,6,5,4,3,2,1]
+        assert {r['case_id'] for r in all_rows['receipts']}=={1,2,3,5,8}
+        assert {b['session_id'] for b in all_rows['bills']}=={2,3,4,6,8}
+        assert next(r for r in all_rows['receipts'] if r['case_id']==5)['history_state']=='archived'
+        assert api.history(offset=0,view='removed',compact=True,**auth)['group_order']==[4]

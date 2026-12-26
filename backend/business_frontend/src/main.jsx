@@ -114,7 +114,7 @@ function MerchantSession({token,updateSession}){
  const {t,language}=useBusinessLanguage();
  const generation=useRef(0);
  const [failed,setFailed]=useState(false);
- const [page,setPage]=useState(restoreBusinessPage),[menu,setMenu]=useState(false),[me,setMe]=useState(null),[subscription,setSubscription]=useState(null),[stores,setStores]=useState([]),[programs,setPrograms]=useState([]),[claims,setClaims]=useState([]),[campaigns,setCampaigns]=useState([]),[promotions,setPromotions]=useState([]),[stats,setStats]=useState(null),[notice,setNotice]=useState(null),[modal,setModal]=useState(''),[busy,setBusy]=useState(false),[focusLocationId,setFocusLocationId]=useState(''),[focusProgramId,setFocusProgramId]=useState(''),[focusCampaignId,setFocusCampaignId]=useState('');
+ const [page,setPage]=useState(restoreBusinessPage),[menu,setMenu]=useState(false),[me,setMe]=useState(null),[subscription,setSubscription]=useState(null),[stores,setStores]=useState([]),[programs,setPrograms]=useState([]),[claims,setClaims]=useState([]),[promotions,setPromotions]=useState([]),[stats,setStats]=useState(null),[notice,setNotice]=useState(null),[modal,setModal]=useState(''),[busy,setBusy]=useState(false),[focusLocationId,setFocusLocationId]=useState(''),[focusProgramId,setFocusProgramId]=useState(''),[focusCampaignId,setFocusCampaignId]=useState('');
  const navigate=value=>setPage(saveBusinessPage(value));
  useEffect(()=>{if(page==='overview'&&token&&me)reload(token)},[page]);
  const inform=(text,error=false)=>setNotice({text,error});
@@ -136,14 +136,14 @@ function MerchantSession({token,updateSession}){
     const profile=await request('/v1/merchant/me',session);
     if(id!==generation.current)return false;
     if(profile.role==='platform_admin'){updateSession('');window.location.assign('/business-admin');return false;}
-    const paths=['stores','programs','claims','campaigns','overview','promotions'];
-    const [b,c,d,e,f,g,plan]=await Promise.all([
+    const paths=['stores','programs','claims','overview','promotions'];
+    const [b,c,d,f,g,plan]=await Promise.all([
       ...paths.map(path=>request('/v1/merchant/'+path,session)),
       profile.role==='owner'?request('/v1/merchant/billing',session).catch(()=>null):null
     ]);
     if(id!==generation.current)return false;
     setMe(profile);setSubscription(plan);
-    setStores(b);setPrograms(c);setClaims(d);setCampaigns(e);setStats(f);setPromotions(g);
+    setStores(b);setPrograms(c);setClaims(d);setStats(f);setPromotions(g);
     return true;
   }catch(ex){
     if(id===generation.current)setFailed(true);

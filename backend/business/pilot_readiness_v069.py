@@ -116,6 +116,22 @@ def merchant_acquisition_ready(db, merchant_id, program_id=None):
         db, merchant_id, program_id)['receipt_review_ready']
 
 
+def widget_location_bypass_allowed(db, merchant_id, program_id):
+    """Home display only: ignore the exact program/location approval blocker.
+
+    Do not bypass missing schema, global pilot configuration, evidence requirements
+    or a legacy merchant-level allowlist. Never use this for transaction eligibility.
+    """
+    if not acquisition_gate_enabled():
+        return True
+    report = merchant_receipt_report(db, merchant_id, program_id)
+    blockers = set(report['blocked_by'])
+    return bool(report['program_scoped'] and report['merchant_pilot_schema_ready']
+                and blockers and blockers <= {
+                    'merchant_allowlisted', 'program_approval_required'
+                })
+
+
 @router.get('/v1/merchant/receipt-pilot/readiness')
 def merchant_receipt_readiness(staff: Staff = Depends(merchant_actor),
                                 program_id: str | None = None,
