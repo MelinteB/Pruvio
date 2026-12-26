@@ -132,7 +132,10 @@ class NotificationReliabilityTests(unittest.TestCase):
         self.assertNotIn('payment_status',colors)
         bill=(ROOT/'frontend/src/Bill.jsx').read_text()
         self.assertIn('itemShareGradient(item, colors)',bill)
-        self.assertIn('participantStyle(colors, a.participant_id)',bill)
+        flow=(ROOT/'frontend/src/professional/BillMobileFlow.jsx').read_text()
+        self.assertIn('<AllocationItemCard colors={colors}',bill)
+        self.assertIn('className="allocation-initial"',flow)
+        self.assertIn('participantStyle(colors,assignment.participant_id)',flow)
         self.assertIn('is-fully-allocated',bill)
         translations=(ROOT/'frontend/src/i18n.js').read_text()
         for label in ('Confirm received','Payment history','SHARED BILL OVERVIEW','Invite more people','Selected by you'):

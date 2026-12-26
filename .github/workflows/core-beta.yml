@@ -27,4 +27,4 @@ jobs:
           python -m unittest discover -s tests -p test_receipt_checks.py
           python -m unittest discover -s tests -p test_receipt_recovery.py
       - working-directory: backend/frontend
-        run: npm ci && npm test -- src/service-window.test.jsx && npm run build
+        run: npm ci && npm test -- src/service-window.test.jsx src/item-swipe-participant-colors.test.jsx && npm run build
