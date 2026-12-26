@@ -1,0 +1,28 @@
+name: Isolated recovery and merchant checks
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/restore_rehearsal.sh'
+      - '.github/workflows/core-restore.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+        working-directory: backend/business_frontend
+      - name: Check merchant signup, checkout, QR and amount handling
+        working-directory: backend/business_frontend
+        run: node --test tests/merchantOnboarding.test.js tests/checkoutRecovery.test.js tests/campaignQR.test.js tests/saleAmount.test.js
+      - name: Check for local PostgreSQL utilities
+        run: |
+          if ! test -x "$(pg_config --bindir)/pgbench"; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql postgresql-contrib libpq-dev
+          fi
+      - name: Restore and reconcile synthetic data in a disposable local cluster
+        run: bash backend/scripts/restore_rehearsal.sh
