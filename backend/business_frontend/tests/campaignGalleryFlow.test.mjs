@@ -23,6 +23,8 @@ test('unsupported website photo does not discard successful imports or stop late
 test('import action follows the photo selection grid for both formats',()=>{
  const source=readFileSync(new URL('../src/PromotionConsole.jsx',import.meta.url),'utf8');
  assert.ok(source.indexOf('Restaurant website photo options')<source.indexOf('className="pruvs-website-import-actions"'));
- assert.ok(source.includes("creativeFormat==='gallery'?'checkbox':'radio'"));
+ assert.ok(source.includes("const galleryMode=creativeFormat==='gallery'||gallery.length>0;"));
+ assert.ok(source.includes("galleryMode?'checkbox':'radio'"));
+ assert.ok(source.includes("galleryMode?importSelectedWebsiteImages()"));
  assert.ok(source.includes('Import selected photos ({count})'));
 });

@@ -1,0 +1,31 @@
+dialog.receipt-lens[open] {
+  position:fixed;inset:0;margin:0;box-sizing:border-box;width:100vw;height:100dvh;
+  max-width:none;max-height:none;background:#071022;color:white;border:0;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden;
+  padding:max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom));
+}
+.receipt-lens header,.receipt-lens footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;position:static;color:white}
+.receipt-lens button{display:inline-flex;align-items:center;justify-content:center;gap:8px;color:white;background:#203253;border:none;border-radius:32px;min-height:48px;padding:12px;font:inherit}
+.receipt-lens button.lens-shutter{background:#185ee6;flex:1;max-width:22rem}
+.receipt-lens button:disabled{opacity:.5}
+.lens-stage{position:relative;overflow:hidden;border-radius:18px}
+.lens-stage video,.lens-stage svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.receipt-lens .lens-tips{margin:8px;max-height:32dvh;overflow:auto;font-size:14px;line-height:1.45}
+.receipt-lens .lens-tips summary{cursor:pointer;color:#bfdbfe}
+.receipt-lens .lens-tips li{margin-bottom:6px}
+
+.receipt-lens header {min-height:68px;box-sizing:border-box;font-size:15px;line-height:1.3}
+.receipt-lens .lens-guide {
+  stroke:#52e9ab;stroke-width:2;stroke-linecap:round;
+  stroke-linejoin:round;fill:none;filter:drop-shadow(0 1px 2px #07102255);
+}
+.receipt-lens button.lens-shutter:disabled{background:#243148;color:#bac4d4;opacity:.65}
+.receipt-lens button.lens-shutter:enabled[data-ready=true]{background:#52e9ab;color:#071022}
+
+.receipt-lens .lens-guide[data-ready=false]{stroke:white;opacity:.78}
+.receipt-lens .lens-manual{
+  position:absolute;bottom:2%;left:50%;transform:translateX(-50%);width:max-content;
+  max-width:90%;text-align:center;font-size:.84rem;padding:.4rem .75rem;
+  color:white;background:#071022dc;border-radius:1rem;pointer-events:none
+}
+.receipt-lens footer button{min-width:0;white-space:normal;overflow-wrap:anywhere}

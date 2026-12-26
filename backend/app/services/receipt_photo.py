@@ -95,8 +95,8 @@ def receipt_ocr_stream(path: Path):
     return path.open('rb')
 
 
-def retry_stream(path: Path):
-    """Second pass for small print, preserving the original field of view."""
+def retry_stream(path: Path, *, band=None):
+    """Second pass for small print. Remove empty sides only with word-box evidence."""
     if (path.suffix.lower() in {'.jpg', '.jpeg', '.webp', '.png'}
             and os.getenv('PRUVS_RECEIPT_PHOTO_ENHANCEMENT', 'true').lower() == 'true'):
         try:
@@ -105,6 +105,10 @@ def retry_stream(path: Path):
                         and source.width * source.height <= 6_000_000
                         and not getattr(source, 'is_animated', False)):
                     gray = ImageOps.exif_transpose(source.convert('L'))
+                    if band and gray.height>gray.width:
+                        left,right=band
+                        gray=gray.crop((int(gray.width*left),0,min(gray.width,int(gray.width*right)+1),gray.height))
+                        gray=_enhance(gray) or gray
                     scale = min(2.5, 3600 / max(gray.size), (6_000_000/(gray.width*gray.height))**.5)
                     if scale > 1.1:
                         gray = gray.resize(tuple(round(d*scale) for d in gray.size), Image.Resampling.LANCZOS)

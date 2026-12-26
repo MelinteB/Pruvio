@@ -31,7 +31,7 @@ function locate(){
   });
 }
 const empty={latitude:'',longitude:'',source:'empty'};
-export function useReceiptPosition(active=false,uid,id){
+export function useReceiptPosition(active=false,uid,id,strict=false){
   const [state,set]=useState(empty);
   const revision=useRef(0);
   function reset(){revision.current++;set(empty)}
@@ -45,11 +45,11 @@ export function useReceiptPosition(active=false,uid,id){
     try{
       const cached=saved&&uid&&id?(await Promise.resolve(getLocalReceipt(uid,id)).catch(()=>null))?.position:null;
       if(token!==revision.current)return;
-      const scan=point(cached);
+      const scan=strict?(point(cached?.gps)||(cached?.source==='manual'?null:point(cached))):point(cached);
       const fix=scan||await locate();
       const original=scan&&point(cached.gps);
       if(token===revision.current)set({...fix,gps:original||point(fix),
-        source:scan?(original&&cached.source==='manual'?'manual':'scan'):'current'});
+        source:scan?(!strict&&original&&cached.source==='manual'?'manual':'scan'):'current'});
     }catch{
       if(token===revision.current)set(old=>({...old,loading:false,failed:true}));
     }
@@ -58,6 +58,6 @@ export function useReceiptPosition(active=false,uid,id){
     reset();
     if(active)void refresh(true);
     return ()=>{revision.current++};
-  },[active,uid,id]);
+  },[active,uid,id,strict]);
   return {state,refresh,reset,edit};
 }

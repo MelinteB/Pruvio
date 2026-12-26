@@ -1,10 +1,9 @@
 """Merchant-controlled AI campaign draft assistant, no automatic publication or discounts."""
 from __future__ import annotations
 import base64, json, logging, os
-from urllib.request import Request,urlopen
-from urllib.error import HTTPError,URLError
+from urllib.request import urlopen
 from fastapi import APIRouter,Depends,HTTPException
-from pydantic import BaseModel,Field,ValidationError
+from pydantic import BaseModel,Field
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import Program,Store,Merchant,Staff
@@ -16,6 +15,7 @@ logger=logging.getLogger(__name__)
 from .campaign_skills_v0624 import CAMPAIGN_SKILLS
 
 class CampaignBrief(BaseModel):
+    model_config={'str_strip_whitespace':True}
     program_id:str=Field(min_length=36,max_length=36)
     skill_id:str=Field(default='loyalty',max_length=32)
     skill_version:int=Field(default=1,ge=1,le=1)
@@ -38,44 +38,7 @@ SCHEMA={'type':'object','additionalProperties':False,'properties':{
     'watermark_text':{'type':'string'}},
     'required':['headline','message','cta','alt_text','visual_brief','motion_storyboard','watermark_text']}
 
-class GeneratedDraft(BaseModel):
-    headline:str=Field(min_length=5,max_length=100)
-    message:str=Field(min_length=10,max_length=500)
-    cta:str=Field(min_length=3,max_length=42)
-    alt_text:str=Field(min_length=5,max_length=160)
-    visual_brief:str=Field(min_length=12,max_length=300)
-    motion_storyboard:str=Field(min_length=5,max_length=400)
-    watermark_text:str=Field(max_length=70)
-
-
-def parse_generated_draft(provider_response:dict,creative_format:str,requested_watermark:str)->GeneratedDraft:
-    """Validate provider text without logging merchant, customer or generated copy."""
-    if provider_response.get('status')=='incomplete':
-        raise HTTPException(502,'AI campaign draft was interrupted. Please retry or shorten the goal.')
-    segments=[c.get('text','') for item in provider_response.get('output',[])
-              for c in item.get('content',[]) if c.get('type')=='output_text']
-    if not segments:
-        raise HTTPException(502,'AI provider did not return a campaign draft')
-    try:
-        content=json.loads(''.join(segments))
-        if isinstance(content,dict):
-            # The merchant controls the watermark; generated changes are ignored.
-            content['watermark_text']=requested_watermark
-            # A still image has no motion. A short/empty storyboard is not an error here.
-            motion=content.get('motion_storyboard')
-            if creative_format=='image' and (not isinstance(motion,str) or not motion.strip()):
-                content['motion_storyboard']='Static image; no animation.'
-        draft=GeneratedDraft.model_validate(content)
-        from .campaign_copy_v0624 import validate_campaign_copy
-        validate_campaign_copy(draft.headline,draft.message)
-        return draft
-    except (ValueError,TypeError) as exc:
-        if isinstance(exc,ValidationError):
-            issues=[{'field':'.'.join(map(str,e['loc'])),'type':e['type']} for e in exc.errors()]
-        else:
-            issues=[{'field':'response_json','type':type(exc).__name__}]
-        logger.warning('AI campaign response validation failed: %s',issues)
-        raise ValueError('AI campaign format mismatch') from None
+from .campaign_provider import GeneratedDraft,parse_generated_draft,generate_copy
 
 def campaign_provider_input(facts:dict, uploaded_image:bytes|None):
     """Build a multimodal AI request from approved program facts and uploaded photo.
@@ -97,7 +60,7 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
     skill=CAMPAIGN_SKILLS.get(payload.skill_id)
     if not skill or skill['version']!=payload.skill_version:raise HTTPException(422,'Unknown campaign skill or version')
     if os.getenv('PRUVS_BUSINESS_AI_CAMPAIGNS_ENABLED','false').lower()!='true':
-        raise HTTPException(503,'AI Campaign Studio has not been enabled on this staging service')
+        raise HTTPException(503,'AI Campaign Studio has not been enabled on this service')
     secret=os.getenv('OPENAI_API_KEY','').strip()
     if not secret:raise HTTPException(503,'OpenAI API key is not configured on the backend')
     program=db.get(Program,payload.program_id)
@@ -105,7 +68,7 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
         raise HTTPException(404,'Choose an existing published merchant loyalty program')
     merchant=db.get(Merchant,staff.merchant_id)
     store=db.get(Store,program.store_id)
-    if not merchant or not store or not store.active:
+    if not merchant or merchant.status!='active' or not store or not store.active or store.merchant_id!=staff.merchant_id:
         raise HTTPException(409,'Merchant store is unavailable')
     from .pilot_v05 import campaign_schema_ready
     campaign_schema_ready(db)  # Do not bill AI if the campaign cannot be saved.
@@ -114,6 +77,8 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
     user_edits=recent_copy_edits(db,staff.id)
     # Validate and load the merchant's uploaded photo before starting a billable AI call.
     # No arbitrary image URLs or cross-merchant R2 keys may be supplied.
+    if payload.gallery_keys and payload.media_key:
+        raise HTTPException(422,'Choose either a gallery or a single picture.')
     source_image=None
     if payload.gallery_keys:
         from .media_v067 import read_merchant_campaign_source
@@ -184,35 +149,11 @@ def ai_draft(payload:CampaignBrief,staff:Staff=Depends(merchant_actor),db:Sessio
        'text':{'format':{'type':'json_schema','name':'pruvs_campaign_draft',
                          'strict':True,'schema':SCHEMA}}
     }
-    # One additional AI request is allowed only after a format-validation failure.
-    # This can incur one extra provider charge; no automatic saving or publishing occurs.
-    for attempt in range(2):
-        request_body=dict(body)
-        if attempt:
-            request_body['instructions']=(instructions+' Your previous response failed field-length '
-                'validation. Regenerate all seven required fields, respecting every length limit and keeping numerical reward conditions out of headline and message. '
-                'Use only the original supplied merchant facts.')
-        req=Request('https://api.openai.com/v1/responses',
-            data=json.dumps(request_body).encode('utf-8'),method='POST',
-            headers={'Authorization':'Bearer '+secret,'Content-Type':'application/json'})
-        try:
-            from .subscription_entitlements import ai_generation
-            with ai_generation(db,staff.merchant_id,'text'):
-                with urlopen(req,timeout=45 if source_image else 18) as response:
-                    payload_json=json.loads(response.read(100_000))
-        except HTTPError as exc:
-            logger.warning('AI campaign provider returned HTTP status=%s',exc.code)
-            raise HTTPException(502,'AI campaign draft could not be generated; check API configuration.') from None
-        except (URLError,TimeoutError,ValueError):
-            logger.warning('AI campaign provider request or response decoding failed')
-            raise HTTPException(502,'AI campaign draft could not be generated; check API configuration.') from None
-        try:
-            result=parse_generated_draft(payload_json,payload.format,facts['requested_watermark'])
-            return {'draft':result.model_dump(),'criteria':facts,
-                    'source_image_used':bool(source_image),
-                    'review_required':True,'published':False,
-                    'note':'Merchant must review the draft. No reward or campaign is published automatically.'}
-        except ValueError:
-            if not attempt:
-                continue
-            raise HTTPException(502,'AI draft did not match the Pruvs campaign format') from None
+    from .subscription_entitlements import ai_generation
+    with ai_generation(db,staff.merchant_id,'text'):
+        from app.workload_limits import campaign
+        result,fallback=campaign.call(generate_copy,body,secret,payload.format,facts['requested_watermark'],
+                                      urlopen,45 if source_image else 18)
+    return {'draft':result.model_dump(),'criteria':facts,'fallback_used':fallback,
+            'source_image_used':bool(source_image),'review_required':True,'published':False,
+            'note':'Merchant must review the draft. No reward or campaign is published automatically.'}

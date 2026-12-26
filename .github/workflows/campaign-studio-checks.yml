@@ -1,0 +1,30 @@
+name: Campaign Studio checks
+on:
+  pull_request:
+    paths:
+      - 'backend/business/**'
+      - 'backend/business_frontend/**'
+      - 'backend/shared_ui/**'
+      - 'backend/frontend/src/Rewards.jsx'
+      - 'backend/frontend/src/PromotionsPreview.jsx'
+      - '.github/workflows/campaign-studio-checks.yml'
+permissions:
+  contents: read
+jobs:
+  merchant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pip install 'fastapi>=0.115,<1' 'pydantic>=2.8,<3' pillow imageio-ffmpeg
+      - run: which ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: python -m unittest discover -s business/tests -p test_campaign_provider.py && python -m unittest discover -s business/tests -p test_campaign_story.py
+        working-directory: backend
+      - run: npm ci && npm run build && npm test
+        working-directory: backend/business_frontend

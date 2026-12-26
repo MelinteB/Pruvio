@@ -29,3 +29,12 @@ it('renders home with malformed activity arrays',()=>{
  expect(screen.getByText('No open splits.')).toBeTruthy();
  expect(screen.getByText('No receipts in this view.')).toBeTruthy();
 });
+
+it('allows explicitly display-only widgets on Home but not in Rewards, and never shows expired drafts',()=>{
+ const widget={id:'a',program_id:'b',status:'published',expires_at:'2099-01-01T00:00:00Z',widget_visible:true,is_live:false,receipt_activation_ready:false};
+ expect(livePromotions([widget])).toEqual([]);
+ expect(livePromotions([widget],{homeWidgets:true})).toEqual([widget]);
+ for(const row of [{...widget,status:'paused'},{...widget,expires_at:'2000-01-01T00:00:00Z'},{...widget,widget_visible:false}]){
+  expect(livePromotions([row],{homeWidgets:true})).toEqual([]);
+ }
+});

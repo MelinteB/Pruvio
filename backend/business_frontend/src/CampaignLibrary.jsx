@@ -15,7 +15,7 @@ export function effectiveCampaignStatus(p,now=Date.now()){
     return 'expired';
   // Older/stale API payloads must never make a published row appear live
   // when its current program, location or receipt approval cannot be checked.
-  if(p.status==='published'&&p.is_live!==true)
+  if(p.status==='published'&&(p.is_live!==true||!Number.isFinite(Date.parse(p.expires_at))||Date.parse(p.published_at)>now))
     return 'unavailable';
   return p.status||'draft';
 }
@@ -50,7 +50,8 @@ function PreviewDialog({campaign,onClose}){
       <header><div><span className="pruvs-campaign-library-overline">{t('Customer view · Preview only')}</span><h3>{campaign.headline}</h3></div>
         <button ref={closeRef} type="button" aria-label={t('Close campaign preview')} onClick={onClose}><X size={20}/></button></header>
       <CorePromotionPreview
-        program={{stamps_required:campaign.stamps_required,reward_minor:campaign.reward_minor,currency:campaign.currency}}
+        storeName={campaign.store_name} storeAddress={campaign.store_address} merchantLogo={campaign.merchant_logo_url}
+        program={{min_purchase_minor:campaign.min_purchase_minor,stamps_required:campaign.stamps_required,reward_minor:campaign.reward_minor,currency:campaign.currency}}
         merchantName={campaign.merchant_name}
         headline={campaign.headline} message={campaign.message}
         mediaUrl={campaign.media_url||''} mediaType={campaign.media_type||'image/jpeg'}
@@ -69,6 +70,11 @@ export default function CampaignLibrary({
   const [filter,setFilter]=useState('unpublished');
   const [query,setQuery]=useState('');
   const [preview,setPreview]=useState(null);
+  const [,tick]=useState(0);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(value=>value+1),30000);
+    return ()=>clearInterval(timer);
+  },[]);
   const now=Date.now();
   const current=campaigns.map(p=>({...p,effectiveStatus:effectiveCampaignStatus(p,now)}));
   useEffect(()=>{
@@ -86,12 +92,13 @@ export default function CampaignLibrary({
     ...Object.fromEntries(['draft','paused','published','expired','archived','unavailable']
       .map(status=>[status,current.filter(p=>p.effectiveStatus===status).length])),
   };
-  const q=query.trim().toLocaleLowerCase();
+  const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  const q=normalize(query.trim());
   const visible=current.filter(p=>{
     if(filter==='unpublished'&&!['draft','paused'].includes(p.effectiveStatus))return false;
     if(filter!=='unpublished'&&filter!=='all'&&p.effectiveStatus!==filter)return false;
-    return !q||[p.headline,p.message,p.program_title,p.merchant_name]
-      .some(value=>String(value||'').toLocaleLowerCase().includes(q));
+    return !q||[p.headline,p.message,p.program_title,p.merchant_name,p.store_name,p.store_address]
+      .some(value=>normalize(value).includes(q));
   });
   const canCreate=canManage&&typeof onCreate==='function';
   return <section className="pruvs-campaign-library" aria-label={t('Campaign management')}>

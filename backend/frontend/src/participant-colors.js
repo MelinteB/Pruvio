@@ -14,7 +14,7 @@ export const PARTICIPANT_PALETTE = [
 export function participantColors(participants = []) {
   const sorted = [...participants].filter(p => p?.participant_id != null)
     .sort((a,b)=>Number(a.participant_id)-Number(b.participant_id));
-  return Object.fromEntries(sorted.map((p,i)=>[String(p.participant_id), PARTICIPANT_PALETTE[i % PARTICIPANT_PALETTE.length]]));
+  return Object.fromEntries(sorted.map((p,i)=>[String(p.participant_id), PARTICIPANT_PALETTE[i] || extraColor(i)]));
 }
 export function participantStyle(colors, id) {
   const c = colors[String(id)] || PARTICIPANT_PALETTE[0];
@@ -57,4 +57,24 @@ export function itemSharePreviewGradient(item, colors, participantId, proposedQu
   });
   if(!found&&qty>0)assignments.push({participant_id:participantId,quantity:qty});
   return itemShareGradient({...item,assignments},colors);
+}
+
+function extraColor(index){
+  const hue=Math.round((index*137.508)%360);
+  return {soft:'hsl('+hue+' 68% 92%)',edge:'hsl('+hue+' 68% 42%)',text:'hsl('+hue+' 68% 28%)'};
+}
+
+// A complete item's strike follows the actual shares, including fractional units.
+export function allocationStrike(item,colors){
+  const shares=(item.assignments||[]).filter(a=>Number(a.quantity)>0);
+  const total=shares.reduce((sum,a)=>sum+Number(a.quantity),0);
+  if(!total)return;
+  let used=0;
+  const stops=shares.map(a=>{
+    const start=used;
+    used+=Number(a.quantity);
+    const color=(colors[String(a.participant_id)]||PARTICIPANT_PALETTE[0]).edge;
+    return color+' '+(100*start/total).toFixed(2)+'% '+(100*used/total).toFixed(2)+'%';
+  });
+  return 'linear-gradient(90deg, '+stops.join(', ')+')';
 }

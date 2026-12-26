@@ -49,17 +49,21 @@ describe('Rewards campaign discovery',()=>{
     });
     mount('/rewards?program='+program);
     expect(await screen.findByRole('heading',{name:/Central coffee rewards/})).toBeTruthy();
-    const cards=[...document.querySelectorAll('.rewards-vertical-feed .rewards-promotion')];
-    expect(cards).toHaveLength(3);
+    const row=document.querySelector('.reward-widgets [data-home-row]');
+    expect(row.querySelectorAll('.home-feature')).toHaveLength(1);
     expect(screen.queryByText('Duplicate cafe rewards')).toBeNull();
-    for(const [index,name] of ['Central coffee rewards','Weekend cafe rewards'].entries()){
-      const card=within(cards[index]);
+    for(const name of ['Central coffee rewards','Weekend cafe rewards']){
+      const card=within(row.querySelector('.home-feature'));
       expect(card.getByRole('heading',{name:new RegExp(name)})).toBeTruthy();
       expect(card.getByAltText('Cafe campaign')).toBeTruthy();
+      fireEvent.click(card.getByText('Details'));
       expect(card.getByText('Two coffees')).toBeTruthy();
       expect(card.getByRole('button',{name:'Joined'}).disabled).toBe(true);
+      fireEvent.click(screen.getByRole('button',{name:'Next campaign'}));
     }
-    expect(within(cards[2]).getByRole('heading',{name:/Other rewards/})).toBeTruthy();
+    expect(within(row).getByRole('heading',{name:/Other rewards/})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Next campaign'}));
+    expect(within(row).getByRole('heading',{name:/Central coffee rewards/})).toBeTruthy();
     expect(screen.getByRole('heading',{name:'Ordinary program'})).toBeTruthy();
     expect(screen.queryByRole('button',{name:/play|pause|campaign rotation/i})).toBeNull();
   });
