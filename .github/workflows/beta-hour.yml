@@ -1,0 +1,25 @@
+name: Core beta mixed load and restore
+on:
+  pull_request:
+    paths: ['.github/workflows/beta-hour.yml','backend/scripts/beta_hour.py','backend/scripts/beta_hour.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install fastapi httpx python-multipart 'psycopg[binary]'
+      - name: Check for local PostgreSQL utilities
+        run: |
+          if ! test -x "$(pg_config --bindir)/pgbench"; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql postgresql-contrib libpq-dev
+          fi
+      - name: Restore and reconcile synthetic data in a disposable local cluster
+        run: cd backend && bash scripts/beta_hour.sh
