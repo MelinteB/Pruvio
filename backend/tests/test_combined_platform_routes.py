@@ -1061,7 +1061,7 @@ def test_beta_sandbox_authorization_rehearsal():
         warnings.warn("Beta sandbox probe skipped")
         return
     from uuid import uuid4
-    client=stripe.StripeClient(key,http_client=stripe.RequestsClient(timeout=10),max_network_retries=1)
+    client=stripe.StripeClient(key,stripe_version="2026-11-18.endive",http_client=stripe.RequestsClient(timeout=10),max_network_retries=1)
     stage="check"
     try:
         if client.v1.balance.retrieve().livemode is not False:
@@ -1070,7 +1070,7 @@ def test_beta_sandbox_authorization_rehearsal():
         for method,expected in [("pm_card_threeDSecure2Required","requires_action"),("pm_card_visa","requires_capture")]:
             stage="create "+expected
             params={"currency":"ron","amount":1999,"payment_method_types":["card"],"capture_method":"manual",
-                    "payment_method":method,"metadata":{"purpose":"pruvs_beta_730_synthetic"}}
+                    "metadata":{"purpose":"pruvs_beta_730_synthetic"}}
             opts={"idempotency_key":"qa730-"+uuid4().hex}
             intent=api.create(params,options=opts)
             if intent.livemode is not False:
@@ -1079,7 +1079,7 @@ def test_beta_sandbox_authorization_rehearsal():
                 stage="replay "+expected
                 assert api.create(params,options=opts).id==intent.id
                 stage="confirm "+expected
-                result=api.confirm(intent.id,{"return_url":"https://pruvs-core-staging.onrender.com/"})
+                result=api.confirm(intent.id,{"payment_method":method,"return_url":"https://pruvs-core-staging.onrender.com/"})
                 if result.status!=expected or result.amount_received!=0:
                     raise RuntimeError()
                 if expected=="requires_action" and not result.next_action:
@@ -1092,4 +1092,9 @@ def test_beta_sandbox_authorization_rehearsal():
                 raise RuntimeError()
             warnings.warn("Beta sandbox verified "+expected+" replay and cancellation, zero captured")
     except Exception as exc:
-        warnings.warn("Beta sandbox check incomplete at "+stage+" "+type(exc).__name__)
+        import re
+        detail=" ".join(str(getattr(exc,field,None)) for field in ("http_status","code","param"))
+        if re.fullmatch(r"[a-zA-Z0-9_ .\[\]-]{1,90}",detail):
+            warnings.warn("Beta sandbox check incomplete at "+stage+" "+type(exc).__name__+" "+detail)
+        else:
+            warnings.warn("Beta sandbox request failed")
