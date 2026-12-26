@@ -16,7 +16,7 @@ function dateLabel(value){if(!value)return '—';const date=new Date(value);retu
 function safeStripeUrl(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&(u.hostname==='stripe.com'||u.hostname.endsWith('.stripe.com'))?u.href:null;}catch{return null;}
 }
-function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));window.location.assign(url);}
+function redirectToStripe(value){const url=safeStripeUrl(value);if(!url)throw new Error(t('Unexpected Stripe destination.'));if(typeof globalThis.pruvsStripe==='function')return globalThis.pruvsStripe(url);window.location.assign(url);}
 function Meter({title,value,unit}){
   if(!value)return <div className="psub-meter"><strong>{title}</strong><small>{t('Loading usage…')}</small></div>;
   const pct=value.allowance>0?Math.max(0,Math.min(100,100*value.used/value.allowance)):100;
