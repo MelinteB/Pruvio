@@ -90,6 +90,9 @@ async def lifespan(app):
 
 app=FastAPI(title='Pruvs Core',version=RELEASE,lifespan=lifespan)
 app.add_middleware(ReceiptUploadGuard)
+if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING","").lower()=="true":
+    from app.live import router as live_router
+    app.include_router(live_router)
 app.include_router(pdf_jobs.router)
 app.include_router(mobile_return_router)
 app.include_router(meta_privacy_router);app.include_router(phone_router);app.include_router(social_auth_router);app.include_router(inbox_router);app.include_router(router);app.include_router(receipt_groups_router);app.include_router(bill_projects_router);app.include_router(loyalty_router);app.include_router(expense_router);app.include_router(history_manage_router);app.include_router(admin_router);app.include_router(legacy_router)
@@ -125,7 +128,7 @@ async def headers(request,call_next):
                      if re.fullmatch(r'[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?',h) and '..' not in h)
         response.headers['Content-Security-Policy']=(
           "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-          "img-src 'self' data: blob: "+media+"; "
+          "img-src 'self' data: blob: "+("https://tile.openstreetmap.org " if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING","").lower()=="true" else "")+media+"; "
           "media-src 'self' "+media+"; connect-src 'self'; worker-src 'self'; "
           "frame-src 'self' blob: https://www.google.com; object-src 'none'; "
           "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")

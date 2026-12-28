@@ -1,3 +1,4 @@
+import LiveAdmin from './LiveAdmin.jsx';
 import React,{useState} from 'react';
 import {ShieldCheck,LogOut,Bot} from 'lucide-react';
 import PilotAccess from './PilotAccess.jsx';
@@ -21,11 +22,12 @@ export default function AdminWorkspace({token,operator,onLogout}){
       <button className={'pruvs-admin-nav '+(view==='approvals'?'is-active':'')} aria-current={view==='approvals'?'page':undefined} type="button" onClick={()=>setView('approvals')}><ShieldCheck size={18}/> {t("Program approvals")}</button>
       <button className={'pruvs-admin-nav '+(view==='scripts'?'is-active':'')} aria-current={view==='scripts'?'page':undefined} type="button" onClick={()=>setView('scripts')}><Bot size={18}/> {t("Campaign AI scripts")}</button>
       <button className={'pruvs-admin-nav '+(view==='billing'?'is-active':'')} aria-current={view==='billing'?'page':undefined} type="button" onClick={()=>setView('billing')}><ShieldCheck size={18}/> {t("Subscriptions & finance")}</button>
+      <button className='pruvs-admin-nav' type='button' onClick={()=>setView('live')}>Live venues</button>
       <button className="pruvs-admin-logout" type="button" onClick={onLogout}><LogOut size={18}/> {t("Sign out")}</button>
     </aside>
     <main className="pruvs-admin-main">
       <div className="pruvs-admin-eyebrow">{t("PRUVS ADMINISTRATION")}</div>
-      {view==='merchant-reviews'?<><h1>{t("Merchant applications")}</h1>
+      {view==='live'?<LiveAdmin token={token}/>:view==='merchant-reviews'?<><h1>{t("Merchant applications")}</h1>
         <p className="pruvs-admin-subtitle">{t("Review verified merchant registrations before account activation.")}</p>
         <MerchantReviews token={token}/></>:view==='approvals'?<><h1>{t("Program approvals")}</h1>
         <p className="pruvs-admin-subtitle">{t("Review activation requests and manage access. Decisions are recorded in the Business audit history.")}</p>

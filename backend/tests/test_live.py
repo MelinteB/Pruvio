@@ -1,0 +1,111 @@
+from pathlib import Path
+from types import SimpleNamespace
+import gzip, json
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+from app import live
+from app.live_admin import router, require_platform_admin
+from app.models.react_session import ReactRateLimit
+
+root = Path(__file__).resolve().parents[1] / "migrations"
+
+
+def test_seed():
+    data = json.loads(gzip.decompress((root / "live-ro.json.gz").read_bytes()))
+    assert len(data) == 12410
+    assert sum(v[5] == "merged" for v in data.values()) == 2
+    assert all(v[0] and v[2] and v[3] for v in data.values() if v[5] == "active")
+    assert all(v[5] == "review" for k, v in data.items() if k.startswith("audit-"))
+
+
+def test_visibility(monkeypatch):
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    ReactRateLimit.__table__.create(engine)
+    with engine.begin() as c:
+        c.connection.executescript(
+            "CREATE TABLE users(id integer primary key,status text); CREATE TABLE pruvs_react_sessions(token_hash text,user_id integer,expires_at timestamp);"
+            + (root / "live.sql").read_text()
+        )
+        for i in [1, 2, 3]:
+            c.exec_driver_sql("insert into users values(?,'active')", (i,))
+            c.exec_driver_sql(
+                "insert into pruvs_react_sessions values(?,?,'2099-01-01')", (str(i), i)
+            )
+        for k in ["a", "b"]:
+            c.exec_driver_sql(
+                "insert into live_venues(id,name,city,lat,lon,categories,status,address,notes) values(?,'Club','Town',44.43,26.1,'club','active','','')",
+                (k,),
+            )
+    app = FastAPI()
+    app.include_router(live.router)
+    app.include_router(router)
+
+    def db():
+        with Session(engine) as d:
+            yield d
+
+    def auth(request: Request):
+        uid = request.headers["uid"]
+        return SimpleNamespace(id=int(uid)), SimpleNamespace(token_hash=uid)
+
+    app.dependency_overrides[live.get_db] = db
+    app.dependency_overrides[live.current] = auth
+    client = TestClient(app)
+
+    def get(i):
+        return client.get("/api/v1/live/room", headers={"uid": str(i)}).json()
+
+    def post(i, path, **body):
+        return client.post("/api/v1/live/" + path, headers={"uid": str(i)}, json=body)
+
+    body = dict(
+        lat=44.43,
+        lon=26.10,
+        accuracy=10,
+        alias="Secret",
+        ig="private",
+        adult=True,
+        modes=["Meet", "Social"],
+    )
+    assert post(1, "join", venue="a", **dict(body, lat=45)).status_code == 403
+    assert post(1, "join", venue="a", **dict(body, adult=False)).status_code == 403
+    for i in [1, 2]:
+        assert post(i, "join", venue="a", **body).status_code == 200
+    assert not get(3)["people"]
+    vs = client.get("/api/v1/live/venues", headers={"uid": "3"})
+    assert (
+        "Secret" not in vs.text
+        and "private" not in vs.text
+        and vs.json()[0]["counts"] == {"Meet": 2}
+    )
+    assert post(3, "join", venue="b", **body).is_success
+    assert not get(3)["people"]
+    peer = get(1)["people"][0]
+    assert not peer["ig"]
+    assert post(3, "action", kind="wave", target=peer["token"]).status_code == 403
+    assert post(1, "action", kind="wave", target=peer["token"]).is_success
+    assert not get(2)["people"][0]["ig"]
+    assert post(
+        2, "action", kind="wave", target=get(2)["people"][0]["token"]
+    ).is_success
+    assert get(1)["people"][0]["ig"] == "private"
+    assert post(1, "action", kind="block", target=peer["token"]).is_success
+    assert not get(1)["people"] and not get(2)["people"]
+    assert post(3, "join", venue="a", **body).is_success
+    assert len(get(3)["people"]) == 2
+    assert post(3, "leave").is_success and not get(3)["people"]
+    assert client.get("/v1/admin/live").status_code in (401, 403)
+    app.dependency_overrides[require_platform_admin] = lambda: SimpleNamespace(
+        id="operator"
+    )
+    row = client.get("/v1/admin/live").json()["venues"][0]
+    assert client.post("/v1/admin/live", json=row).is_success
+    assert client.post("/v1/admin/live", json=row).status_code == 409
+    t = live.now()
+    monkeypatch.setattr(live, "now", lambda: t + 3601)
+    assert get(2)["me"] is None

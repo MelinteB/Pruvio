@@ -138,6 +138,7 @@ def run():
             or os.getenv("PRUVS_PLATFORM_COMBINED_PRODUCTION", "").strip().lower() == "true"):
         raise RuntimeError("Refusing Core migration outside combined staging")
     app_url = checked_url(os.environ["DATABASE_URL"], app=True)
+    import live_seed
     owner_raw = os.getenv("PRUVS_STAGING_CORE_MIGRATION_DATABASE_URL", "").strip()
     with connect(app_url) as app_conn:
         app_id = identity(app_conn)
@@ -147,7 +148,7 @@ def run():
         if checkout_exists:
             verify(app_conn)
             print("Core staging checkout attempts schema already verified.", flush=True)
-        if checkout_exists and logo_ready(app_conn) and chat_ready(app_conn) and receipts_ready(app_conn):
+        if live_seed.ready(app_conn) and checkout_exists and logo_ready(app_conn) and chat_ready(app_conn) and receipts_ready(app_conn):
             verify_logo(app_conn)
             verify_chat(app_conn)
             print("Core staging bill chat schema already verified.", flush=True)
@@ -167,6 +168,7 @@ def run():
                 if not conn.execute("SELECT pg_try_advisory_xact_lock(76114621, 7183)").fetchone()[0]:
                     raise RuntimeError("Another Core staging migration is running")
                 migrate_receipts(conn, owner_id[1])
+                live_seed.install(conn)
                 if not checkout_exists:
                     allowed = conn.execute(
                         "SELECT has_schema_privilege(current_user, 'public', 'CREATE') AND "

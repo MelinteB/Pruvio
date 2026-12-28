@@ -61,6 +61,8 @@ from business.models_v0618 import MerchantStorePlace
 from business.ui_host import mount_business_ui
 
 business_dist = Path(__file__).resolve().parents[1] / "business_frontend" / "dist"
+from app.live_admin import router as live_admin_router
+business_app.include_router(live_admin_router)
 mount_business_ui(business_app, dist_dir=business_dist, enabled=True)
 
 def _verify_schema(connection, expected_database, mapped_tables, required_tables):
