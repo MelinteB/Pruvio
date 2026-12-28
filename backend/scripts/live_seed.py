@@ -7,14 +7,29 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1] / "migrations"
 
 
-def ready(conn):
+def venues_ready(conn):
     return conn.execute(
         "SELECT to_regclass('public.live_venues') IS NOT NULL"
     ).fetchone()[0]
 
 
+def ready(conn):
+    return venues_ready(conn) and conn.execute(
+        "SELECT to_regclass('public.live_profiles') IS NOT NULL"
+    ).fetchone()[0]
+
+
 def install(conn):
-    if ready(conn):
+    if not venues_ready(conn):
+        seed_venues(conn)
+    if not ready(conn):
+        conn.execute((root / "live_profiles.sql").read_text())
+        conn.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON live_profiles TO pruvs_core_stage")
+        print("Live profile migration ready", flush=True)
+
+
+def seed_venues(conn):
+    if venues_ready(conn):
         return
     with gzip.open(root / "live-ro.json.gz", "rt", encoding="utf8") as f:
         rows = json.load(f)

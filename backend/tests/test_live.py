@@ -28,11 +28,12 @@ def test_visibility(monkeypatch):
     ReactRateLimit.__table__.create(engine)
     with engine.begin() as c:
         c.connection.executescript(
-            "CREATE TABLE users(id integer primary key,status text); CREATE TABLE pruvs_react_sessions(token_hash text,user_id integer,expires_at timestamp);"
+            "CREATE TABLE users(id integer primary key,status text,phone_number text,is_email_verified boolean,is_phone_verified boolean,email text); CREATE TABLE pruvs_react_sessions(token_hash text,user_id integer,expires_at timestamp);"
             + (root / "live.sql").read_text()
+            + (root / "live_profiles.sql").read_text()
         )
         for i in [1, 2, 3]:
-            c.exec_driver_sql("insert into users values(?,'active')", (i,))
+            c.exec_driver_sql("insert into users values(?,'active',?,true,false,'demo@example.org')", (i, '+4070000000'+str(i)))
             c.exec_driver_sql(
                 "insert into pruvs_react_sessions values(?,?,'2099-01-01')", (str(i), i)
             )
@@ -51,7 +52,7 @@ def test_visibility(monkeypatch):
 
     def auth(request: Request):
         uid = request.headers["uid"]
-        return SimpleNamespace(id=int(uid)), SimpleNamespace(token_hash=uid)
+        return SimpleNamespace(id=int(uid),phone_number='+4070000000'+uid,is_phone_verified=False,is_email_verified=True,email='demo@example.org',name='Demo'), SimpleNamespace(token_hash=uid)
 
     app.dependency_overrides[live.get_db] = db
     app.dependency_overrides[live.current] = auth
@@ -68,10 +69,36 @@ def test_visibility(monkeypatch):
         lon=26.10,
         accuracy=10,
         alias="Secret",
-        ig="private",
+        share_instagram=True,
         adult=True,
         modes=["Meet", "Social"],
     )
+    from io import BytesIO
+    from PIL import Image
+    import base64
+    stream = BytesIO()
+    Image.new("RGB",(160,160)).save(stream,format="JPEG")
+    pic = 'data:image/jpeg;base64,'+base64.b64encode(stream.getvalue()).decode()
+    profile=dict(nickname='Secret',birth='1990-10-10',photo=pic,consent=True)
+    assert post(1,'join',venue='a',**body).status_code==403
+    assert post(1,'profile',**dict(profile,birth='2020-01-01')).status_code==403
+    assert post(1,'profile',**dict(profile,photo='invalid')).status_code==422
+    assert post(1,'profile',**dict(profile,gender='Woman')).status_code==403
+    assert client.get('/v1/admin/live/profiles').status_code in (401,403)
+    for i in (1,2,3):
+        data=dict(profile,instagram="private") if i!=3 else profile
+        assert post(i,'profile',**data).is_success
+        assert post(i,'join',venue='a',**body).status_code==403
+    app.dependency_overrides[require_platform_admin]=lambda:SimpleNamespace(id="reviewer")
+    queue=client.get('/v1/admin/live/profiles').json()
+    assert len(queue)==3
+    for item in queue:
+        review=dict(revision=item['revision'],approve=True)
+        assert client.post('/v1/admin/live/profiles',json=review).status_code==422
+        review.update(adult_checked=True,phone_checked=True,photo_checked=True)
+        assert client.post('/v1/admin/live/profiles',json=review).is_success
+        assert client.post('/v1/admin/live/profiles',json=review).status_code==409
+    del app.dependency_overrides[require_platform_admin]
     assert post(1, "join", venue="a", **dict(body, lat=45)).status_code == 403
     assert post(1, "join", venue="a", **dict(body, adult=False)).status_code == 403
     for i in [1, 2]:
@@ -86,6 +113,8 @@ def test_visibility(monkeypatch):
     assert post(3, "join", venue="b", **body).is_success
     assert not get(3)["people"]
     peer = get(1)["people"][0]
+    assert peer['photo'].startswith('data:image/jpeg') and peer['age']>=18
+    assert not {'birth','phone','seeking','uid','details'} & peer.keys()
     assert not peer["ig"]
     assert post(3, "action", kind="wave", target=peer["token"]).status_code == 403
     assert post(1, "action", kind="wave", target=peer["token"]).is_success
@@ -98,7 +127,9 @@ def test_visibility(monkeypatch):
     assert not get(1)["people"] and not get(2)["people"]
     assert post(3, "join", venue="a", **body).is_success
     assert len(get(3)["people"]) == 2
-    assert post(3, "leave").is_success and not get(3)["people"]
+    assert post(3,'profile/delete').is_success and not get(3)['people']
+    assert post(3,'join',venue='a',**body).status_code==403
+    assert client.get('/api/v1/live/profile',headers={'uid':'3'}).json()['status']=='new'
     assert client.get("/v1/admin/live").status_code in (401, 403)
     app.dependency_overrides[require_platform_admin] = lambda: SimpleNamespace(
         id="operator"

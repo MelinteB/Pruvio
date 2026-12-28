@@ -1,1 +1,8 @@
 .pv{max-width:760px;margin:auto;padding:16px 0 90px;line-height:1.55}.pv header{background:linear-gradient(125deg,#22273e,#594aa2);padding:24px;color:white;border-radius:22px;margin-bottom:16px}.pv header h1{color:white;margin:6px 0}.pv article,.pv form,.pv .pvRow{display:block;width:100%;border:1px solid #8585a450;border-radius:18px;padding:16px;margin:10px 0;text-align:left;background:var(--card,#fafaff);color:var(--ink,#232b46);overflow-wrap:anywhere;height:auto}.pv button{margin:5px 5px 5px 0;padding:10px 15px;border-radius:14px;border:0;background:#e7e5f6;color:#42367e;cursor:pointer}.pv button[aria-pressed=true],.pv form button:not([type]){color:white;background:#594aa2}.pv input:not([type=checkbox]){width:100%;padding:14px;border:1px solid #9090b655;border-radius:12px;margin:5px 0}.pvRow small{display:block;margin:3px 0}.pv .leaflet-container{z-index:0}.pv summary{cursor:pointer}
+
+.pv .pvAvatar{width:78px;height:78px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:12px}
+.pv .pvPreview{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.pv .liveProfile label,.pv .liveProfile summary{display:block;margin:14px 0;font-weight:550}
+.pv .liveProfile details{border-top:1px solid #9897b64f}
+.pv .liveProfile select{display:block;width:100%;padding:12px;border-radius:10px}
+.pv button:disabled{opacity:.55;cursor:default}

@@ -16,7 +16,28 @@ export default function LiveAdmin({token}){
  const [edit,E]=useState(null),[q,Q]=useState(''),[status,S]=useState('review'),[offset,O]=useState(0),[data,D]=useState({venues:[],reports:[]}),[msg,M]=useState(''),[tick,T]=useState(0)
  useEffect(()=>{let on=true;const id=setTimeout(()=>call(path+'?'+new URLSearchParams({q,status,offset}),token).then(d=>on&&D(d)).catch(e=>on&&M(e.message)),240);return()=>{on=false;clearTimeout(id)}},[q,status,offset,tick])
  async function change(url,body){try{await call(path+url,token,'POST',body);T(x=>x+1);E(null);M('Saved')}catch(e){M(e.message)}}
- return <section><h1>Live venues</h1><p>Romania · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · 27 Dec 2026</p>
+ const [queue,setQueue]=useState(null)
+ async function review(item,approve){
+  try{
+   if(item){
+    if(approve&&!confirm('I independently verified this person is 18+, checked phone ownership and reviewed the photo and public text. Approve this version?'))return
+    await call(path+'/profiles',token,'POST',{revision:item.revision,approve,adult_checked:approve,photo_checked:approve,phone_checked:approve})
+    M(approve?'Profile approved':'Profile declined')
+   }
+   setQueue(await call(path+'/profiles',token))
+  }catch(e){M(e.message);setQueue(null)}
+ }
+ return <section><h1>Live venues</h1>
+ <button onClick={()=>queue?setQueue(null):review()}> {queue?'Close reviews':'Review Live profiles'} </button>
+ {queue&&<section><h2>Profile activation · 18+</h2>
+ <p>Verify age independently and confirm control of unverified numbers through an approved channel. Never collect ID images here. Only approve appropriate photos and public details. Up to 12 requests shown.</p>
+ {!queue.length&&<p>No pending applications.</p>}
+ {queue.map(p=><article key={p.revision} style={{padding:18,borderBottom:'1px solid #8791a544'}}>
+ <img alt="Submitted portrait" src={p.photo} width="120" height="120" style={{borderRadius:18}}/>
+ <h3>{p.nickname} · {p.age}</h3><p>{p.bio} · {p.languages} · {p.interests}</p>
+ <p>Mobile · {p.phone}</p>
+ <button onClick={()=>review(p,true)}>Approve after checks</button> <button onClick={()=>review(p,false)}>Decline</button>
+ </article>)}</section>}<p>Romania · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · 27 Dec 2026</p>
  {msg&&<p role="status">{msg}</p>}
  {edit?<form style={{display:'grid',gap:12,maxWidth:600}} onSubmit={e=>{e.preventDefault();change('',edit)}}>
  <strong>{edit.id||'Add a venue'}</strong>

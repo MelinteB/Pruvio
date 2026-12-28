@@ -1046,3 +1046,7 @@ def test_open_and_unsplit_workspace_and_complete_history(monkeypatch):
         assert {b['session_id'] for b in all_rows['bills']}=={2,3,4,6,8}
         assert next(r for r in all_rows['receipts'] if r['case_id']==5)['history_state']=='archived'
         assert api.history(offset=0,view='removed',compact=True,**auth)['group_order']==[4]
+
+
+# Run Live profile privacy checks as part of Render's combined staging gate.
+from test_live import test_visibility as test_live_activation_visibility

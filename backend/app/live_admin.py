@@ -108,3 +108,46 @@ def moderate(uid: int, suspend: bool, db=Depends(get_db)):
         run(db, "DELETE FROM live_actions WHERE kind='suspend' AND actor=:u", u=u)
     db.commit()
     return {"ok": True}
+
+# Restricted to the platform team. The queue never exposes meeting preferences.
+import json
+from app.live import years
+from datetime import date
+
+
+@router.get("/profiles")
+def queue(db=Depends(get_db)):
+    pending = rows(db, """SELECT p.revision,p.nickname,p.photo,p.birth,p.phone,p.details,
+                          u.is_phone_verified FROM live_profiles p JOIN users u ON p.uid=u.id
+                          WHERE p.status='pending' AND p.phone=u.phone_number AND u.is_email_verified
+                          ORDER BY p.consent_at LIMIT 12""")
+    for item in pending:
+        details = json.loads(item.pop("details"))
+        item.update(age=years(date.fromisoformat(item.pop("birth"))),
+                    bio=details["bio"],interests=details["interests"],languages=details["languages"])
+        if item["is_phone_verified"]:
+            item["phone"] = "Already verified"
+    return pending
+
+
+class Review(Clean):
+    revision: str
+    approve: bool
+    adult_checked: bool = False
+    phone_checked: bool = False
+    photo_checked: bool = False
+
+
+@router.post("/profiles")
+def decide(f: Review, staff=Depends(require_platform_admin), db=Depends(get_db)):
+    require(not f.approve or (f.adult_checked and f.phone_checked and f.photo_checked),
+            "Complete all checks before approving.",422)
+    result = run(db, """UPDATE live_profiles SET status=:decision,reviewed_by=:staff,reviewed_at=:ts
+                      WHERE revision=:revision AND status='pending' AND EXISTS (
+                      SELECT 1 FROM users u WHERE u.id=live_profiles.uid AND u.is_email_verified
+                      AND u.phone_number=live_profiles.phone AND u.status='active')""",
+                 decision="active" if f.approve else "rejected", staff=str(staff.id),
+                 ts=now(), revision=f.revision)
+    require(result.rowcount==1, "Application changed. Reload the queue.",409)
+    db.commit()
+    return {"ok": True}
