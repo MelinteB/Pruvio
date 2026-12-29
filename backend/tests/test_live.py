@@ -31,6 +31,7 @@ def test_visibility(monkeypatch):
             "CREATE TABLE users(id integer primary key,status text,phone_number text,is_email_verified boolean,is_phone_verified boolean,email text); CREATE TABLE pruvs_react_sessions(token_hash text,user_id integer,expires_at timestamp);"
             + (root / "live.sql").read_text()
             + (root / "live_profiles.sql").read_text()
+            + (root / "live_chat.sql").read_text()
         )
         for i in [1, 2, 3]:
             c.exec_driver_sql("insert into users values(?,'active',?,true,false,'demo@example.org')", (i, '+4070000000'+str(i)))

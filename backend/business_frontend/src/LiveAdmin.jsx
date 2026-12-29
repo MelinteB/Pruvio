@@ -16,6 +16,13 @@ export default function LiveAdmin({token}){
  const [edit,E]=useState(null),[q,Q]=useState(''),[status,S]=useState('review'),[offset,O]=useState(0),[data,D]=useState({venues:[],reports:[]}),[msg,M]=useState(''),[tick,T]=useState(0)
  useEffect(()=>{let on=true;const id=setTimeout(()=>call(path+'?'+new URLSearchParams({q,status,offset}),token).then(d=>on&&D(d)).catch(e=>on&&M(e.message)),240);return()=>{on=false;clearTimeout(id)}},[q,status,offset,tick])
  async function change(url,body){try{await call(path+url,token,'POST',body);T(x=>x+1);E(null);M('Saved')}catch(e){M(e.message)}}
+ const [flags,showFlags]=useState(null)
+ async function moderation(flag,close=false){
+  try{
+   if(flag)await call(path+'/chat-flags?id='+encodeURIComponent(flag.id)+'&close='+close,token,'POST',{})
+   showFlags(await call(path+'/chat-flags',token))
+  }catch(e){M(e.message)}
+ }
  const [queue,setQueue]=useState(null)
  async function review(item,approve){
   try{
@@ -28,6 +35,14 @@ export default function LiveAdmin({token}){
   }catch(e){M(e.message);setQueue(null)}
  }
  return <section><h1>Live venues</h1>
+ <button onClick={()=>flags?showFlags(null):moderation()}>{flags?'Hide chat reports':'Review chat reports'}</button>
+ {flags&&<section><h2>Conversation reports</h2>{!flags.length&&<p>No open reports.</p>}
+ {flags.map(f=><article key={f.id}><strong>{f.category} · Account {f.subject}</strong>
+ <p>{f.reason}</p><blockquote>{f.evidence}</blockquote>
+ <button onClick={()=>moderation(f)}>Resolve</button>
+ {f.category==='group'&&<button onClick={()=>confirm('Close this group and remove its chat?')&&moderation(f,true)}>Close group</button>}
+ <button onClick={()=>confirm('Suspend this Live account?')&&change('/moderate?uid='+f.subject+'&suspend=true',{})}>Suspend Live</button>
+ </article>)}</section>}
  <button onClick={()=>queue?setQueue(null):review()}> {queue?'Close reviews':'Review Live profiles'} </button>
  {queue&&<section><h2>Profile activation · 18+</h2>
  <p>Verify age independently and confirm control of unverified numbers through an approved channel. Never collect ID images here. Only approve appropriate photos and public details. Up to 12 requests shown.</p>

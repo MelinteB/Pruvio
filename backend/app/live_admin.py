@@ -151,3 +151,21 @@ def decide(f: Review, staff=Depends(require_platform_admin), db=Depends(get_db))
     require(result.rowcount==1, "Application changed. Reload the queue.",409)
     db.commit()
     return {"ok": True}
+
+
+@router.get("/chat-flags")
+def flags(db=Depends(get_db)):
+    return rows(db, """SELECT id,subject,reporter,category,evidence,reason,stamp
+        FROM live_flags WHERE resolved=0 ORDER BY stamp DESC LIMIT 100""")
+
+
+@router.post("/chat-flags")
+def resolve_flag(id: str, close: bool=False, db=Depends(get_db)):
+    item = rows(db,"SELECT * FROM live_flags WHERE id=:id AND resolved=0",id=id)
+    require(item,"Report already handled.",409)
+    if close:
+        require(item[0]["category"] == "group")
+        run(db,"DELETE FROM live_chats WHERE id=:c AND pair_key IS NULL",c=item[0]["chat"])
+    run(db,"UPDATE live_flags SET resolved=1 WHERE id=:id",id=id)
+    db.commit()
+    return {"ok":True}

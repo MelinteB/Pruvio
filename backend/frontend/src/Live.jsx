@@ -1,3 +1,4 @@
+import LiveChat,{Introduction,Tabs,useChats} from './LiveChat'
 import LiveNotice,{explain} from './LiveNotice'
 import artwork from './live-paper.webp'
 import LiveProfile from './LiveProfile'
@@ -46,13 +47,15 @@ export default function Live(){
  },[])
  const generation=useRef(0)
  const [profile,P]=useState(null),[editing,E]=useState(false)
+ const chat=useChats(profile?.status==='active'&&!editing,()=>T(x=>x+1))
+ const tab=sel?'Explore':chat.tab
  useEffect(()=>{
-   if(profile?.status!=='active')return
+   if(profile?.status!=='active'||tab!=='Explore')return
    let alive=true
    request('/live/cities').then(data=>{if(alive)setCities(data)}).catch(e=>{if(alive)M(explain(e))})
    if(!center&&!cityRetry)near()
    return()=>{alive=false;geoRequest.current++}
- },[profile,cityRetry])
+ },[profile,cityRetry,tab])
  async function reloadProfile(){
   generation.current++;R(empty);S(null);E(false);P(null);V([]);D(false);X(false)
   P(await request('/live/profile'));T(x=>x+1)
@@ -68,7 +71,7 @@ export default function Live(){
  try{
  const room=await request('/live/room')
  if(!stop&&g===generation.current)R(room)
- if(!center)return
+ if(!center||tab!=="Explore")return
  const vs=await request('/live/venues?'+new URLSearchParams({...center,q,city}))
  if(!stop&&g===generation.current){
    V(vs);D(true)
@@ -81,7 +84,7 @@ export default function Live(){
  function hide(){generation.current++;R(empty);if(!document.hidden)refresh()}
  document.addEventListener('visibilitychange',hide)
  return()=>{stop=true;clearTimeout(first);clearInterval(ticker);document.removeEventListener('visibilitychange',hide)}
- },[city,center,q,version,profile,editing])
+ },[tab,city,center,q,version,profile,editing])
  const {me,people}=room
  useEffect(()=>{
  if(!me)return
@@ -98,7 +101,7 @@ export default function Live(){
  const join=e=>{
  e.preventDefault();const inputs=Object.fromEntries(new FormData(e.target))
  if(!inputs.adult)return M('Confirm that you’re 18 or older and agree to be visible before checking in.')
- work(async()=>{await send(simulate?'/live/test-join':'/live/join',{share_instagram:inputs.share==='on',adult:inputs.adult==='on',modes,venue:sel.id,...(simulate?{}:await gps())});generation.current++;R(empty);S(null)})
+ work(async()=>{await send(simulate?'/live/test-join':'/live/join',{share_instagram:inputs.share==='on',adult:inputs.adult==='on',modes,venue:sel.id,...(simulate?{}:await gps())});generation.current++;R(empty);S(null);chat.navigate("People")})
  }
  if(!profile)return <div className="pv" role="status">{msg||'Loading Live…'}{msg&&<button onClick={()=>work(reloadProfile)}>Retry</button>}</div>
  const approved=profile.status==='active'
@@ -110,8 +113,11 @@ export default function Live(){
  <button onClick={()=>E(true)}>Edit profile</button></article>:
  <LiveProfile profile={profile} close={()=>approved||profile.status==='pending'?E(false):navigate('/')} refresh={reloadProfile}/>}</div>
  return <div className="pv"><div className="pvBar"><h1>Pruvs Live</h1>
- <button onClick={()=>E(true)}>Edit Live profile</button></div>
+ {me&&<small>{room.testing?'TEST · ':''}{me.name}</small>}</div>
+ {!sel&&<Tabs chat={chat} waves={people.filter(p=>p.state==='incoming').length}/>}
  <LiveNotice message={msg} clear={()=>M('')}/>
+ {tab==='Chats'?<LiveChat chat={chat} people={people} me={me} error={M}/>:tab==='Profile'?<article className="pvPending"><img className="pvAvatar" src={profile.photo} alt=""/><h2>{profile.nickname}</h2><p>{profile.bio}</p><p>{profile.interests}</p>
+ <button onClick={()=>E(true)}>Edit Live profile</button></article>:<>
  {me&&<article><strong>{room.testing?"TEST · ":"● "}{me.name}</strong><p>{me.alias} · {me.modes} · until {new Date(me.expires*1000).toLocaleTimeString()}</p>
  {me.away&&<p>Outside the check-in area. Profiles are hidden. Return within five minutes.</p>}
  <button disabled={busy} onClick={()=>work(async()=>{await send('/live/leave');generation.current++;R(empty);S(null)})}>Leave now</button>
@@ -130,11 +136,12 @@ export default function Live(){
  <p>Visible for up to one hour, including while locked. {!simulate&&'Reconfirm to extend up to three hours.'} Leave manually when departing.</p>
  <label><input required name="adult" type="checkbox"/> I am 18+ and agree to be visible here.</label>
  <div><button className="pvNext" disabled={busy||!modes.length}>{simulate?'Start test check-in':'Go Live'}</button><button type="button" onClick={()=>S(null)}>Cancel</button></div></form>:<>
- {me&&<section><h2>Here with you</h2>{!people.length&&<p>No other visible participants here.</p>}
+ {tab==='People'?(me?<section><h2>Here with you</h2>{!people.length&&<p>No other visible participants here.</p>}
  {people.map(p=><article key={p.token}><img className="pvAvatar" loading="lazy" alt="" src={p.photo}/><strong>{p.alias} · {p.age}</strong> {p.gender}<p>{p.bio} {p.languages}</p> · {p.modes}<p>{p.interests}</p>
- {p.state==='connected'?(p.ig?<a href={'https://www.instagram.com/'+p.ig+'/'} rel="noreferrer" target="_blank">@{p.ig} ↗</a>:'Connected'):p.state==='new'||p.state==='incoming'?<button onClick={()=>action(p,'wave')}>{p.state==='incoming'?'Accept wave':'Wave'}</button>:p.state}
+ {p.state==='connected'&&p.ig&&<a href={'https://www.instagram.com/'+p.ig+'/'} rel="noreferrer" target="_blank">@{p.ig} ↗</a>}
+ <Introduction person={p} chat={chat} work={work}/>
  {p.state==='incoming'&&<button onClick={()=>action(p,'decline')}>Decline</button>}
- <button onClick={()=>action(p,'block')}>Block</button><button onClick={()=>action(p,'report')}>Report</button></article>)}</section>}
+ <button onClick={()=>action(p,'block')}>Block</button><button onClick={()=>action(p,'report')}>Report</button></article>)}</section>:<article className="pvPending"><h2>Meet people here</h2><p>Check in at a venue to discover guests with a compatible status.</p><button onClick={()=>chat.navigate('Explore')}>Explore venues</button></article>):<>
  <div className="pvArea">
  {!cities.length&&<button type="button" onClick={()=>retryCities(v=>v+1)}>Reload cities</button>}
  <select aria-label="City"  value={city} onChange={e=>choose(cities.find(c=>c.city===e.target.value))}>
@@ -150,5 +157,5 @@ export default function Live(){
  <div className="pvList"><strong>Venues · {venues.length}</strong><p>Green markers show active guests. Numbers group nearby venues.</p>
  {loaded&&!venues.length&&<p>No venues found.</p>}
  <details><summary>Missing venue? Suggest a public location</summary><p>Your current coordinates will be saved as the proposed venue for admin review.</p><button onClick={()=>work(async()=>{const name=prompt('Venue name');if(!name)return;const categories=prompt('Category');if(!categories)return;await send('/live/suggest',{name,categories,...await gps()});M('Sent for review.')})}>Suggest here</button></details>
- {venues.map(v=><button key={v.id} className="pvRow" onClick={()=>pick(v)}><strong>{v.name}</strong><small>{v.city} · {v.categories}</small>{total(v)?Object.entries(v.counts).map(([m,n])=><span key={m} style={{color:colors[m]}}>{m} {n}　</span>):'0 active'}</button>)}</div></div>}</>}</div>
+ {venues.map(v=><button key={v.id} className="pvRow" onClick={()=>pick(v)}><strong>{v.name}</strong><small>{v.city} · {v.categories}</small>{total(v)?Object.entries(v.counts).map(([m,n])=><span key={m} style={{color:colors[m]}}>{m} {n}　</span>):'0 active'}</button>)}</div></div>}</>}</>}</>}</div>
 }

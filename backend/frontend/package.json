@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@zip.js/zip.js": "^2.31.0",
+    "gifenc": "^1.0.3",
     "jsqr": "1.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "1.54.0",

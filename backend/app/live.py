@@ -99,6 +99,12 @@ def clean_image(data):
         raise HTTPException(422, "Choose a clear, still photo at least 128 pixels across.") from None
 
 
+def pause_chats(db, uid):
+    run(db, """UPDATE live_chats SET until_at=:cut WHERE pair_key IS NOT NULL AND until_at>:cut
+        AND id IN (SELECT chat FROM live_members WHERE uid=:uid
+        AND presence IN (SELECT token FROM live_presence WHERE uid=:uid))""",uid=uid,cut=now()+86400)
+
+
 def account_ok(user):
     return bool(user.is_email_verified and user.email and user.phone_number and
                 user.phone_number.startswith("+") and user.phone_number[1:].isdigit()
@@ -148,6 +154,7 @@ def submit(f: Profile, request: Request, identity=Depends(current), db=Depends(g
               details=excluded.details,consent_version=excluded.consent_version,consent_at=excluded.consent_at,
               reviewed_by=NULL,reviewed_at=NULL""", uid=user.id, rev=key(), phone=user.phone_number,
         dob=f.birth.isoformat(), nickname=f.nickname, photo=photo, info=details, cv=CONSENT_VERSION, ts=now())
+    pause_chats(db,user.id)
     run(db, "DELETE FROM live_presence WHERE uid=:uid", uid=user.id)
     db.commit()
     return {"status": "pending"}
@@ -157,6 +164,9 @@ def submit(f: Profile, request: Request, identity=Depends(current), db=Depends(g
 def delete_profile(identity=Depends(current), db=Depends(get_db)):
     uid = identity[0].id
     run(db, "DELETE FROM live_actions WHERE kind='ig-link' AND actor=:actor", actor=str(uid))
+    run(db, """DELETE FROM live_chats WHERE owner_id=:uid OR (pair_key IS NOT NULL AND
+        id IN (SELECT chat FROM live_members WHERE uid=:uid))""",uid=uid)
+    run(db, "DELETE FROM live_members WHERE uid=:uid",uid=uid)
     run(db, "DELETE FROM live_profiles WHERE uid=:uid", uid=uid)
     run(db, "DELETE FROM live_presence WHERE uid=:uid", uid=uid)
     db.commit()
@@ -168,10 +178,10 @@ def compatible(pref, other, age):
             (not pref["seeking"] or pref["seeking"] == other["gender"]))
 
 
-def visible_peers(db, p):
+def visible_peers(db, p, photos=True):
     mine_details = json.loads(p["details"])
     my_age = years(date.fromisoformat(p["birth"]))
-    for r in peer_rows(db, p):
+    for r in peer_rows(db, p, photos):
         d = json.loads(r.pop("details"))
         age = years(date.fromisoformat(r.pop("birth")))
         if compatible(mine_details,d,age) and compatible(d,mine_details,my_age):
@@ -320,6 +330,7 @@ def check_in(f, request, identity, db, *, test):
         f.accuracy <= v[0]["radius"] and distance(v[0], f) <= v[0]["radius"],
         "Move closer or improve GPS accuracy.",
     )
+    pause_chats(db,uid)
     t = now()
     run(
         db,
@@ -356,6 +367,7 @@ def check_in(f, request, identity, db, *, test):
 
 @router.post("/leave")
 def leave(identity=Depends(current), db=Depends(get_db)):
+    pause_chats(db,identity[0].id)
     run(db, "DELETE FROM live_presence WHERE uid=:uid", uid=identity[0].id)
     db.commit()
     return {"ok": True}
@@ -378,14 +390,21 @@ def confirm(f: Fix, renew: bool = False, identity=Depends(current), db=Depends(g
         e=expiry,
         k=p["token"],
     )
+    if renew and inside:
+        run(db,"""UPDATE live_chats SET until_at=86400+(SELECT MIN(p.expires)
+          FROM live_members m JOIN live_presence p ON p.token=m.presence WHERE m.chat=live_chats.id)
+          WHERE pair_key IS NOT NULL AND until_at>:t AND id IN
+          (SELECT chat FROM live_members WHERE presence=:token)
+          AND 2=(SELECT COUNT(*) FROM live_members m JOIN live_presence p ON p.token=m.presence WHERE m.chat=live_chats.id)""",
+          t=now(),token=p["token"])
     db.commit()
     return {"inside": inside}
 
 
-def peer_rows(db, p):
+def peer_rows(db, p, photos=True):
     return active(
         db,
-        "p.uid,p.token,p.alias,p.interests,p.ig,p.modes,lp.photo,lp.birth,lp.details",
+        "p.uid,p.token,p.alias,p.interests,p.ig,p.modes,lp.birth,lp.details" + (",lp.photo" if photos else ""),
         """ AND p.venue=:venue AND p.uid<>:me AND p.away IS NULL
  AND (p.token LIKE 'test:%') = (:token LIKE 'test:%')
  AND EXISTS (SELECT 1 FROM live_presence mine WHERE mine.token=:token AND mine.away IS NULL AND mine.expires>:ts)
@@ -404,7 +423,9 @@ def room(identity=Depends(current), db=Depends(get_db)):
     if not own:
         return {"me": None, "people": []}
     p = own[0]
+    from app.live_chat import matches
     people = []
+    intros = {r['actor']:r['note'] for r in rows(db,"SELECT actor,note FROM live_actions WHERE kind='wave' AND target=:t",t=p['token'])}
     links = {
         (x["actor"], x["target"]): x["kind"]
         for x in rows(
@@ -433,7 +454,8 @@ def room(identity=Depends(current), db=Depends(get_db)):
                 bio=r["bio"], languages=r["languages"],
                 interests=r["interests"],
                 modes=r["modes"],
-                state=state,
+                state=state, can_chat=matches(p['modes'],r['modes']),
+                intro=intros.get(b,'') if state=='incoming' else '',
                 ig=r["ig"] if state == "connected" else "",
             )
         )

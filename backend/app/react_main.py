@@ -79,8 +79,13 @@ async def lifespan(app):
     pdf_worker = None
     if os.getenv('PRUVS_PDF_WORKER_ENABLED','true').lower()=='true':
         pdf_worker=asyncio.create_task(pdf_jobs.loop(stop))
+    sweeper=None
+    if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING","").lower()=="true":
+        from app.live_chat import sweep
+        sweeper=asyncio.create_task(sweep(stop))
     yield
     stop.set()
+    if sweeper:await sweeper
     if pdf_worker:
         try:await asyncio.wait_for(pdf_worker,timeout=20)
         except asyncio.TimeoutError:pdf_worker.cancel()
@@ -93,6 +98,9 @@ app.add_middleware(ReceiptUploadGuard)
 if os.getenv("PRUVS_PLATFORM_COMBINED_STAGING","").lower()=="true":
     from app.live import router as live_router
     from app.live_instagram import hooks
+    from app.live_chat import router as conversations, sockets
+    app.include_router(conversations)
+    app.include_router(sockets)
     app.include_router(live_router)
     app.include_router(hooks)
 app.include_router(pdf_jobs.router)
@@ -134,7 +142,7 @@ async def headers(request,call_next):
         response.headers['Content-Security-Policy']=(
           "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
           "img-src 'self' data: blob: "+maps+" "+media+"; "
-          "media-src 'self' "+media+"; connect-src 'self'"+maps+"; worker-src 'self'"+workers+"; "
+          "media-src 'self' "+("blob: data: " if live_enabled else "")+media+"; connect-src 'self'"+maps+"; worker-src 'self'"+workers+"; "
           "frame-src 'self' blob: https://www.google.com; object-src 'none'; "
           "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     return response

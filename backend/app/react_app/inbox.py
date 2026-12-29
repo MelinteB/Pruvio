@@ -15,7 +15,7 @@ class PruvsInboxRead(Base):
     read_at=Column(DateTime,nullable=False,default=datetime.utcnow)
 
 router=APIRouter(prefix='/api/v1/inbox')
-KINDS=('receipt_pdf_ready','split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')
+KINDS=('live_chat','receipt_pdf_ready','split_settled','split_reopened','reminder','bill_settled','bill_reopened','payment_marked','selection_confirmed','participant_joined','payment_received','payment_receipt_reversed','payment_withdrawn','participant_removed','project_reminder','project_chat','bill_chat')
 
 def incoming(db,uid):
     # Includes historical v6.12 kind names. Current membership is checked on opening.
@@ -36,6 +36,7 @@ def mark(db,uid,e):
     e.read_at=datetime.utcnow()
 
 def destination(db,uid,url):
+    if url=='/live?tab=chats':return url
     pdf=re.fullmatch(r'/expenses/([1-9][0-9]{0,11})\?pdf=([0-9a-f]{32})',url or '')
     if pdf:
         from app.models.expense import ExpenseReport
@@ -74,7 +75,7 @@ def chat_alerts(identity=Depends(current),db=Depends(get_db)):
 
 @router.get('/live-alerts')
 def live_alerts(identity=Depends(current),db=Depends(get_db)):
-    return _live_alerts(db,identity[0].id,('project_chat','bill_chat','reminder','project_reminder'))
+    return _live_alerts(db,identity[0].id,('project_chat','bill_chat','reminder','project_reminder','live_chat'))
 
 
 def _live_alerts(db,uid,kinds):

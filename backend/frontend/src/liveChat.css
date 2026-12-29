@@ -1,0 +1,65 @@
+.pv .lcTabs{display:flex;gap:4px;padding:5px;border-radius:20px;background:var(--live-paper);border:1px solid var(--live-line);margin:8px 0 16px}
+#main-content .pv .lcTabs button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;margin:0;padding:10px 6px;background:transparent;color:var(--live-ink);font-weight:600;position:relative}
+#main-content .pv .lcTabs button[aria-current=page]{background:#1554cd;color:white}
+.lcTabs b,.lcRow b{border-radius:16px;background:#d43164;color:white;font-size:12px;padding:2px 6px;min-width:20px}
+.lcShell{display:grid;grid-template-columns:clamp(240px,28vw,360px) minmax(0,1fr);height:clamp(480px,calc(100dvh - 275px),950px);border:1px solid var(--live-line);border-radius:24px;overflow:hidden;background:var(--live-paper);color:var(--live-ink)}
+.lcList,.lcStream,.lcOptions{min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px}
+.lcList{border-right:1px solid var(--live-line)}
+.lcFlex,.lcHead,.lcComposeRow{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.lcFlex>*{min-width:0}
+.lcList h2,.lcOptions h3{margin:0}
+.lcList h3{font-size:.86rem;color:var(--live-accent);margin:16px 0 6px}
+.lcShell small{display:block;opacity:.8;font-size:12px}
+.lcShell :is(strong,p,small),.lcOptions,.lcList{overflow-wrap:anywhere}
+#main-content .pv .lcShell button{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 10px;min-height:36px;font-size:14px;margin:2px;border-radius:12px}
+#main-content .pv .lcShell .lcRow{display:flex;width:100%;margin:2px 0;background:none;color:var(--live-ink);justify-content:flex-start;gap:12px;text-align:left;padding:12px 8px;height:auto}
+.lcRow span:nth-child(2){flex:1;min-width:0}
+#main-content .pv .lcShell .lcRow:is(:hover,[aria-current=true]){background:var(--live-tint)}
+.lcFace{width:42px;height:42px;flex:none;border-radius:50%;display:grid;place-items:center;object-fit:cover;background:linear-gradient(145deg,#4f8dff,#4b38a4);color:white;font-weight:800;font-size:18px}
+.lcEmpty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;overflow:auto}
+.lcEmpty span{font-size:38px}
+.lcEmpty p{max-width:330px;font-size:.95rem}
+.lcMain{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.lcHead{padding:10px 14px;justify-content:flex-start;border-bottom:1px solid var(--live-line)}
+.lcHead>div{flex:1}
+.lcHead strong{display:block;line-height:1.2}
+#main-content .pv .lcShell :is(.lcKeep,.lcManage){font-size:13px;border-radius:0;margin:0;min-height:28px;padding:6px}
+#main-content .pv .lcShell .lcManage{background:var(--live-paper);color:var(--live-ink)}
+.lcStream{flex:1;background:radial-gradient(circle,#4970c614 1px,transparent 1px) 0 0/19px 19px,var(--live-tint);display:flex;flex-direction:column;gap:6px;overflow-anchor:auto;scrollbar-width:thin}
+.lcStream>*{flex-shrink:0}
+.lcDay{align-self:center;font-size:12px;padding:4px 12px;color:var(--live-ink);opacity:.76}
+.lcBubble{align-self:flex-start;border-radius:18px 18px 18px 4px;box-shadow:0 2px 4px #0e286912;max-width:85%;overflow-wrap:anywhere;white-space:pre-wrap;padding:9px 13px 5px;background:var(--live-paper);touch-action:pan-y}
+.lcBubble.own{align-self:flex-end;background:#174ec1;color:white;border-radius:18px 18px 4px 18px}
+.lcBubble strong{font-size:13px;color:var(--live-accent)}
+.lcBubble blockquote{margin:2px 0 6px;padding:6px 10px;border-left:3px solid currentColor;font-size:.85em;background:#778ecc28;max-height:68px;overflow:hidden}
+.lcMeta{display:flex;gap:4px;align-items:center;justify-content:flex-end;font-size:11px}
+#main-content .pv .lcShell .lcMeta button{background:transparent;color:inherit;margin:0 0 0 3px;padding:0 2px;min-height:26px}
+.lcMenu,.lcPicker{background:var(--live-paper);padding:4px;border-radius:16px;text-align:center}
+.lcMenu{align-self:center}
+.lcPicker{max-height:155px;overflow-y:auto}
+#main-content .pv .lcShell .lcPicker button{font-size:21px;padding:6px;background:none}
+.lcComposer{padding:9px 12px;border-top:1px solid var(--live-line)}
+.lcComposer label{display:flex;gap:6px;cursor:pointer;padding:12px}
+.lcComposer input[hidden]{display:none!important}
+.lcComposeRow textarea{width:100%;min-width:0;flex:1;font:inherit;font-size:16px;resize:vertical;min-height:44px;max-height:110px;border:0;border-radius:16px;padding:10px;background:var(--live-tint);color:var(--live-ink)}
+.lcTyping{padding:3px 14px}
+.lcForm label{display:block;margin:10px 0}
+.lcForm select{display:block;width:100%;padding:12px;border:1px solid var(--live-line);border-radius:12px}
+.lcShell audio{display:block;max-width:100%;width:235px;height:42px}
+#main-content .pv .lcShell .lcPhoto{display:block;position:relative;overflow:hidden;padding:0;background:#11243f;color:white;max-width:100%}
+.lcPhoto img{display:block;max-width:100%;width:auto;max-height:300px;object-fit:contain}
+.lcPhoto .hiddenPhoto{filter:blur(20px);opacity:.45}
+.lcPhoto span{position:absolute;inset:0;display:grid;place-items:center}
+@media(max-width:800px){
+ .pv .lcTabs{gap:1px}
+ #main-content .pv .lcTabs button{flex-direction:column;font-size:12px;gap:2px;padding:7px 2px}
+ .lcTabs b{position:absolute;right:4px;top:0}
+ .lcShell{display:flex;flex-direction:column;height:auto;min-height:51dvh}
+ .lcShell:not(.lcSelected) .lcMain,.lcSelected .lcList{display:none}
+ .lcShell.lcSelected{position:fixed;inset:0;z-index:99999;min-height:0;height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);border-radius:0}
+ body:has(.lcSelected){overflow:hidden}
+ .lcMain{flex:1}
+ .lcComposeRow{gap:2px}
+ .lcStream{padding:10px}
+ .lcComposer{padding:7px}
+}

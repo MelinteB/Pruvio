@@ -126,6 +126,6 @@ export default function LiveProfile({profile:p,close,refresh}){
  <div className="pvActions">
  <button type="button" disabled={busy} onClick={()=>step?change(step-1):close()}>{step?'Back':'Cancel'}</button>
  <button className="pvNext" disabled={busy}>{busy?'Please wait…':step===3?'Submit for review':'Continue'}</button></div>
- {step===0&&p.status!=='new'&&<button type="button" disabled={busy} onClick={()=>{if(confirm('Delete your Live profile and end check-in? Core stays active. Safety reports and blocks remain.'))task(async()=>{await send('/live/profile/delete');await refresh()})}}>Delete Live profile</button>}
+ {step===0&&p.status!=='new'&&<button type="button" disabled={busy} onClick={()=>{if(confirm('Delete your Live profile, private conversations and groups you created? Check-in ends. Core stays active. Reports, blocks and messages in other groups remain.'))task(async()=>{await send('/live/profile/delete');await refresh()})}}>Delete Live profile</button>}
  </form>
 }
