@@ -1,6 +1,6 @@
 """Staging Live. GPS fixes are validated in memory and never persisted."""
 
-import math, secrets, time
+import math, os, secrets, time
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ConfigDict
@@ -31,6 +31,10 @@ def run(db, sql, **params):
 def require(cond, msg="Active check-in required", code=403):
     if not cond:
         raise HTTPException(code, msg)
+
+
+def stage_testing():
+    return os.getenv("PRUVS_PLATFORM_COMBINED_STAGING", "").strip().lower() == "true"
 
 
 def key():
@@ -112,7 +116,7 @@ def get_profile(identity=Depends(current), db=Depends(get_db)):
     u = identity[0]
     row = profile_row(db, u.id)
     from app.live_instagram import configured
-    result = dict(instagram_available=configured(), eligible=account_ok(u), email_verified=bool(u.is_email_verified),
+    result = dict(test_location=stage_testing(), instagram_available=configured(), eligible=account_ok(u), email_verified=bool(u.is_email_verified),
                   phone_verified=bool(u.is_phone_verified), phone_end=(u.phone_number or "")[-4:],
                   nickname=(u.name or u.username or "").split(" ")[0][:32], status="new")
     if row:
@@ -176,13 +180,17 @@ def visible_peers(db, p):
             yield r
 
 
-class Join(Fix):
+class CheckIn(Clean):
     venue: str
     adult: bool
     share_instagram: bool = False
     modes: list[
         Literal["Meet", "Flirt", "Social", "Groups", "Invitations", "Networking"]
     ] = Field(min_length=1, max_length=3)
+
+
+class Join(CheckIn, Fix):
+    pass
 
 
 class Suggest(Fix):
@@ -220,29 +228,38 @@ def enrolled(identity=Depends(current), db=Depends(get_db)):
             "Live access requires an approved profile.")
 
 
+@router.get("/cities", dependencies=[Depends(enrolled)])
+def cities(db=Depends(get_db)):
+    return rows(db, """SELECT city, AVG(lat) AS lat, AVG(lon) AS lon, COUNT(*) AS venues
+        FROM live_venues WHERE status='active' AND trim(city)<>''
+        GROUP BY city ORDER BY COUNT(*) DESC, city""")
+
+
 @router.get("/venues", dependencies=[Depends(enrolled)])
 def venues(
     q: str = "",
+    city: str = "",
     lat: float = 44.435,
     lon: float = 26.10,
     identity=Depends(current),
     db=Depends(get_db),
 ):
     require(
-        math.isfinite(lat) and math.isfinite(lon) and len(q) <= 100,
+        math.isfinite(lat) and math.isfinite(lon) and len(q) <= 100 and len(city) <= 160,
         "Invalid search",
         422,
     )
     counts = {}
-    for r in active(db, "p.venue,p.modes"):
+    for r in active(db, "p.venue,p.modes", " AND p.token NOT LIKE 'test:%'"):
         c = counts.setdefault(r["venue"], {})
         mode = r["modes"].split(",")[0]
         c[mode] = c.get(mode, 0) + 1
     data = rows(
         db,
         """SELECT id,name,city,address,lat,lon,categories,radius FROM live_venues
- WHERE status='active' AND lower(name||' '||city||' '||categories) LIKE lower(:q)
+ WHERE status='active' AND (:city='' OR city=:city) AND lower(name||' '||city||' '||categories) LIKE lower(:q)
  ORDER BY ((lat-:a)*(lat-:a)*2+(lon-:b)*(lon-:b)),id LIMIT 100""",
+        city=city,
         q="%" + q.strip() + "%",
         a=lat,
         b=lon,
@@ -262,6 +279,16 @@ def mine(db, identity):
 
 @router.post("/join")
 def join(f: Join, request: Request, identity=Depends(current), db=Depends(get_db)):
+    return check_in(f, request, identity, db, test=False)
+
+
+@router.post("/test-join")
+def test_join(f: CheckIn, request: Request, identity=Depends(current), db=Depends(get_db)):
+    require(stage_testing(), "Venue simulation is only available on staging.")
+    return check_in(f, request, identity, db, test=True)
+
+
+def check_in(f, request, identity, db, *, test):
     uid = identity[0].id
     limit(db, request, "live-join-" + str(uid), 12)
     require(
@@ -286,8 +313,11 @@ def join(f: Join, request: Request, identity=Depends(current), db=Depends(get_db
         "SELECT * FROM live_venues WHERE status='active' AND id=:id" + lock,
         id=f.venue,
     )
+    require(v, "This venue is no longer available. Choose another venue.", 404)
+    if test:
+        f = Join(**f.model_dump(), lat=v[0]["lat"], lon=v[0]["lon"], accuracy=1)
     require(
-        v and f.accuracy <= v[0]["radius"] and distance(v[0], f) <= v[0]["radius"],
+        f.accuracy <= v[0]["radius"] and distance(v[0], f) <= v[0]["radius"],
         "Move closer or improve GPS accuracy.",
     )
     t = now()
@@ -310,7 +340,7 @@ def join(f: Join, request: Request, identity=Depends(current), db=Depends(get_db
  alias=excluded.alias,interests=excluded.interests,ig=excluded.ig,modes=excluded.modes,
  started=excluded.started,expires=excluded.expires,away=NULL""",
         u=uid,
-        k=key(),
+        k=("test:" if test else "") + key(),
         s=identity[1].token_hash,
         v=f.venue,
         a=profile['nickname'],
@@ -336,6 +366,7 @@ def confirm(f: Fix, renew: bool = False, identity=Depends(current), db=Depends(g
     own = mine(db, identity)
     require(own)
     p = own[0]
+    require(not p["token"].startswith("test:"), "Check in again using GPS to leave test mode.")
     inside = f.accuracy <= p["radius"] and distance(p, f) <= p["radius"]
     expiry = (
         min(p["started"] + 10800, now() + 3600) if inside and renew else p["expires"]
@@ -356,6 +387,7 @@ def peer_rows(db, p):
         db,
         "p.uid,p.token,p.alias,p.interests,p.ig,p.modes,lp.photo,lp.birth,lp.details",
         """ AND p.venue=:venue AND p.uid<>:me AND p.away IS NULL
+ AND (p.token LIKE 'test:%') = (:token LIKE 'test:%')
  AND EXISTS (SELECT 1 FROM live_presence mine WHERE mine.token=:token AND mine.away IS NULL AND mine.expires>:ts)
  AND NOT EXISTS(SELECT 1 FROM live_actions WHERE kind='block' AND
  ((actor=:a AND target=CAST(p.uid AS TEXT)) OR (target=:a AND actor=CAST(p.uid AS TEXT))))""",
@@ -406,6 +438,7 @@ def room(identity=Depends(current), db=Depends(get_db)):
             )
         )
     return {
+        "testing": p["token"].startswith("test:"),
         "me": {
             k: p[k]
             for k in ("venue", "name", "alias", "modes", "expires", "away", "started")

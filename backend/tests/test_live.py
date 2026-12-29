@@ -143,6 +143,27 @@ def test_visibility(monkeypatch):
     )
     assert post(3, "join", venue="b", **body).is_success
     assert not get(3)["people"]
+    client_headers = {"uid":"3"}
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE live_venues SET city='Iași' WHERE id='b'")
+    assert len(client.get('/api/v1/live/cities',headers=client_headers).json()) == 2
+    filtered = client.get('/api/v1/live/venues',params={'city':'Iași'},headers=client_headers)
+    assert [v['id'] for v in filtered.json()] == ['b']
+    test_args = dict(venue='a',adult=True,modes=['Meet'])
+    with monkeypatch.context() as mp:
+        mp.setenv("PRUVS_PLATFORM_COMBINED_STAGING","false")
+        assert post(3,'test-join',**test_args).status_code==403
+        mp.setenv("PRUVS_PLATFORM_COMBINED_STAGING","true")
+        assert post(3,'test-join',**test_args).is_success
+        assert get(3)['testing'] and not get(3)['people']
+        assert len(get(1)['people'])==1
+        assert client.get('/api/v1/live/venues',headers=client_headers).json()[0]['counts']=={'Meet':2}
+        assert post(3,'confirm',**body).status_code==403
+        assert post(2,'test-join',**test_args).is_success
+        assert len(get(3)['people'])==1 and not get(1)['people']
+        assert post(2,'join',venue='a',**body).is_success
+        assert post(3,'join',venue='b',**body).is_success
+        assert not get(3)['testing']
     peer = get(1)["people"][0]
     assert peer['photo'].startswith('data:image/jpeg') and peer['age']>=18
     assert not {'birth','phone','seeking','uid','details'} & peer.keys()
