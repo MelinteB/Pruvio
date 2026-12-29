@@ -42,6 +42,7 @@ export function HomeWelcome({ user, children, activity, activeBill, firstVisit }
       <div className="welcome-copy">
         <div className="greeting"><h1>{t(firstVisit?'Welcome,':'Welcome back,')} <span>{firstName}.</span></h1>
         <Link className="paper-camera" to="/upload" aria-label={t("Scan a receipt")}><span className="cutout camera" aria-hidden="true"/></Link>
+        <Link className="paper-camera paper-live" to="/live" aria-label="Pruvs Live"><span className="cutout camera live-cutout" aria-hidden="true"/></Link>
         </div>
         <div className="welcome-campaign-slot">{children}</div>
         <Link to="/upload" className="welcome-scan"><ScanLine size={24}/>{t("Scan a receipt")}</Link>

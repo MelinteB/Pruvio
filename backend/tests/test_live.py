@@ -43,6 +43,8 @@ def test_visibility(monkeypatch):
                 (k,),
             )
     app = FastAPI()
+    from app import live_instagram as ig
+    app.include_router(ig.hooks)
     app.include_router(live.router)
     app.include_router(router)
 
@@ -79,15 +81,44 @@ def test_visibility(monkeypatch):
     stream = BytesIO()
     Image.new("RGB",(160,160)).save(stream,format="JPEG")
     pic = 'data:image/jpeg;base64,'+base64.b64encode(stream.getvalue()).decode()
+    import hmac
+    opt=dict(username='demo',consent=True)
+    assert post(1,'instagram/start',**opt).status_code==503
+    with monkeypatch.context() as mp:
+        for setting in ('USERNAME','ACCOUNT_ID','APP_SECRET','ACCESS_TOKEN','VERIFY_TOKEN'):
+            mp.setenv('PRUVS_LIVE_IG_'+setting,'100')
+        assert post(1,'instagram/start',username='demo',consent=False).status_code==403
+        code=post(1,'instagram/start',**opt).json()['code']
+        event=dict(sender={'id':'200'},recipient={'id':'100'},message={'text':code})
+        payload=json.dumps(dict(object='instagram',entry=[dict(id='100',messaging=[event])])).encode()
+        endpoint='/hooks/live-instagram'
+        assert client.get(endpoint+'?hub.mode=subscribe&hub.verify_token=100&hub.challenge=abc').text=='abc'
+        assert client.post(endpoint,content=payload).status_code==403
+        sig=hmac.new(b'100',payload,'sha256').hexdigest()
+        assert client.post(endpoint,content=payload,headers={'x-hub-signature-256':'sha256='+sig}).is_success
+        assert post(2,'instagram/preview',**opt).status_code==409
+        import httpx
+        from contextlib import contextmanager
+        def graph(*args,**kwargs):
+            return httpx.Response(200,request=httpx.Request("GET",args[0]),json={"username":"demo","profile_pic":"https://s.cdninstagram.com/photo"})
+        @contextmanager
+        def photo(*args,**kwargs):
+            yield httpx.Response(200,request=httpx.Request(*args),content=stream.getvalue())
+        mp.setattr(ig.httpx,'get',graph)
+        mp.setattr(ig.httpx,'stream',photo)
+        assert post(1,'instagram/preview',**opt).json()['photo'].startswith('data:image/jpeg')
+        assert post(1,'instagram/preview',**opt).status_code==409
     profile=dict(nickname='Secret',birth='1990-10-10',photo=pic,consent=True)
     assert post(1,'join',venue='a',**body).status_code==403
     assert post(1,'profile',**dict(profile,birth='2020-01-01')).status_code==403
     assert post(1,'profile',**dict(profile,photo='invalid')).status_code==422
     assert post(1,'profile',**dict(profile,gender='Woman')).status_code==403
     assert client.get('/v1/admin/live/profiles').status_code in (401,403)
+    assert client.get('/api/v1/live/venues',headers={'uid':'1'}).status_code==403
     for i in (1,2,3):
         data=dict(profile,instagram="private") if i!=3 else profile
         assert post(i,'profile',**data).is_success
+        assert client.get('/api/v1/live/venues',headers={'uid':str(i)}).status_code==403
         assert post(i,'join',venue='a',**body).status_code==403
     app.dependency_overrides[require_platform_admin]=lambda:SimpleNamespace(id="reviewer")
     queue=client.get('/v1/admin/live/profiles').json()
@@ -127,7 +158,7 @@ def test_visibility(monkeypatch):
     assert not get(1)["people"] and not get(2)["people"]
     assert post(3, "join", venue="a", **body).is_success
     assert len(get(3)["people"]) == 2
-    assert post(3,'profile/delete').is_success and not get(3)['people']
+    assert post(3,'profile/delete').is_success and client.get('/api/v1/live/room',headers={'uid':'3'}).status_code==403
     assert post(3,'join',venue='a',**body).status_code==403
     assert client.get('/api/v1/live/profile',headers={'uid':'3'}).json()['status']=='new'
     assert client.get("/v1/admin/live").status_code in (401, 403)

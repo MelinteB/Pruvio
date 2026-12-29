@@ -336,3 +336,8 @@ html[data-appearance=dark] .app.paper-core.core-experience{
     min-height:clamp(320px,100cqw,360px);
   }
 }
+.paper-core #main-content .paper-arrival .greeting h1{margin-inline-end:auto}
+.paper-core #main-content .paper-arrival .greeting .paper-live .cutout.camera.live-cutout{background:url('./live-paper.webp') center/contain no-repeat}
+@media (prefers-reduced-motion:no-preference){
+ .paper-core #main-content .paper-arrival .greeting .paper-camera.paper-live{animation:home-widget-in 1.45s ease-out backwards}
+}

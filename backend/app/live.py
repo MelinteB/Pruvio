@@ -111,7 +111,8 @@ def profile_row(db, uid, lock=False):
 def get_profile(identity=Depends(current), db=Depends(get_db)):
     u = identity[0]
     row = profile_row(db, u.id)
-    result = dict(eligible=account_ok(u), email_verified=bool(u.is_email_verified),
+    from app.live_instagram import configured
+    result = dict(instagram_available=configured(), eligible=account_ok(u), email_verified=bool(u.is_email_verified),
                   phone_verified=bool(u.is_phone_verified), phone_end=(u.phone_number or "")[-4:],
                   nickname=(u.name or u.username or "").split(" ")[0][:32], status="new")
     if row:
@@ -151,6 +152,7 @@ def submit(f: Profile, request: Request, identity=Depends(current), db=Depends(g
 @router.post("/profile/delete")
 def delete_profile(identity=Depends(current), db=Depends(get_db)):
     uid = identity[0].id
+    run(db, "DELETE FROM live_actions WHERE kind='ig-link' AND actor=:actor", actor=str(uid))
     run(db, "DELETE FROM live_profiles WHERE uid=:uid", uid=uid)
     run(db, "DELETE FROM live_presence WHERE uid=:uid", uid=uid)
     db.commit()
@@ -210,7 +212,15 @@ def active(db, select, extra="", **params):
     return rows(db, "SELECT " + select + ACTIVE + extra, ts=t, cut=t - 300, **params)
 
 
-@router.get("/venues")
+def enrolled(identity=Depends(current), db=Depends(get_db)):
+    u = identity[0]
+    p = profile_row(db, u.id)
+    require(account_ok(u) and p and p["status"] == "active" and p["phone"] == u.phone_number
+            and not rows(db, "SELECT 1 FROM live_actions WHERE kind='suspend' AND actor=:u", u=str(u.id)),
+            "Live access requires an approved profile.")
+
+
+@router.get("/venues", dependencies=[Depends(enrolled)])
 def venues(
     q: str = "",
     lat: float = 44.435,
@@ -321,7 +331,7 @@ def leave(identity=Depends(current), db=Depends(get_db)):
     return {"ok": True}
 
 
-@router.post("/confirm")
+@router.post("/confirm", dependencies=[Depends(enrolled)])
 def confirm(f: Fix, renew: bool = False, identity=Depends(current), db=Depends(get_db)):
     own = mine(db, identity)
     require(own)
@@ -356,7 +366,7 @@ def peer_rows(db, p):
     )
 
 
-@router.get("/room")
+@router.get("/room", dependencies=[Depends(enrolled)])
 def room(identity=Depends(current), db=Depends(get_db)):
     own = mine(db, identity)
     if not own:
@@ -410,7 +420,7 @@ class Action(Clean):
     note: str = Field(default="", max_length=300)
 
 
-@router.post("/action")
+@router.post("/action", dependencies=[Depends(enrolled)])
 def act(body: Action, request: Request, identity=Depends(current), db=Depends(get_db)):
     limit(db, request, "live-act-" + str(identity[0].id), 50)
     own = mine(db, identity)
@@ -452,7 +462,7 @@ def act(body: Action, request: Request, identity=Depends(current), db=Depends(ge
     return {"ok": True}
 
 
-@router.post("/suggest")
+@router.post("/suggest", dependencies=[Depends(enrolled)])
 def suggest(
     body: Suggest, request: Request, identity=Depends(current), db=Depends(get_db)
 ):
@@ -469,3 +479,7 @@ def suggest(
     )
     db.commit()
     return {"ok": True}
+
+
+from app.live_instagram import links
+router.include_router(links)

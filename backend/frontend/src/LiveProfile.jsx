@@ -23,6 +23,12 @@ export default function LiveProfile({profile:p,close,refresh}){
  const [photo,photoSet]=useState(''),[name,N]=useState(p.nickname||''),[msg,M]=useState(''),[busy,B]=useState(false)
  const [gender,G]=useState(p.gender||''),[seek,S]=useState(p.seeking||''),[bio,D]=useState(p.bio||'')
  const [dob,A]=useState(p.birth||'')
+ const [ig,I]=useState(p.instagram||''),[consent,C]=useState(false),[link,L]=useState(null),[preview,V]=useState('')
+ const username=ig.trim().replace(/^@/,'')
+ const connect=step=>task(async()=>{
+   const r=await send('/live/instagram/'+step,{username,consent})
+   L(step==='start'?r:null);V(r.photo||'')
+ })
  const date=new Date(dob+'T00:00:00'),today=new Date()
  const age=today.getFullYear()-date.getFullYear()-Number(today.getMonth()<date.getMonth()||(today.getMonth()===date.getMonth()&&today.getDate()<date.getDate()))
  async function task(fn){B(true);M('');try{await fn()}catch(e){M(e.message)}finally{B(false)}}
@@ -41,18 +47,26 @@ export default function LiveProfile({profile:p,close,refresh}){
  <p>Email {p.email_verified?'verified':'verification needed'} · Mobile ending {p.phone_end||'—'} {p.phone_verified?'verified':'· manual check required'}</p>
  {!p.eligible&&<p>Verify your email and add a mobile number with country code in <a href="/account">Core Account</a>.</p>}
  {p.status==='rejected'&&<p>Profile declined. Review your photo and details before resubmitting.</p>}
- {p.status==='pending'&&<p>Review in progress. You can explore the map while you wait.</p>}
+ {p.status==='pending'&&<p>Review in progress. The map unlocks after approval.</p>}
  <article className="pvPreview">{(photo||p.photo)&&<img className="pvAvatar" src={photo||p.photo} alt="Your Live preview"/>}
  <div><small>PUBLIC PREVIEW</small><h3>{name||'Your nickname'} {age>=18&&age<=120?'· '+age:''}</h3>{bio}</div></article>
  <label>Profile picture · square crop<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const file=e.target.files[0];if(file)task(async()=>photoSet(await portrait(file)))}}/></label>
+ <label>Instagram ID · optional<input name="instagram" value={ig} disabled={busy} onChange={e=>{I(e.target.value);L(null);C(false);V('')}} placeholder="@username" maxLength={31}/></label>
+ <small>Only share your handle after a mutual wave if you opt in at check-in.</small>
+ {p.instagram_available&&username?<section>
+ <label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>{C(e.target.checked);V('');L(null)}}/> I allow Pruvs to check my Instagram username and retrieve my profile photo once for preview.</label>
+ {consent&&<button type="button" disabled={busy} onClick={()=>connect('start')}>{link?'New code':'Connect Instagram'}</button>}
+ {link&&<div>Send <strong>{link.code}</strong> from @{username} to <a target="_blank" rel="noreferrer" href={'https://ig.me/m/'+link.account}>@{link.account}</a> within 10 minutes.
+ <button type="button" onClick={()=>task(()=>navigator.clipboard.writeText(link.code))}>Copy code</button>
+ <button type="button" disabled={busy} onClick={()=>connect('preview')}>Check message</button></div>}
+ {preview&&<div><img className="pvAvatar" alt="Instagram preview" src={preview}/><button type="button" onClick={()=>{photoSet(preview);V('');C(false)}}>Use this photo</button></div>}
+ </section>:!p.instagram_available&&<p>Instagram photo import is unavailable. Choose a picture from your device.</p>}
  <label>Nickname<input value={name} onChange={e=>N(e.target.value)} required minLength={2} maxLength={32}/></label>
  <label>Date of birth · only your age is shown<input type="date" required value={dob} onChange={e=>A(e.target.value)}/></label>
  <details open={!!bio}><summary>About you · optional</summary>
  <label>Short bio<input value={bio} onChange={e=>D(e.target.value)} maxLength={180}/></label>
  <label>Interests<input name="interests" defaultValue={p.interests} maxLength={100}/></label>
  <label>Languages<input name="languages" defaultValue={p.languages} maxLength={80}/></label>
- <label>Instagram username · optional, unverified<input name="instagram" defaultValue={p.instagram} placeholder="@username" maxLength={31}/></label>
- <p>Sharing is off by default. Choose at check-in whether a mutual wave reveals your handle.</p>
  </details>
  <details><summary>Gender and meeting preferences · optional</summary>
  <label>Gender<select value={gender} onChange={e=>G(e.target.value)}><option value="">Prefer not to say</option>{genders.map(x=><option key={x}>{x}</option>)}</select></label>
